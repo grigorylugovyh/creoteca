@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "brand": {
+    "palette": {
+      "background": "#0F2A1F",
+      "text": "#F4F7F2",
+      "accent": "#7BD389"
+    },
+    "fonts": "modern",
+    "logo": "logo"
+  },
+  "assets": [
+    {
+      "id": "logo",
+      "kind": "svg",
+      "source": "site",
+      "path": "assets/leaf-logo.svg"
+    }
+  ],
+  "scenes": [
+    {
+      "id": "scene-1",
+      "scriptStepId": "step-1",
+      "block": "logo-cta",
+      "params": {
+        "direction": "up"
+      },
+      "slots": {
+        "logo": { "id": "scene-1-logo", "asset": "logo" },
+        "headline": { "id": "scene-1-headline", "text": "Свежие растения с доставкой" },
+        "cta": { "id": "scene-1-cta", "text": "Заказать" }
+      },
+      "duration": { "base": 6, "min": 4, "max": 15 },
+      "transitionIn": { "type": "cut" }
+    }
+  ],
+  "targets": {
+    "platforms": [],
+    "formats": ["1x1"],
+    "durations": [15]
+  }
+}

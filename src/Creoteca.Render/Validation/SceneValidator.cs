@@ -1,0 +1,128 @@
+using System.Text.RegularExpressions;
+using Creoteca.Render.Model;
+using NJsonSchema;
+
+namespace Creoteca.Render.Validation;
+
+public static partial class SceneValidator
+{
+    static readonly Lazy<JsonSchema> Schema = new(() =>
+    {
+        using var stream = typeof(SceneValidator).Assembly.GetManifestResourceStream("Creoteca.Render.Schema.scene-document.v1.schema.json")!;
+        using var reader = new StreamReader(stream);
+        return JsonSchema.FromJsonAsync(reader.ReadToEnd()).GetAwaiter().GetResult();
+    });
+
+    public static IReadOnlyList<ValidationError> Validate(string json)
+    {
+        var schemaErrors = Schema.Value.Validate(json);
+        if (schemaErrors.Count > 0)
+            return schemaErrors.SelectMany(Flatten).Select(e => new ValidationError(ToPointer(e.Path, e.Property), "schema", e.ToString())).ToList();
+
+        var errors = new List<ValidationError>();
+        var doc = SceneDocument.Parse(json);
+        CheckIds(doc, errors);
+        CheckAssets(doc, errors);
+        CheckSlots(doc, errors);
+        CheckDurations(doc, errors);
+        return errors;
+    }
+
+    static void CheckIds(SceneDocument doc, List<ValidationError> errors)
+    {
+        var assetIds = new HashSet<string>();
+        for (var i = 0; i < doc.Assets.Count; i++)
+            if (!assetIds.Add(doc.Assets[i].Id))
+                errors.Add(new($"/assets/{i}/id", "id.duplicate", $"Asset id '{doc.Assets[i].Id}' is used more than once"));
+
+        var nodeIds = new HashSet<string>();
+        for (var i = 0; i < doc.Scenes.Count; i++)
+        {
+            var scene = doc.Scenes[i];
+            if (!nodeIds.Add(scene.Id))
+                errors.Add(new($"/scenes/{i}/id", "id.duplicate", $"Id '{scene.Id}' is used more than once"));
+            foreach (var (name, element) in scene.Slots)
+                if (!nodeIds.Add(element.Id))
+                    errors.Add(new($"/scenes/{i}/slots/{name}/id", "id.duplicate", $"Id '{element.Id}' is used more than once"));
+        }
+    }
+
+    static void CheckAssets(SceneDocument doc, List<ValidationError> errors)
+    {
+        var assetIds = doc.Assets.Select(a => a.Id).ToHashSet();
+        if (doc.Brand.Logo is { } logo && !assetIds.Contains(logo))
+            errors.Add(new("/brand/logo", "asset.missing", $"Asset '{logo}' does not exist"));
+
+        for (var i = 0; i < doc.Scenes.Count; i++)
+            foreach (var (name, element) in doc.Scenes[i].Slots)
+                if (element.Asset is { } asset && !assetIds.Contains(asset))
+                    errors.Add(new($"/scenes/{i}/slots/{name}/asset", "asset.missing", $"Asset '{asset}' does not exist"));
+    }
+
+    static void CheckSlots(SceneDocument doc, List<ValidationError> errors)
+    {
+        for (var i = 0; i < doc.Scenes.Count; i++)
+        {
+            var scene = doc.Scenes[i];
+            if (!BlockCatalog.Blocks.TryGetValue(scene.Block, out var block))
+            {
+                errors.Add(new($"/scenes/{i}/block", "block.unsupported", $"Block '{scene.Block}' is not implemented"));
+                continue;
+            }
+
+            foreach (var slot in block.Slots)
+                if (slot.Required && !scene.Slots.ContainsKey(slot.Name))
+                    errors.Add(new($"/scenes/{i}/slots/{slot.Name}", "slot.required", $"Slot '{slot.Name}' is required by block '{block.Name}'"));
+
+            foreach (var (name, element) in scene.Slots)
+            {
+                var path = $"/scenes/{i}/slots/{name}";
+                var slot = block.Slots.FirstOrDefault(s => s.Name == name);
+                if (slot is null)
+                    errors.Add(new(path, "slot.unknown", $"Block '{block.Name}' has no slot '{name}'"));
+                else if (slot.Kind == SlotKind.Text && element.Text is null)
+                    errors.Add(new(path, "slot.kind", $"Slot '{name}' requires text"));
+                else if (slot.Kind == SlotKind.Asset && element.Asset is null)
+                    errors.Add(new(path, "slot.kind", $"Slot '{name}' requires an asset"));
+                else if (slot.Kind == SlotKind.Text && element.Text!.Length > slot.MaxLength)
+                    errors.Add(new($"{path}/text", "text.tooLong", $"Text is {element.Text.Length} characters, limit is {slot.MaxLength}"));
+            }
+        }
+    }
+
+    static void CheckDurations(SceneDocument doc, List<ValidationError> errors)
+    {
+        for (var i = 0; i < doc.Scenes.Count; i++)
+        {
+            var d = doc.Scenes[i].Duration;
+            if (d.Min > d.Base || d.Base > d.Max)
+                errors.Add(new($"/scenes/{i}/duration", "duration.invalid", $"Expected min <= base <= max, got {d.Min} <= {d.Base} <= {d.Max}"));
+        }
+
+        var min = doc.Scenes.Sum(s => s.Duration.Min);
+        var max = doc.Scenes.Sum(s => s.Duration.Max);
+        for (var i = 0; i < doc.Targets.Durations.Count; i++)
+        {
+            var target = doc.Targets.Durations[i];
+            if (target < min || target > max)
+                errors.Add(new($"/targets/durations/{i}", "duration.outOfRange", $"Scenes can stretch to {min}..{max} s, target is {target} s"));
+        }
+    }
+
+    static IEnumerable<NJsonSchema.Validation.ValidationError> Flatten(NJsonSchema.Validation.ValidationError error) =>
+        error is NJsonSchema.Validation.ChildSchemaValidationError child && child.Errors.Count > 0
+            ? child.Errors.Values.SelectMany(e => e).SelectMany(Flatten)
+            : [error];
+
+    static string ToPointer(string? schemaPath, string? property)
+    {
+        var path = (schemaPath ?? "#").TrimStart('#');
+        path = IndexPattern().Replace(path, "/$1").Replace('.', '/');
+        if (property is not null && !path.EndsWith("/" + property))
+            path += "/" + property;
+        return path;
+    }
+
+    [GeneratedRegex(@"\[(\d+)\]")]
+    private static partial Regex IndexPattern();
+}

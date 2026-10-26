@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Playwright" Version="1.64.1" />
+    <PackageReference Include="NJsonSchema" Version="11.6.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Schema\scene-document.v1.schema.json" LogicalName="Creoteca.Render.Schema.scene-document.v1.schema.json" />
+    <EmbeddedResource Include="Player\player.html" LogicalName="Creoteca.Render.Player.player.html" />
+    <EmbeddedResource Include="Player\player.css" LogicalName="Creoteca.Render.Player.player.css" />
+    <EmbeddedResource Include="Player\player.js" LogicalName="Creoteca.Render.Player.player.js" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\..\assets\fonts\**\*.woff2" LinkBase="fonts" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

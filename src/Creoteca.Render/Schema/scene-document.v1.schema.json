@@ -1,0 +1,119 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://creoteca.local/schema/scene-document.v1.json",
+  "title": "SceneDocument",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "brand", "assets", "scenes", "targets"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "brand": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["palette", "fonts"],
+      "properties": {
+        "palette": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["background", "text", "accent"],
+          "properties": {
+            "background": { "$ref": "#/definitions/color" },
+            "text": { "$ref": "#/definitions/color" },
+            "accent": { "$ref": "#/definitions/color" }
+          }
+        },
+        "fonts": { "enum": ["modern", "bold", "premium", "elegant", "promo", "soft"] },
+        "logo": { "$ref": "#/definitions/id" }
+      }
+    },
+    "assets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "kind", "source", "path"],
+        "properties": {
+          "id": { "$ref": "#/definitions/id" },
+          "kind": { "enum": ["image", "svg", "video"] },
+          "source": { "enum": ["site", "llm", "library"] },
+          "path": { "type": "string", "pattern": "^[A-Za-z0-9_\\-./]+$" }
+        }
+      }
+    },
+    "scenes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "scriptStepId", "block", "slots", "duration", "transitionIn"],
+        "properties": {
+          "id": { "$ref": "#/definitions/id" },
+          "scriptStepId": { "$ref": "#/definitions/id" },
+          "block": {
+            "enum": [
+              "big-text", "image-caption", "icon-list", "illustration", "gallery", "video-clip",
+              "number-highlight", "quote", "split-compare", "logo-cta", "freeform"
+            ]
+          },
+          "params": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "layout": { "type": "string" },
+              "direction": { "enum": ["up", "down", "left", "right"] },
+              "accent": { "$ref": "#/definitions/color" }
+            }
+          },
+          "slots": {
+            "type": "object",
+            "additionalProperties": { "$ref": "#/definitions/element" }
+          },
+          "duration": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["base", "min", "max"],
+            "properties": {
+              "base": { "type": "number", "exclusiveMinimum": 0 },
+              "min": { "type": "number", "exclusiveMinimum": 0 },
+              "max": { "type": "number", "exclusiveMinimum": 0 }
+            }
+          },
+          "transitionIn": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["type"],
+            "properties": {
+              "type": { "enum": ["cut", "crossfade", "flyTo"] },
+              "elementId": { "$ref": "#/definitions/id" }
+            }
+          }
+        }
+      }
+    },
+    "targets": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["platforms", "formats", "durations"],
+      "properties": {
+        "platforms": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+        "formats": { "type": "array", "minItems": 1, "items": { "enum": ["1x1", "9x16"] }, "uniqueItems": true },
+        "durations": { "type": "array", "minItems": 1, "items": { "type": "integer", "minimum": 1 }, "uniqueItems": true }
+      }
+    }
+  },
+  "definitions": {
+    "id": { "type": "string", "pattern": "^[A-Za-z0-9_\\-]+$" },
+    "color": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+    "element": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id"],
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "text": { "type": "string", "minLength": 1 },
+        "asset": { "$ref": "#/definitions/id" }
+      }
+    }
+  }
+}

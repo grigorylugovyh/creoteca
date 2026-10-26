@@ -1,0 +1,37 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace Creoteca.Render.Model;
+
+public sealed record SceneDocument(int SchemaVersion, Brand Brand, List<Asset> Assets, List<Scene> Scenes, Targets Targets)
+{
+    public static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    public static SceneDocument Parse(string json) =>
+        JsonSerializer.Deserialize<SceneDocument>(json, JsonOptions) ?? throw new JsonException("Empty document");
+
+    public string ToJson() => JsonSerializer.Serialize(this, JsonOptions);
+}
+
+public sealed record Brand(Palette Palette, string Fonts, string? Logo);
+
+public sealed record Palette(string Background, string Text, string Accent);
+
+public sealed record Asset(string Id, string Kind, string Source, string Path);
+
+public sealed record Scene(
+    string Id,
+    string ScriptStepId,
+    string Block,
+    JsonObject? Params,
+    Dictionary<string, SlotElement> Slots,
+    SceneDuration Duration,
+    Transition TransitionIn);
+
+public sealed record SlotElement(string Id, string? Text, string? Asset);
+
+public sealed record SceneDuration(double Base, double Min, double Max);
+
+public sealed record Transition(string Type, string? ElementId);
+
+public sealed record Targets(List<string> Platforms, List<string> Formats, List<int> Durations);

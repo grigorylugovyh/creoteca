@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 
 namespace Creoteca.Render.Model;
 
-public sealed record SceneDocument(int SchemaVersion, Brand Brand, List<Asset> Assets, List<Scene> Scenes, Targets Targets)
+public sealed record SceneDocument(int SchemaVersion, Brand Brand, List<Asset> Assets, List<Scene> Scenes, Targets Targets, string? Music = null)
 {
     public static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 

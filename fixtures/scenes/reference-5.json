@@ -1,0 +1,90 @@
+{
+  "schemaVersion": 1,
+  "brand": {
+    "palette": {
+      "background": "#0F2A1F",
+      "text": "#F4F7F2",
+      "accent": "#7BD389"
+    },
+    "fonts": "modern",
+    "logo": "logo"
+  },
+  "assets": [
+    { "id": "logo", "kind": "svg", "source": "site", "path": "assets/leaf-logo.svg" },
+    {
+      "id": "clip", "kind": "video", "source": "site", "path": "assets/clip-greenhouse.webm",
+      "video": { "duration": 4, "start": 0, "end": 4, "hasAudio": false }
+    }
+  ],
+  "scenes": [
+    {
+      "id": "hook",
+      "scriptStepId": "hook",
+      "block": "big-text",
+      "slots": {
+        "headline": { "id": "hook-headline", "text": "Растения, которые не нужно спасать" },
+        "subline": { "id": "hook-subline", "text": "Подбираем под ваш свет и график" }
+      },
+      "duration": { "base": 3, "min": 2, "max": 8 },
+      "transitionIn": { "type": "cut" }
+    },
+    {
+      "id": "greenhouse",
+      "scriptStepId": "solution",
+      "block": "video-clip",
+      "slots": {
+        "video": { "id": "greenhouse-video", "asset": "clip" },
+        "caption": { "id": "greenhouse-caption", "text": "Растим в собственной оранжерее" }
+      },
+      "duration": { "base": 3, "min": 2, "max": 8 },
+      "transitionIn": { "type": "crossfade" }
+    },
+    {
+      "id": "benefits",
+      "scriptStepId": "proof",
+      "block": "icon-list",
+      "slots": {
+        "title": { "id": "benefits-title", "text": "Почему мы" },
+        "items": {
+          "id": "benefits-items",
+          "items": [
+            { "id": "benefits-item-1", "text": "Доставка за 2 часа", "icon": "truck" },
+            { "id": "benefits-item-2", "text": "Гарантия 30 дней", "icon": "shield-check" },
+            { "id": "benefits-item-3", "text": "Пересадка в подарок", "icon": "sprout" }
+          ]
+        }
+      },
+      "duration": { "base": 3, "min": 2, "max": 8 },
+      "transitionIn": { "type": "cut" }
+    },
+    {
+      "id": "offer",
+      "scriptStepId": "offer",
+      "block": "number-highlight",
+      "slots": {
+        "value": { "id": "offer-value", "text": "490 ₽" },
+        "label": { "id": "offer-label", "text": "доставка по Москве" },
+        "caption": { "id": "offer-caption", "text": "бесплатно от 3000 ₽" }
+      },
+      "duration": { "base": 3, "min": 2, "max": 8 },
+      "transitionIn": { "type": "crossfade" }
+    },
+    {
+      "id": "cta",
+      "scriptStepId": "cta",
+      "block": "logo-cta",
+      "slots": {
+        "logo": { "id": "cta-logo", "asset": "logo" },
+        "headline": { "id": "cta-headline", "text": "Свежие растения с доставкой" },
+        "cta": { "id": "cta-button", "text": "Заказать" }
+      },
+      "duration": { "base": 3, "min": 2, "max": 8 },
+      "transitionIn": { "type": "cut" }
+    }
+  ],
+  "targets": {
+    "platforms": ["yandex-direct", "vk"],
+    "formats": ["1x1", "9x16"],
+    "durations": [15, 30]
+  }
+}

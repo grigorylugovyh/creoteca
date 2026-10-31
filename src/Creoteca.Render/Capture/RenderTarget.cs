@@ -1,3 +1,5 @@
+using Creoteca.Render.Platforms;
+
 namespace Creoteca.Render.Capture;
 
 public sealed record RenderTarget(
@@ -9,7 +11,8 @@ public sealed record RenderTarget(
     int Duration,
     int VideoBitrateKbps,
     int AudioBitrateKbps,
-    int AudioSampleRateHz)
+    int AudioSampleRateHz,
+    Insets SafeInsets)
 {
     public int FrameCount => Duration * Fps;
 

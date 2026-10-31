@@ -79,7 +79,11 @@
     },
   };
 
+  const easeOut = 'cubic-bezier(0.22, 1, 0.36, 1)';
+  const transitionDurations = { cut: 0, crossfade: 0.5, flyTo: 0.6 };
+
   let animations = [];
+  let timeline = [];
 
   function element(tag, className) {
     const el = document.createElement(tag);
@@ -87,22 +91,57 @@
     return el;
   }
 
+  function addAnimation(el, keyframes, options) {
+    const anim = el.animate(keyframes, options);
+    anim.pause();
+    animations.push(anim);
+  }
+
   function sceneDurations(scenes, total) {
-    const base = scenes.reduce((sum, s) => sum + s.duration.base, 0);
-    return scenes.map(s => s.duration.base * total / base);
+    const durations = scenes.map(() => null);
+    for (;;) {
+      const free = scenes.map((_, i) => i).filter(i => durations[i] === null);
+      const fixed = durations.reduce((sum, d) => sum + (d ?? 0), 0);
+      const k = (total - fixed) / free.reduce((sum, i) => sum + scenes[i].duration.base, 0);
+      let clamped = false;
+      for (const i of free) {
+        const { base, min, max } = scenes[i].duration;
+        if (base * k < min) { durations[i] = min; clamped = true; }
+        else if (base * k > max) { durations[i] = max; clamped = true; }
+      }
+      if (!clamped) {
+        for (const i of free) durations[i] = scenes[i].duration.base * k;
+        return durations;
+      }
+    }
+  }
+
+  function transitionDuration(transition) {
+    return transition.duration ?? transitionDurations[transition.type];
+  }
+
+  function rectOf(id) {
+    const r = document.querySelector(`[data-element-id="${id}"]`).getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2, width: r.width, height: r.height };
   }
 
   async function load(doc, target) {
     const stage = document.getElementById('stage');
     animations = [];
+    timeline = [];
     stage.replaceChildren();
 
     const unit = Math.min(target.width, target.height) / 100;
     const fonts = fontPairs[doc.brand.fonts];
     const palette = doc.brand.palette;
+    stage.className = `format-${target.format}`;
     stage.style.width = `${target.width}px`;
     stage.style.height = `${target.height}px`;
     stage.style.setProperty('--u', `${unit}px`);
+    stage.style.setProperty('--safe-top', `${target.safe.top * target.height}px`);
+    stage.style.setProperty('--safe-bottom', `${target.safe.bottom * target.height}px`);
+    stage.style.setProperty('--safe-left', `${target.safe.left * target.width}px`);
+    stage.style.setProperty('--safe-right', `${target.safe.right * target.width}px`);
     stage.style.setProperty('--bg', palette.background);
     stage.style.setProperty('--text', palette.text);
     stage.style.setProperty('--accent', palette.accent);
@@ -111,21 +150,23 @@
 
     const assets = new Map(doc.assets.map(a => [a.id, a]));
     const images = [];
+    const pending = [];
+    const sceneEls = [];
     const durations = sceneDurations(doc.scenes, target.duration);
     let start = 0;
 
     doc.scenes.forEach((scene, i) => {
       const sceneStart = start;
+      const flyTarget = scene.transitionIn.type === 'flyTo' ? scene.transitionIn.toElementId : null;
       const ctx = {
         animate(el, preset, params) {
-          const anim = el.animate(presets[preset](params, unit), {
+          if (el.dataset.elementId === flyTarget) return;
+          pending.push(() => addAnimation(el, presets[preset](params, unit), {
             delay: (sceneStart + params.start) * 1000,
             duration: params.duration * 1000,
-            easing: params.easing ?? 'cubic-bezier(0.22, 1, 0.36, 1)',
+            easing: params.easing ?? easeOut,
             fill: 'both',
-          });
-          anim.pause();
-          animations.push(anim);
+          }));
         },
         text(slot, className) {
           const el = element('div', className);
@@ -146,14 +187,8 @@
       sceneEl.dataset.sceneId = scene.id;
       sceneEl.append(blocks[scene.block](scene, ctx));
       stage.append(sceneEl);
-
-      const visible = sceneEl.animate([{ visibility: 'visible' }, { visibility: 'visible' }], {
-        delay: sceneStart * 1000,
-        duration: durations[i] * 1000,
-        fill: 'none',
-      });
-      visible.pause();
-      animations.push(visible);
+      sceneEls.push(sceneEl);
+      timeline.push({ id: scene.id, start: sceneStart, duration: durations[i] });
       start += durations[i];
     });
 
@@ -165,6 +200,45 @@
     ]);
     await document.fonts.ready;
     await Promise.all(images.map(img => img.decode()));
+
+    doc.scenes.forEach((scene, i) => {
+      const { start: sceneStart, duration } = timeline[i];
+      const transition = scene.transitionIn;
+      const next = doc.scenes[i + 1]?.transitionIn;
+      const overlap = next?.type === 'crossfade' ? transitionDuration(next) : 0;
+
+      addAnimation(sceneEls[i], [{ visibility: 'visible' }, { visibility: 'visible' }], {
+        delay: sceneStart * 1000,
+        duration: (duration + overlap) * 1000,
+        fill: 'none',
+      });
+
+      if (transition.type === 'crossfade') {
+        addAnimation(sceneEls[i], [{ opacity: 0 }, { opacity: 1 }], {
+          delay: sceneStart * 1000,
+          duration: transitionDuration(transition) * 1000,
+          easing: 'linear',
+          fill: 'both',
+        });
+      }
+
+      if (transition.type === 'flyTo') {
+        const from = rectOf(transition.fromElementId);
+        const to = rectOf(transition.toElementId);
+        const el = document.querySelector(`[data-element-id="${transition.toElementId}"]`);
+        addAnimation(el, [
+          { transform: `translate(${from.x - to.x}px, ${from.y - to.y}px) scale(${from.width / to.width}, ${from.height / to.height})` },
+          { transform: 'none' },
+        ], {
+          delay: sceneStart * 1000,
+          duration: transitionDuration(transition) * 1000,
+          easing: easeOut,
+          fill: 'both',
+        });
+      }
+    });
+
+    pending.forEach(create => create());
     await seek(0);
     return { duration: start };
   }
@@ -174,5 +248,5 @@
     return new Promise(resolve => requestAnimationFrame(() => resolve()));
   }
 
-  window.__creoteca = { load, seek, fontPairs, headingWeights, bodyWeights };
+  window.__creoteca = { load, seek, timeline: () => timeline, fontPairs, headingWeights, bodyWeights };
 })();

@@ -32,6 +32,6 @@ public sealed record SlotElement(string Id, string? Text, string? Asset);
 
 public sealed record SceneDuration(double Base, double Min, double Max);
 
-public sealed record Transition(string Type, string? ElementId);
+public sealed record Transition(string Type, double? Duration, string? FromElementId, string? ToElementId);
 
 public sealed record Targets(List<string> Platforms, List<string> Formats, List<int> Durations);

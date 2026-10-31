@@ -53,14 +53,16 @@ public sealed class PlayerSession : IAsyncDisposable
         var fontsRoot = Path.Combine(AppContext.BaseDirectory, "fonts");
         await page.RouteAsync("**/*", route => Serve(route, Path.GetFullPath(assetRoot), fontsRoot));
         await page.GotoAsync($"{Origin}/player.html");
-        var targetJson = JsonSerializer.Serialize(new { target.Format, target.Width, target.Height, target.Fps, target.Duration }, JsonSerializerOptions.Web);
+        var targetJson = JsonSerializer.Serialize(new { target.Format, target.Width, target.Height, target.Fps, target.Duration, Safe = target.SafeInsets }, JsonSerializerOptions.Web);
         await page.EvaluateAsync("([d, t]) => window.__creoteca.load(JSON.parse(d), JSON.parse(t))", new[] { documentJson, targetJson });
         return session;
     }
 
+    public Task SeekAsync(double seconds) => page.EvaluateAsync("s => window.__creoteca.seek(s)", seconds);
+
     public async Task<byte[]> CaptureAsync(double seconds)
     {
-        await page.EvaluateAsync("s => window.__creoteca.seek(s)", seconds);
+        await SeekAsync(seconds);
         return await page.ScreenshotAsync(new() { Type = ScreenshotType.Png });
     }
 

@@ -134,6 +134,41 @@ public class SceneValidatorTests
     }
 
     [Fact]
+    public void FirstSceneCannotHaveTransition()
+    {
+        var doc = Fixture();
+        doc["scenes"]![0]!["transitionIn"] = new JsonObject { ["type"] = "crossfade" };
+
+        var error = Assert.Single(Validate(doc));
+        Assert.Equal("transition.invalid", error.Code);
+        Assert.Equal("/scenes/0/transitionIn", error.Path);
+    }
+
+    [Fact]
+    public void FlyToElementsMustExistInNeighbourScenes()
+    {
+        var doc = TimelineTests.Doc((5, 3, 12), (10, 3, 12));
+        doc["scenes"]![1]!["transitionIn"] = new JsonObject { ["type"] = "flyTo", ["fromElementId"] = "s2-logo", ["toElementId"] = "s1-logo" };
+
+        var errors = Validate(doc);
+
+        Assert.Equal(2, errors.Count);
+        Assert.Contains(errors, e => e is { Code: "transition.invalid", Path: "/scenes/1/transitionIn/fromElementId" });
+        Assert.Contains(errors, e => e is { Code: "transition.invalid", Path: "/scenes/1/transitionIn/toElementId" });
+    }
+
+    [Fact]
+    public void FlyToRequiresBothElements()
+    {
+        var doc = TimelineTests.Doc((5, 3, 12), (10, 3, 12));
+        doc["scenes"]![1]!["transitionIn"] = new JsonObject { ["type"] = "flyTo" };
+
+        var error = Assert.Single(Validate(doc));
+        Assert.Equal("transition.invalid", error.Code);
+        Assert.Equal("/scenes/1/transitionIn", error.Path);
+    }
+
+    [Fact]
     public void UnknownPlatform()
     {
         var doc = Fixture();

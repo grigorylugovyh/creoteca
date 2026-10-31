@@ -85,7 +85,9 @@
             "required": ["type"],
             "properties": {
               "type": { "enum": ["cut", "crossfade", "flyTo"] },
-              "elementId": { "$ref": "#/definitions/id" }
+              "duration": { "type": "number", "exclusiveMinimum": 0, "maximum": 3 },
+              "fromElementId": { "$ref": "#/definitions/id" },
+              "toElementId": { "$ref": "#/definitions/id" }
             }
           }
         }

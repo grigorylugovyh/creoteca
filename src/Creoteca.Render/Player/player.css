@@ -1,8 +1,13 @@
 html, body { margin: 0; padding: 0; overflow: hidden; background: #000; }
 #stage { position: relative; overflow: hidden; background: var(--bg); color: var(--text); font-family: var(--font-body); }
 .scene { position: absolute; inset: 0; visibility: hidden; }
+.block { position: absolute; inset: 0; box-sizing: border-box; padding: calc(var(--safe-top) + var(--u) * 4) calc(var(--safe-right) + var(--u) * 6) calc(var(--safe-bottom) + var(--u) * 4) calc(var(--safe-left) + var(--u) * 6); }
 
-.logo-cta { position: absolute; inset: 0; box-sizing: border-box; padding: calc(var(--u) * 8); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(var(--u) * 5); text-align: center; }
-.logo-cta .logo { width: calc(var(--u) * 28); height: calc(var(--u) * 28); object-fit: contain; }
-.logo-cta .headline { font-family: var(--font-heading); font-weight: 700; font-size: calc(var(--u) * 7.5); line-height: 1.1; }
-.logo-cta .cta { font-weight: 600; font-size: calc(var(--u) * 4.5); padding: calc(var(--u) * 2.2) calc(var(--u) * 6); border-radius: calc(var(--u) * 10); color: var(--bg); background: var(--accent); }
+.logo-cta { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(var(--u) * 3.5); text-align: center; }
+.logo-cta .logo { width: calc(var(--u) * 18); height: calc(var(--u) * 18); object-fit: contain; }
+.logo-cta .headline { font-family: var(--font-heading); font-weight: 700; font-size: calc(var(--u) * 6.5); line-height: 1.1; }
+.logo-cta .cta { font-weight: 600; font-size: calc(var(--u) * 4.2); padding: calc(var(--u) * 2) calc(var(--u) * 5.5); border-radius: calc(var(--u) * 10); color: var(--bg); background: var(--accent); }
+.format-9x16 .logo-cta { gap: calc(var(--u) * 5); }
+.format-9x16 .logo-cta .logo { width: calc(var(--u) * 30); height: calc(var(--u) * 30); }
+.format-9x16 .logo-cta .headline { font-size: calc(var(--u) * 7.5); }
+.format-9x16 .logo-cta .cta { font-size: calc(var(--u) * 5); }

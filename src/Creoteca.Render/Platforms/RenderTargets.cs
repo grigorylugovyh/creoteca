@@ -23,7 +23,7 @@ public static class RenderTargets
                 continue;
             }
             plan.Targets.Add(new(platform, format, formatProfile!.Output.Width, formatProfile.Output.Height,
-                profile!.Output.Fps, duration, profile.Output.VideoBitrateKbps, profile.Output.AudioBitrateKbps, profile.Output.AudioSampleRateHz));
+                profile!.Output.Fps, duration, profile.Output.VideoBitrateKbps, profile.Output.AudioBitrateKbps, profile.Output.AudioSampleRateHz, formatProfile.SafeInsets()));
         }
         return plan;
     }

@@ -26,8 +26,34 @@ public static partial class SceneValidator
         CheckAssets(doc, errors);
         CheckSlots(doc, errors);
         CheckDurations(doc, errors);
+        CheckTransitions(doc, errors);
         CheckTargets(doc, PlatformProfiles.Default, errors);
         return errors;
+    }
+
+    static void CheckTransitions(SceneDocument doc, List<ValidationError> errors)
+    {
+        for (var i = 0; i < doc.Scenes.Count; i++)
+        {
+            var transition = doc.Scenes[i].TransitionIn;
+            var path = $"/scenes/{i}/transitionIn";
+            if (i == 0 && transition.Type != "cut")
+            {
+                errors.Add(new(path, "transition.invalid", "The first scene can only start with a cut"));
+                continue;
+            }
+            if (transition.Type != "flyTo")
+                continue;
+            if (transition.FromElementId is null || transition.ToElementId is null)
+            {
+                errors.Add(new(path, "transition.invalid", "flyTo needs fromElementId and toElementId"));
+                continue;
+            }
+            if (!doc.Scenes[i - 1].Slots.Values.Any(e => e.Id == transition.FromElementId))
+                errors.Add(new($"{path}/fromElementId", "transition.invalid", $"Element '{transition.FromElementId}' is not in the previous scene"));
+            if (!doc.Scenes[i].Slots.Values.Any(e => e.Id == transition.ToElementId))
+                errors.Add(new($"{path}/toElementId", "transition.invalid", $"Element '{transition.ToElementId}' is not in this scene"));
+        }
     }
 
     static void CheckTargets(SceneDocument doc, PlatformProfiles profiles, List<ValidationError> errors)

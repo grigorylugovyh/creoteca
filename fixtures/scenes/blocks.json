@@ -1,0 +1,165 @@
+{
+  "schemaVersion": 1,
+  "brand": {
+    "palette": {
+      "background": "#0F2A1F",
+      "text": "#F4F7F2",
+      "accent": "#7BD389"
+    },
+    "fonts": "modern",
+    "logo": "logo"
+  },
+  "assets": [
+    { "id": "logo", "kind": "svg", "source": "site", "path": "assets/leaf-logo.svg" },
+    { "id": "photo", "kind": "image", "source": "site", "path": "assets/photo-greenhouse.jpg" },
+    { "id": "plant", "kind": "svg", "source": "llm", "path": "assets/plant-illustration.svg" }
+  ],
+  "scenes": [
+    {
+      "id": "big-text",
+      "scriptStepId": "hook",
+      "block": "big-text",
+      "slots": {
+        "headline": { "id": "big-text-headline", "text": "Растения, которые не нужно спасать" },
+        "subline": { "id": "big-text-subline", "text": "Подбираем под ваш свет и график" }
+      },
+      "duration": { "base": 3, "min": 2, "max": 6 },
+      "transitionIn": { "type": "cut" }
+    },
+    {
+      "id": "number",
+      "scriptStepId": "offer",
+      "block": "number-highlight",
+      "slots": {
+        "value": { "id": "number-value", "text": "490 ₽" },
+        "label": { "id": "number-label", "text": "доставка по Москве" },
+        "caption": { "id": "number-caption", "text": "бесплатно от 3000 ₽" }
+      },
+      "duration": { "base": 3, "min": 2, "max": 6 },
+      "transitionIn": { "type": "crossfade" }
+    },
+    {
+      "id": "quote",
+      "scriptStepId": "proof",
+      "block": "quote",
+      "slots": {
+        "text": { "id": "quote-text", "text": "Фикус прижился с первого дня, а консультант помог выбрать горшок" },
+        "author": { "id": "quote-author", "text": "Анна, клиент" }
+      },
+      "duration": { "base": 3, "min": 2, "max": 6 },
+      "transitionIn": { "type": "cut" }
+    },
+    {
+      "id": "list",
+      "scriptStepId": "benefits",
+      "block": "icon-list",
+      "slots": {
+        "title": { "id": "list-title", "text": "Почему мы" },
+        "items": {
+          "id": "list-items",
+          "items": [
+            { "id": "list-item-1", "text": "Доставка за 2 часа", "icon": "truck" },
+            { "id": "list-item-2", "text": "Гарантия 30 дней", "icon": "shield-check" },
+            { "id": "list-item-3", "text": "Пересадка в подарок", "icon": "sprout" },
+            { "id": "list-item-4", "text": "Консультация 24/7", "icon": "phone" }
+          ]
+        }
+      },
+      "duration": { "base": 3, "min": 2, "max": 6 },
+      "transitionIn": { "type": "crossfade" }
+    },
+    {
+      "id": "compare",
+      "scriptStepId": "pain-solution",
+      "block": "split-compare",
+      "slots": {
+        "leftTitle": { "id": "compare-left-title", "text": "Было" },
+        "leftText": { "id": "compare-left-text", "text": "Желтеют листья и мошки" },
+        "rightTitle": { "id": "compare-right-title", "text": "Стало" },
+        "rightText": { "id": "compare-right-text", "text": "Здоровое растение и уход по расписанию" }
+      },
+      "duration": { "base": 3, "min": 2, "max": 6 },
+      "transitionIn": { "type": "cut" }
+    },
+    {
+      "id": "photo",
+      "scriptStepId": "show",
+      "block": "image-caption",
+      "slots": {
+        "image": { "id": "photo-image", "asset": "photo" },
+        "caption": { "id": "photo-caption", "text": "Каждое растение проходит карантин" }
+      },
+      "duration": { "base": 3, "min": 2, "max": 6 },
+      "transitionIn": { "type": "crossfade" }
+    },
+    {
+      "id": "illustration",
+      "scriptStepId": "explain",
+      "block": "illustration",
+      "slots": {
+        "illustration": { "id": "illustration-image", "asset": "plant" },
+        "caption": { "id": "illustration-caption", "text": "Подберём растение под ваш подоконник" }
+      },
+      "duration": { "base": 3, "min": 2, "max": 6 },
+      "transitionIn": { "type": "cut" }
+    },
+    {
+      "id": "freeform",
+      "scriptStepId": "promo",
+      "block": "freeform",
+      "slots": {},
+      "layers": [
+        {
+          "id": "freeform-circle", "kind": "shape", "shape": "circle", "color": "accent",
+          "x": 0.55, "y": 0.2, "width": 0.4, "height": 0.4,
+          "animations": [
+            { "preset": "scaleIn", "start": 0, "duration": 0.6 },
+            { "preset": "sway", "start": 0.6, "duration": 2, "angle": 6 }
+          ]
+        },
+        {
+          "id": "freeform-discount", "kind": "text", "text": "−30%", "font": "heading", "size": 14, "weight": 700, "color": "background", "align": "center",
+          "x": 0.55, "y": 0.32, "width": 0.4, "height": 0.16,
+          "animations": [
+            { "preset": "fadeIn", "start": 0.4, "duration": 0.4 }
+          ]
+        },
+        {
+          "id": "freeform-title", "kind": "text", "text": "Осенняя распродажа", "font": "heading", "size": 8, "weight": 700, "color": "text", "align": "left",
+          "x": 0.08, "y": 0.62, "width": 0.84, "height": 0.2,
+          "animations": [
+            { "preset": "slideIn", "start": 0.2, "duration": 0.6, "direction": "left" },
+            { "preset": "colorSweep", "start": 1.2, "duration": 0.8, "color": "accent" }
+          ]
+        },
+        {
+          "id": "freeform-note", "kind": "text", "text": "до конца ноября", "font": "body", "size": 4.5, "weight": 400, "color": "text", "align": "left",
+          "x": 0.08, "y": 0.8, "width": 0.84, "height": 0.08,
+          "animations": [
+            { "preset": "fadeIn", "start": 0.6, "duration": 0.4 },
+            { "preset": "fadeOut", "start": 2.4, "duration": 0.4 }
+          ]
+        }
+      ],
+      "duration": { "base": 3, "min": 2, "max": 6 },
+      "transitionIn": { "type": "crossfade" }
+    },
+    {
+      "id": "cta",
+      "scriptStepId": "cta",
+      "block": "logo-cta",
+      "slots": {
+        "logo": { "id": "cta-logo", "asset": "logo" },
+        "headline": { "id": "cta-headline", "text": "Свежие растения с доставкой" },
+        "cta": { "id": "cta-button", "text": "Заказать" }
+      },
+      "duration": { "base": 3, "min": 2, "max": 6 },
+      "transitionIn": { "type": "cut" }
+    }
+  ],
+  "targets": {
+    "platforms": ["yandex-direct", "vk"],
+    "formats": ["1x1", "9x16"],
+    "durations": [30]
+  }
+}

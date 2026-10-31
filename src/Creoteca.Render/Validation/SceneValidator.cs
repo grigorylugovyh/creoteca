@@ -49,9 +49,9 @@ public static partial class SceneValidator
                 errors.Add(new(path, "transition.invalid", "flyTo needs fromElementId and toElementId"));
                 continue;
             }
-            if (!doc.Scenes[i - 1].Slots.Values.Any(e => e.Id == transition.FromElementId))
+            if (!doc.Scenes[i - 1].ElementIds().Contains(transition.FromElementId))
                 errors.Add(new($"{path}/fromElementId", "transition.invalid", $"Element '{transition.FromElementId}' is not in the previous scene"));
-            if (!doc.Scenes[i].Slots.Values.Any(e => e.Id == transition.ToElementId))
+            if (!doc.Scenes[i].ElementIds().Contains(transition.ToElementId))
                 errors.Add(new($"{path}/toElementId", "transition.invalid", $"Element '{transition.ToElementId}' is not in this scene"));
         }
     }
@@ -88,9 +88,20 @@ public static partial class SceneValidator
             if (!nodeIds.Add(scene.Id))
                 errors.Add(new($"/scenes/{i}/id", "id.duplicate", $"Id '{scene.Id}' is used more than once"));
             foreach (var (name, element) in scene.Slots)
-                if (!nodeIds.Add(element.Id))
-                    errors.Add(new($"/scenes/{i}/slots/{name}/id", "id.duplicate", $"Id '{element.Id}' is used more than once"));
+            {
+                AddId(nodeIds, element.Id, $"/scenes/{i}/slots/{name}/id", errors);
+                for (var k = 0; k < (element.Items?.Count ?? 0); k++)
+                    AddId(nodeIds, element.Items![k].Id, $"/scenes/{i}/slots/{name}/items/{k}/id", errors);
+            }
+            for (var j = 0; j < (scene.Layers?.Count ?? 0); j++)
+                AddId(nodeIds, scene.Layers![j].Id, $"/scenes/{i}/layers/{j}/id", errors);
         }
+    }
+
+    static void AddId(HashSet<string> ids, string id, string path, List<ValidationError> errors)
+    {
+        if (!ids.Add(id))
+            errors.Add(new(path, "id.duplicate", $"Id '{id}' is used more than once"));
     }
 
     static void CheckAssets(SceneDocument doc, List<ValidationError> errors)
@@ -100,9 +111,14 @@ public static partial class SceneValidator
             errors.Add(new("/brand/logo", "asset.missing", $"Asset '{logo}' does not exist"));
 
         for (var i = 0; i < doc.Scenes.Count; i++)
+        {
             foreach (var (name, element) in doc.Scenes[i].Slots)
                 if (element.Asset is { } asset && !assetIds.Contains(asset))
                     errors.Add(new($"/scenes/{i}/slots/{name}/asset", "asset.missing", $"Asset '{asset}' does not exist"));
+            for (var j = 0; j < (doc.Scenes[i].Layers?.Count ?? 0); j++)
+                if (doc.Scenes[i].Layers![j].Asset is { } asset && !assetIds.Contains(asset))
+                    errors.Add(new($"/scenes/{i}/layers/{j}/asset", "asset.missing", $"Asset '{asset}' does not exist"));
+        }
     }
 
     static void CheckSlots(SceneDocument doc, List<ValidationError> errors)
@@ -130,9 +146,63 @@ public static partial class SceneValidator
                     errors.Add(new(path, "slot.kind", $"Slot '{name}' requires text"));
                 else if (slot.Kind == SlotKind.Asset && element.Asset is null)
                     errors.Add(new(path, "slot.kind", $"Slot '{name}' requires an asset"));
-                else if (slot.Kind == SlotKind.Text && element.Text!.Length > slot.MaxLength)
-                    errors.Add(new($"{path}/text", "text.tooLong", $"Text is {element.Text.Length} characters, limit is {slot.MaxLength}"));
+                else if (slot.Kind == SlotKind.List && element.Items is null)
+                    errors.Add(new(path, "slot.kind", $"Slot '{name}' requires items"));
+                else if (slot.Kind == SlotKind.Text)
+                    CheckText(element.Text!, slot.MaxLength, $"{path}/text", errors);
+                else if (slot.Kind == SlotKind.List)
+                    CheckItems(element.Items!, slot, path, errors);
             }
+
+            CheckLayers(scene, block, i, errors);
+        }
+    }
+
+    static void CheckText(string text, int maxLength, string path, List<ValidationError> errors)
+    {
+        if (text.Length > maxLength)
+            errors.Add(new(path, "text.tooLong", $"Text is {text.Length} characters, limit is {maxLength}"));
+    }
+
+    static void CheckItems(List<SlotElement> items, SlotDefinition slot, string path, List<ValidationError> errors)
+    {
+        if (items.Count < slot.MinItems || items.Count > slot.MaxItems)
+            errors.Add(new(path, "slot.items", $"Slot '{slot.Name}' needs {slot.MinItems}..{slot.MaxItems} items, got {items.Count}"));
+        for (var k = 0; k < items.Count; k++)
+        {
+            var itemPath = $"{path}/items/{k}";
+            if (items[k].Text is not { } text)
+                errors.Add(new(itemPath, "slot.kind", "List item requires text"));
+            else
+                CheckText(text, slot.MaxLength, $"{itemPath}/text", errors);
+            if (items[k].Icon is { } icon && !IconLibrary.Default.Contains(icon))
+                errors.Add(new($"{itemPath}/icon", "icon.unknown", $"Icon '{icon}' is not in the library"));
+        }
+    }
+
+    static void CheckLayers(Scene scene, BlockDefinition block, int i, List<ValidationError> errors)
+    {
+        if (!block.HasLayers)
+        {
+            if (scene.Layers is not null)
+                errors.Add(new($"/scenes/{i}/layers", "layers.unexpected", $"Block '{block.Name}' does not use layers"));
+            return;
+        }
+        if (scene.Layers is not { Count: > 0 } layers)
+        {
+            errors.Add(new($"/scenes/{i}", "layers.required", $"Block '{block.Name}' needs at least one layer"));
+            return;
+        }
+        for (var j = 0; j < layers.Count; j++)
+        {
+            var layer = layers[j];
+            var path = $"/scenes/{i}/layers/{j}";
+            if (layer.X + layer.Width > 1 || layer.Y + layer.Height > 1)
+                errors.Add(new(path, "layer.bounds", "Layer must fit inside the frame"));
+            if (layer.Kind == "text" && layer.Text is null || layer.Kind == "image" && layer.Asset is null)
+                errors.Add(new(path, "layer.kind", $"Layer of kind '{layer.Kind}' misses its content"));
+            if (layer.Text is { } text)
+                CheckText(text, BlockCatalog.LayerTextMaxLength, $"{path}/text", errors);
         }
     }
 

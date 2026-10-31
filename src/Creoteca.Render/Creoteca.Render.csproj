@@ -21,6 +21,7 @@
   <ItemGroup>
     <None Include="..\..\assets\fonts\**\*.woff2" LinkBase="fonts" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\platforms\*.json" LinkBase="platforms" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\assets\icons\**\*.svg" LinkBase="icons" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

@@ -25,10 +25,18 @@ public sealed record Scene(
     string Block,
     JsonObject? Params,
     Dictionary<string, SlotElement> Slots,
+    List<Layer>? Layers,
     SceneDuration Duration,
-    Transition TransitionIn);
+    Transition TransitionIn)
+{
+    public IEnumerable<string> ElementIds() =>
+        Slots.Values.SelectMany(e => e.Items is null ? [e.Id] : e.Items.Select(i => i.Id).Prepend(e.Id))
+            .Concat(Layers?.Select(l => l.Id) ?? []);
+}
 
-public sealed record SlotElement(string Id, string? Text, string? Asset);
+public sealed record SlotElement(string Id, string? Text, string? Asset, string? Icon, List<SlotElement>? Items);
+
+public sealed record Layer(string Id, string Kind, double X, double Y, double Width, double Height, string? Text, string? Asset);
 
 public sealed record SceneDuration(double Base, double Min, double Max);
 

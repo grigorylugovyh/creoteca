@@ -23,11 +23,11 @@ public class SceneRendererTests
     {
         var target = TestTargets.Get("vk", "1x1", 15);
         var output = Path.Combine(Path.GetTempPath(), $"creoteca-{Guid.NewGuid():N}", "invalid.mp4");
-        var json = File.ReadAllText(Repo.Path("fixtures/scenes/logo-cta.json")).Replace("\"logo-cta\"", "\"freeform\"");
+        var json = File.ReadAllText(Repo.Path("fixtures/scenes/logo-cta.json")).Replace("\"Заказать\"", "\"Заказать прямо сейчас со скидкой\"");
 
         var error = await Assert.ThrowsAsync<InvalidDocumentException>(() => SceneRenderer.RenderAsync(json, Repo.Path("fixtures/scenes"), target, output));
 
-        Assert.Contains(error.Errors, e => e.Code == "block.unsupported");
+        Assert.Contains(error.Errors, e => e.Code == "text.tooLong");
         Assert.False(File.Exists(output));
     }
 }

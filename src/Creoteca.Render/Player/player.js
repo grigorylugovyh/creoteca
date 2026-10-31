@@ -36,10 +36,17 @@
       `@font-face { font-family: "${family}"; font-weight: ${weight}; font-display: block; src: url("fonts/${dir}/${dir}-${subset}-${weight}-normal.woff2") format("woff2"); unicode-range: ${range}; }`))).join('\n');
   document.head.append(fontFaces);
 
+  CSS.registerProperty({ name: '--sweep', syntax: '<percentage>', inherits: false, initialValue: '0%' });
+
   const directions = { up: [0, 1], down: [0, -1], left: [1, 0], right: [-1, 0] };
+  const easeOut = 'cubic-bezier(0.22, 1, 0.36, 1)';
+  const easings = { 'linear': 'linear', 'ease-in': 'cubic-bezier(0.55, 0, 1, 0.45)', 'ease-out': easeOut, 'ease-in-out': 'cubic-bezier(0.65, 0, 0.35, 1)' };
+  const transitionDurations = { cut: 0, crossfade: 0.5, flyTo: 0.6 };
+  const paints = { background: 'var(--bg)', text: 'var(--text)', accent: 'var(--accent)' };
 
   const presets = {
     fadeIn: () => [{ opacity: 0 }, { opacity: 1 }],
+    fadeOut: () => [{ opacity: 1 }, { opacity: 0 }],
     slideIn: (p, unit) => {
       const [x, y] = directions[p.direction ?? 'up'];
       const d = (p.distance ?? 8) * unit;
@@ -52,44 +59,154 @@
       { opacity: 0, transform: `scale(${p.from ?? 0.6})` },
       { opacity: 1, transform: 'scale(1)' },
     ],
+    sway: p => {
+      const a = p.angle ?? 4;
+      return [0, a, -a, a, -a, 0].map(angle => ({ transform: `rotate(${angle}deg)`, easing: 'ease-in-out' }));
+    },
+    colorSweep: () => [{ '--sweep': '0%' }, { '--sweep': '50%' }],
   };
 
+  function paint(value) {
+    return paints[value] ?? value;
+  }
+
+  function element(tag, className, children = []) {
+    const el = document.createElement(tag);
+    el.className = className;
+    el.append(...children.filter(Boolean));
+    return el;
+  }
+
   const blocks = {
+    'big-text': (scene, ctx) => {
+      const { headline, subline } = scene.slots;
+      const h = ctx.text(headline, 'headline', { fit: true });
+      const s = subline && ctx.text(subline, 'subline');
+      ctx.animate(h, 'slideIn', { start: 0, duration: 0.7, direction: scene.params?.direction ?? 'up' });
+      if (s) ctx.animate(s, 'fadeIn', { start: 0.5, duration: 0.5 });
+      return element('div', 'block big-text', [h, s]);
+    },
+
+    'number-highlight': (scene, ctx) => {
+      const { value, label, caption } = scene.slots;
+      const v = ctx.text(value, 'value', { fit: true });
+      if (scene.params?.accent) v.style.color = scene.params.accent;
+      const l = ctx.text(label, 'label');
+      const c = caption && ctx.text(caption, 'caption');
+      ctx.animate(v, 'scaleIn', { start: 0, duration: 0.6 });
+      ctx.animate(l, 'slideIn', { start: 0.3, duration: 0.5, direction: scene.params?.direction ?? 'up' });
+      if (c) ctx.animate(c, 'fadeIn', { start: 0.6, duration: 0.5 });
+      return element('div', 'block number-highlight', [v, l, c]);
+    },
+
+    'quote': (scene, ctx) => {
+      const { text, author } = scene.slots;
+      const mark = element('div', 'mark');
+      mark.textContent = '“';
+      const t = ctx.text(text, 'text', { fit: true });
+      const a = author && ctx.text(author, 'author');
+      ctx.animate(mark, 'scaleIn', { start: 0, duration: 0.5 });
+      ctx.animate(t, 'slideIn', { start: 0.2, duration: 0.7, direction: scene.params?.direction ?? 'up' });
+      if (a) ctx.animate(a, 'fadeIn', { start: 0.7, duration: 0.5 });
+      return element('div', 'block quote', [mark, t, a]);
+    },
+
+    'icon-list': (scene, ctx) => {
+      const { title, items } = scene.slots;
+      const t = title && ctx.text(title, 'title');
+      if (t) ctx.animate(t, 'fadeIn', { start: 0, duration: 0.4 });
+      const rows = items.items.map((item, k) => {
+        const row = element('div', 'item', [
+          item.icon ? element('div', 'icon', [ctx.icon(item.icon)]) : element('div', 'bullet'),
+          element('div', 'label', [item.text]),
+        ]);
+        row.dataset.elementId = item.id;
+        ctx.animate(row, 'slideIn', { start: 0.3 + k * 0.15, duration: 0.5, direction: 'left', distance: 6 });
+        return row;
+      });
+      const list = element('div', 'items', rows);
+      list.dataset.elementId = items.id;
+      return element('div', 'block icon-list', [t, list]);
+    },
+
+    'split-compare': (scene, ctx) => {
+      const { leftTitle, leftText, rightTitle, rightText } = scene.slots;
+      const left = element('div', 'side left', [ctx.text(leftTitle, 'title'), leftText && ctx.text(leftText, 'text')]);
+      const right = element('div', 'side right', [ctx.text(rightTitle, 'title'), rightText && ctx.text(rightText, 'text')]);
+      const vertical = ctx.format === '9x16';
+      ctx.animate(left, 'slideIn', { start: 0, duration: 0.6, direction: vertical ? 'down' : 'right' });
+      ctx.animate(right, 'slideIn', { start: 0.4, duration: 0.6, direction: vertical ? 'up' : 'left' });
+      ctx.animate(right, 'colorSweep', { start: 1.0, duration: 0.8, color: scene.params?.accent ?? 'accent', from: 'text' });
+      return element('div', 'block split-compare', [left, right]);
+    },
+
+    'image-caption': (scene, ctx) => {
+      const { image, caption } = scene.slots;
+      const img = ctx.image(image, 'photo');
+      const c = caption && ctx.text(caption, 'caption');
+      ctx.animate(img, 'fadeIn', { start: 0, duration: 0.5 });
+      if (c) ctx.animate(c, 'slideIn', { start: 0.4, duration: 0.6, direction: 'up' });
+      return element('div', 'block image-caption', [img, c]);
+    },
+
+    'illustration': (scene, ctx) => {
+      const { illustration, caption } = scene.slots;
+      const img = ctx.image(illustration, 'art');
+      const c = caption && ctx.text(caption, 'caption');
+      ctx.animate(img, 'scaleIn', { start: 0, duration: 0.6, from: 0.8 });
+      ctx.animate(img, 'sway', { start: 0.6, duration: Math.max(ctx.duration - 0.6, 0.5), angle: 3 });
+      if (c) ctx.animate(c, 'slideIn', { start: 0.4, duration: 0.6, direction: scene.params?.direction ?? 'up' });
+      return element('div', 'block illustration', [img, c]);
+    },
+
     'logo-cta': (scene, ctx) => {
-      const root = element('div', 'block logo-cta');
       const { logo, headline, cta } = scene.slots;
-      const direction = scene.params?.direction ?? 'up';
-
       const img = ctx.image(logo, 'logo');
-      root.append(img);
-      ctx.animate(img, 'scaleIn', { start: 0, duration: 0.6 });
-
-      if (headline) {
-        const h = ctx.text(headline, 'headline');
-        root.append(h);
-        ctx.animate(h, 'slideIn', { start: 0.3, duration: 0.6, direction });
-      }
-
+      const h = headline && ctx.text(headline, 'headline', { fit: true });
       const button = ctx.text(cta, 'cta');
       if (scene.params?.accent) button.style.background = scene.params.accent;
-      root.append(button);
+      ctx.animate(img, 'scaleIn', { start: 0, duration: 0.6 });
+      if (h) ctx.animate(h, 'slideIn', { start: 0.3, duration: 0.6, direction: scene.params?.direction ?? 'up' });
       ctx.animate(button, 'fadeIn', { start: 0.8, duration: 0.5 });
+      return element('div', 'block logo-cta', [img, h, button]);
+    },
 
-      return root;
+    'freeform': (scene, ctx) => {
+      const area = element('div', 'area');
+      for (const layer of scene.layers) {
+        const box = { left: layer.x * ctx.area.width, top: layer.y * ctx.area.height, width: layer.width * ctx.area.width, height: layer.height * ctx.area.height };
+        let el;
+        if (layer.kind === 'text') {
+          el = ctx.text(layer, `layer ${layer.font ?? 'body'}`, { fit: 'box' });
+          el.style.fontSize = `calc(var(--u) * ${layer.size ?? 5})`;
+          el.style.fontWeight = layer.weight ?? 400;
+          el.style.textAlign = layer.align ?? 'left';
+          el.style.justifyContent = { left: 'flex-start', center: 'center', right: 'flex-end' }[layer.align ?? 'left'];
+          el.style.color = paint(layer.color ?? 'text');
+        } else if (layer.kind === 'image') {
+          el = ctx.image(layer, 'layer image');
+        } else {
+          el = element('div', `layer shape ${layer.shape ?? 'rect'}`);
+          el.dataset.elementId = layer.id;
+          el.style.background = paint(layer.color ?? 'accent');
+          if (layer.shape === 'circle') {
+            const side = Math.min(box.width, box.height);
+            box.left += (box.width - side) / 2;
+            box.top += (box.height - side) / 2;
+            box.width = box.height = side;
+          }
+        }
+        Object.assign(el.style, { left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px` });
+        for (const anim of layer.animations)
+          ctx.animate(el, anim.preset, { ...anim, from: layer.color ?? (layer.kind === 'text' ? 'text' : 'accent') });
+        area.append(el);
+      }
+      return element('div', 'block freeform', [area]);
     },
   };
 
-  const easeOut = 'cubic-bezier(0.22, 1, 0.36, 1)';
-  const transitionDurations = { cut: 0, crossfade: 0.5, flyTo: 0.6 };
-
   let animations = [];
   let timeline = [];
-
-  function element(tag, className) {
-    const el = document.createElement(tag);
-    el.className = className;
-    return el;
-  }
 
   function addAnimation(el, keyframes, options) {
     const anim = el.animate(keyframes, options);
@@ -125,6 +242,19 @@
     return { x: r.x + r.width / 2, y: r.y + r.height / 2, width: r.width, height: r.height };
   }
 
+  function fitText({ el, box }) {
+    const size = parseFloat(getComputedStyle(el).fontSize);
+    for (let scale = 1; scale >= 0.5; scale -= 0.02) {
+      el.style.fontSize = `${size * scale}px`;
+      if (el.scrollWidth <= el.clientWidth + 1 && (!box || el.scrollHeight <= el.clientHeight + 1)) return;
+    }
+  }
+
+  async function loadIcons(doc) {
+    const names = new Set(doc.scenes.flatMap(s => Object.values(s.slots).flatMap(e => (e.items ?? []).map(i => i.icon).filter(Boolean))));
+    return new Map(await Promise.all([...names].map(async name => [name, await (await fetch(`icons/lucide/${name}.svg`)).text()])));
+  }
+
   async function load(doc, target) {
     const stage = document.getElementById('stage');
     animations = [];
@@ -134,22 +264,34 @@
     const unit = Math.min(target.width, target.height) / 100;
     const fonts = fontPairs[doc.brand.fonts];
     const palette = doc.brand.palette;
+    const safe = {
+      top: target.safe.top * target.height,
+      bottom: target.safe.bottom * target.height,
+      left: target.safe.left * target.width,
+      right: target.safe.right * target.width,
+    };
     stage.className = `format-${target.format}`;
     stage.style.width = `${target.width}px`;
     stage.style.height = `${target.height}px`;
     stage.style.setProperty('--u', `${unit}px`);
-    stage.style.setProperty('--safe-top', `${target.safe.top * target.height}px`);
-    stage.style.setProperty('--safe-bottom', `${target.safe.bottom * target.height}px`);
-    stage.style.setProperty('--safe-left', `${target.safe.left * target.width}px`);
-    stage.style.setProperty('--safe-right', `${target.safe.right * target.width}px`);
+    stage.style.setProperty('--safe-top', `${safe.top}px`);
+    stage.style.setProperty('--safe-bottom', `${safe.bottom}px`);
+    stage.style.setProperty('--safe-left', `${safe.left}px`);
+    stage.style.setProperty('--safe-right', `${safe.right}px`);
     stage.style.setProperty('--bg', palette.background);
     stage.style.setProperty('--text', palette.text);
     stage.style.setProperty('--accent', palette.accent);
     stage.style.setProperty('--font-heading', `"${fonts.heading}", "${fonts.body}"`);
     stage.style.setProperty('--font-body', `"${fonts.body}"`);
 
+    const area = {
+      width: target.width - safe.left - safe.right - 12 * unit,
+      height: target.height - safe.top - safe.bottom - 8 * unit,
+    };
+    const icons = await loadIcons(doc);
     const assets = new Map(doc.assets.map(a => [a.id, a]));
     const images = [];
+    const fits = [];
     const pending = [];
     const sceneEls = [];
     const durations = sceneDurations(doc.scenes, target.duration);
@@ -158,20 +300,32 @@
     doc.scenes.forEach((scene, i) => {
       const sceneStart = start;
       const flyTarget = scene.transitionIn.type === 'flyTo' ? scene.transitionIn.toElementId : null;
+      const animated = new Map();
       const ctx = {
+        format: target.format,
+        duration: durations[i],
+        area,
         animate(el, preset, params) {
           if (el.dataset.elementId === flyTarget) return;
+          const count = animated.get(el) ?? 0;
+          animated.set(el, count + 1);
+          if (preset === 'colorSweep') {
+            el.classList.add(el.classList.contains('is-text') ? 'sweep-text' : 'sweep-fill');
+            el.style.setProperty('--sweep-from', paint(params.from ?? 'text'));
+            el.style.setProperty('--sweep-to', paint(params.color ?? 'accent'));
+          }
           pending.push(() => addAnimation(el, presets[preset](params, unit), {
             delay: (sceneStart + params.start) * 1000,
             duration: params.duration * 1000,
-            easing: params.easing ?? easeOut,
-            fill: 'both',
+            easing: preset === 'sway' ? 'linear' : easings[params.easing] ?? easeOut,
+            fill: count === 0 ? 'both' : 'forwards',
           }));
         },
-        text(slot, className) {
-          const el = element('div', className);
+        text(slot, className, options = {}) {
+          const el = element('div', `${className} is-text`);
           el.dataset.elementId = slot.id;
           el.textContent = slot.text;
+          if (options.fit) fits.push({ el, box: options.fit === 'box' });
           return el;
         },
         image(slot, className) {
@@ -180,6 +334,11 @@
           el.src = `doc/${assets.get(slot.asset).path}`;
           images.push(el);
           return el;
+        },
+        icon(name) {
+          const holder = element('span', 'glyph');
+          holder.innerHTML = icons.get(name);
+          return holder;
         },
       };
 
@@ -200,6 +359,7 @@
     ]);
     await document.fonts.ready;
     await Promise.all(images.map(img => img.decode()));
+    fits.forEach(fitText);
 
     doc.scenes.forEach((scene, i) => {
       const { start: sceneStart, duration } = timeline[i];

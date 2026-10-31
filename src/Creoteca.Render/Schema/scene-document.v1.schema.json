@@ -69,6 +69,11 @@
             "type": "object",
             "additionalProperties": { "$ref": "#/definitions/element" }
           },
+          "layers": {
+            "type": "array",
+            "maxItems": 12,
+            "items": { "$ref": "#/definitions/layer" }
+          },
           "duration": {
             "type": "object",
             "additionalProperties": false,
@@ -114,7 +119,47 @@
       "properties": {
         "id": { "$ref": "#/definitions/id" },
         "text": { "type": "string", "minLength": 1 },
-        "asset": { "$ref": "#/definitions/id" }
+        "asset": { "$ref": "#/definitions/id" },
+        "icon": { "$ref": "#/definitions/id" },
+        "items": { "type": "array", "items": { "$ref": "#/definitions/element" } }
+      }
+    },
+    "paint": { "type": "string", "pattern": "^(#[0-9A-Fa-f]{6}|background|text|accent)$" },
+    "unit": { "type": "number", "minimum": 0, "maximum": 1 },
+    "layer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "x", "y", "width", "height", "animations"],
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "kind": { "enum": ["text", "image", "shape"] },
+        "x": { "$ref": "#/definitions/unit" },
+        "y": { "$ref": "#/definitions/unit" },
+        "width": { "$ref": "#/definitions/unit" },
+        "height": { "$ref": "#/definitions/unit" },
+        "text": { "type": "string", "minLength": 1 },
+        "asset": { "$ref": "#/definitions/id" },
+        "shape": { "enum": ["rect", "circle"] },
+        "color": { "$ref": "#/definitions/paint" },
+        "font": { "enum": ["heading", "body"] },
+        "size": { "type": "number", "minimum": 2, "maximum": 30 },
+        "weight": { "enum": [400, 600, 700] },
+        "align": { "enum": ["left", "center", "right"] },
+        "animations": { "type": "array", "maxItems": 6, "items": { "$ref": "#/definitions/animation" } }
+      }
+    },
+    "animation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["preset", "start", "duration"],
+      "properties": {
+        "preset": { "enum": ["fadeIn", "fadeOut", "slideIn", "scaleIn", "sway", "colorSweep"] },
+        "start": { "type": "number", "minimum": 0 },
+        "duration": { "type": "number", "exclusiveMinimum": 0 },
+        "easing": { "enum": ["linear", "ease-in", "ease-out", "ease-in-out"] },
+        "direction": { "enum": ["up", "down", "left", "right"] },
+        "angle": { "type": "number", "minimum": 0, "maximum": 30 },
+        "color": { "$ref": "#/definitions/paint" }
       }
     }
   }

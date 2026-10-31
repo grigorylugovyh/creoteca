@@ -50,8 +50,7 @@ public sealed class PlayerSession : IAsyncDisposable
         });
         var session = new PlayerSession(playwright, browser, page, target);
 
-        var fontsRoot = Path.Combine(AppContext.BaseDirectory, "fonts");
-        await page.RouteAsync("**/*", route => Serve(route, Path.GetFullPath(assetRoot), fontsRoot));
+        await page.RouteAsync("**/*", route => Serve(route, Path.GetFullPath(assetRoot), Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory)));
         await page.GotoAsync($"{Origin}/player.html");
         var targetJson = JsonSerializer.Serialize(new { target.Format, target.Width, target.Height, target.Fps, target.Duration, Safe = target.SafeInsets }, JsonSerializerOptions.Web);
         await page.EvaluateAsync("([d, t]) => window.__creoteca.load(JSON.parse(d), JSON.parse(t))", new[] { documentJson, targetJson });
@@ -80,7 +79,7 @@ public sealed class PlayerSession : IAsyncDisposable
         playwright.Dispose();
     }
 
-    static Task Serve(IRoute route, string assetRoot, string fontsRoot)
+    static Task Serve(IRoute route, string assetRoot, string libraryRoot)
     {
         var uri = new Uri(route.Request.Url);
         if (!route.Request.Url.StartsWith(Origin + "/"))
@@ -89,8 +88,8 @@ public sealed class PlayerSession : IAsyncDisposable
         var path = Uri.UnescapeDataString(uri.AbsolutePath).TrimStart('/');
         if (path.StartsWith("doc/"))
             return ServeFile(route, assetRoot, path["doc/".Length..]);
-        if (path.StartsWith("fonts/"))
-            return ServeFile(route, fontsRoot, path["fonts/".Length..]);
+        if (path.StartsWith("fonts/") || path.StartsWith("icons/"))
+            return ServeFile(route, libraryRoot, path);
 
         var stream = typeof(PlayerSession).Assembly.GetManifestResourceStream($"Creoteca.Render.Player.{path}");
         if (stream is null)

@@ -17,7 +17,9 @@ public sealed record Brand(Palette Palette, string Fonts, string? Logo);
 
 public sealed record Palette(string Background, string Text, string Accent);
 
-public sealed record Asset(string Id, string Kind, string Source, string Path);
+public sealed record Asset(string Id, string Kind, string Source, string Path, VideoInfo? Video);
+
+public sealed record VideoInfo(double Duration, double Start, double End, bool HasAudio);
 
 public sealed record Scene(
     string Id,

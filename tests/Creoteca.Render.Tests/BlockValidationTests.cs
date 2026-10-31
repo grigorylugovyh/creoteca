@@ -125,6 +125,66 @@ public class BlockValidationTests
     }
 
     [Fact]
+    public void VideoAssetNeedsMetadata()
+    {
+        var doc = Fixture();
+        var assets = doc["assets"]!.AsArray();
+        var index = assets.Select((a, i) => (a, i)).Single(p => (string)p.a!["id"]! == "clip").i;
+        assets[index]!.AsObject().Remove("video");
+
+        var error = Assert.Single(Validate(doc));
+        Assert.Equal("asset.video", error.Code);
+        Assert.Equal($"/assets/{index}", error.Path);
+    }
+
+    [Fact]
+    public void VideoFragmentMustFitDuration()
+    {
+        var doc = Fixture();
+        var assets = doc["assets"]!.AsArray();
+        var index = assets.Select((a, i) => (a, i)).Single(p => (string)p.a!["id"]! == "clip").i;
+        assets[index]!["video"]!["end"] = 5;
+
+        var error = Assert.Single(Validate(doc));
+        Assert.Equal("asset.video", error.Code);
+        Assert.Equal($"/assets/{index}/video", error.Path);
+    }
+
+    [Fact]
+    public void SlotAssetKindMustMatch()
+    {
+        var doc = Fixture();
+        Scene(doc, "video")["slots"]!["video"]!["asset"] = "photo";
+
+        var error = Assert.Single(Validate(doc));
+        Assert.Equal("asset.kind", error.Code);
+        Assert.Equal($"/scenes/{Index(doc, "video")}/slots/video/asset", error.Path);
+    }
+
+    [Fact]
+    public void GalleryItemsMustBeImages()
+    {
+        var doc = Fixture();
+        Scene(doc, "gallery")["slots"]!["images"]!["items"]![1]!["asset"] = "clip";
+
+        var error = Assert.Single(Validate(doc));
+        Assert.Equal("asset.kind", error.Code);
+        Assert.Equal($"/scenes/{Index(doc, "gallery")}/slots/images/items/1/asset", error.Path);
+    }
+
+    [Fact]
+    public void GalleryNeedsAtLeastTwoImages()
+    {
+        var doc = Fixture();
+        var items = Scene(doc, "gallery")["slots"]!["images"]!["items"]!.AsArray();
+        items.RemoveAt(2);
+        items.RemoveAt(1);
+
+        var error = Assert.Single(Validate(doc));
+        Assert.Equal("slot.items", error.Code);
+    }
+
+    [Fact]
     public void UnknownPresetIsSchemaError()
     {
         var doc = Fixture();

@@ -40,6 +40,8 @@ public class BlockRenderTests
         { "compare", "rightText" },
         { "photo", "caption" },
         { "illustration", "caption" },
+        { "gallery", "caption" },
+        { "video", "caption" },
         { "cta", "headline" },
     };
 
@@ -79,7 +81,7 @@ public class BlockRenderTests
     public static TheoryData<string, string, string> Frames()
     {
         var data = new TheoryData<string, string, string>();
-        foreach (var scene in new[] { "big-text", "number", "quote", "list", "compare", "photo", "illustration", "freeform", "cta" })
+        foreach (var scene in new[] { "big-text", "number", "quote", "list", "compare", "photo", "illustration", "freeform", "gallery", "video", "cta" })
         {
             data.Add(scene, "yandex-direct", "1x1");
             data.Add(scene, "vk", "9x16");

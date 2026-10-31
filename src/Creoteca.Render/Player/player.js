@@ -64,7 +64,22 @@
       return [0, a, -a, a, -a, 0].map(angle => ({ transform: `rotate(${angle}deg)`, easing: 'ease-in-out' }));
     },
     colorSweep: () => [{ '--sweep': '0%' }, { '--sweep': '50%' }],
+    kenBurns: p => {
+      const [x, y] = directions[p.direction ?? 'left'];
+      const shift = p.shift ?? 3;
+      return [
+        { transform: 'scale(1) translate(0%, 0%)' },
+        { transform: `scale(${p.zoom ?? 1.12}) translate(${-x * shift}%, ${-y * shift}%)` },
+      ];
+    },
+    parallax: (p, unit) => {
+      const [x, y] = directions[p.direction ?? 'left'];
+      const d = (p.depth ?? 0.5) * 12 * unit;
+      return [{ transform: 'translate(0px, 0px)' }, { transform: `translate(${-x * d}px, ${-y * d}px)` }];
+    },
   };
+  const linearPresets = new Set(['sway', 'kenBurns', 'parallax']);
+  const videoFps = 30;
 
   function paint(value) {
     return paints[value] ?? value;
@@ -159,6 +174,33 @@
       return element('div', 'block illustration', [img, c]);
     },
 
+    'gallery': (scene, ctx) => {
+      const { images, caption } = scene.slots;
+      const share = ctx.duration / images.items.length;
+      const photos = images.items.map((item, k) => {
+        const img = ctx.image(item, 'photo');
+        if (k > 0) ctx.animate(img, 'fadeIn', { start: k * share, duration: Math.min(0.5, share / 3), easing: 'linear' });
+        ctx.animate(img, 'kenBurns', { start: k * share, duration: share + 0.5, direction: k % 2 ? 'right' : 'left' });
+        return img;
+      });
+      let wrap = null;
+      if (caption) {
+        const c = ctx.text(caption, 'caption');
+        wrap = element('div', 'caption-wrap', [c]);
+        ctx.animate(c, 'slideIn', { start: 0.3, duration: 0.6, direction: 'up' });
+        ctx.animate(wrap, 'parallax', { start: 0, duration: ctx.duration, depth: 0.3, direction: 'left' });
+      }
+      return element('div', 'block gallery', [...photos, wrap]);
+    },
+
+    'video-clip': (scene, ctx) => {
+      const { video, caption } = scene.slots;
+      const v = ctx.video(video, 'clip', scene.params?.speed ?? 1);
+      const c = caption && ctx.text(caption, 'caption');
+      if (c) ctx.animate(c, 'slideIn', { start: 0.4, duration: 0.6, direction: 'up' });
+      return element('div', 'block video-clip', [v, c]);
+    },
+
     'logo-cta': (scene, ctx) => {
       const { logo, headline, cta } = scene.slots;
       const img = ctx.image(logo, 'logo');
@@ -206,6 +248,7 @@
   };
 
   let animations = [];
+  let videos = [];
   let timeline = [];
 
   function addAnimation(el, keyframes, options) {
@@ -258,6 +301,7 @@
   async function load(doc, target) {
     const stage = document.getElementById('stage');
     animations = [];
+    videos = [];
     timeline = [];
     stage.replaceChildren();
 
@@ -317,7 +361,7 @@
           pending.push(() => addAnimation(el, presets[preset](params, unit), {
             delay: (sceneStart + params.start) * 1000,
             duration: params.duration * 1000,
-            easing: preset === 'sway' ? 'linear' : easings[params.easing] ?? easeOut,
+            easing: linearPresets.has(preset) ? 'linear' : easings[params.easing] ?? easeOut,
             fill: count === 0 ? 'both' : 'forwards',
           }));
         },
@@ -333,6 +377,17 @@
           el.dataset.elementId = slot.id;
           el.src = `doc/${assets.get(slot.asset).path}`;
           images.push(el);
+          return el;
+        },
+        video(slot, className, speed) {
+          const el = element('video', className);
+          el.dataset.elementId = slot.id;
+          el.muted = true;
+          el.playsInline = true;
+          el.preload = 'auto';
+          const asset = assets.get(slot.asset);
+          el.src = `doc/${asset.path}`;
+          videos.push({ el, sceneStart, start: asset.video.start, end: asset.video.end, speed });
           return el;
         },
         icon(name) {
@@ -359,6 +414,10 @@
     ]);
     await document.fonts.ready;
     await Promise.all(images.map(img => img.decode()));
+    await Promise.all(videos.map(({ el }) => el.readyState >= 2 ? null : new Promise((resolve, reject) => {
+      el.addEventListener('loadeddata', resolve, { once: true });
+      el.addEventListener('error', () => reject(new Error(`Video ${el.src} failed to load`)), { once: true });
+    })));
     fits.forEach(fitText);
 
     doc.scenes.forEach((scene, i) => {
@@ -403,9 +462,25 @@
     return { duration: start };
   }
 
-  function seek(seconds) {
+  function videoTime(video, seconds) {
+    const local = Math.max(seconds - video.sceneStart, 0);
+    const lastFrame = Math.floor(video.end * videoFps + 1e-6) - 1;
+    const frame = Math.min(Math.floor((video.start + local * video.speed) * videoFps + 1e-6), lastFrame);
+    return (frame + 0.5) / videoFps;
+  }
+
+  function seekVideo(el, time) {
+    if (Math.abs(el.currentTime - time) < 1e-4 && !el.seeking) return null;
+    return new Promise(resolve => {
+      el.addEventListener('seeked', resolve, { once: true });
+      el.currentTime = time;
+    });
+  }
+
+  async function seek(seconds) {
     for (const anim of animations) anim.currentTime = seconds * 1000;
-    return new Promise(resolve => requestAnimationFrame(() => resolve()));
+    await Promise.all(videos.map(video => seekVideo(video.el, videoTime(video, seconds))));
+    await new Promise(resolve => requestAnimationFrame(() => resolve()));
   }
 
   function layout() {

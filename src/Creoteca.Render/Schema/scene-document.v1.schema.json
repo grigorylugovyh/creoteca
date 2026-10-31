@@ -36,7 +36,18 @@
           "id": { "$ref": "#/definitions/id" },
           "kind": { "enum": ["image", "svg", "video"] },
           "source": { "enum": ["site", "llm", "library"] },
-          "path": { "type": "string", "pattern": "^[A-Za-z0-9_\\-./]+$" }
+          "path": { "type": "string", "pattern": "^[A-Za-z0-9_\\-./]+$" },
+          "video": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["duration", "start", "end", "hasAudio"],
+            "properties": {
+              "duration": { "type": "number", "exclusiveMinimum": 0 },
+              "start": { "type": "number", "minimum": 0 },
+              "end": { "type": "number", "exclusiveMinimum": 0 },
+              "hasAudio": { "type": "boolean" }
+            }
+          }
         }
       }
     },
@@ -62,7 +73,8 @@
             "properties": {
               "layout": { "type": "string" },
               "direction": { "enum": ["up", "down", "left", "right"] },
-              "accent": { "$ref": "#/definitions/color" }
+              "accent": { "$ref": "#/definitions/color" },
+              "speed": { "type": "number", "minimum": 0.25, "maximum": 4 }
             }
           },
           "slots": {
@@ -153,7 +165,8 @@
       "additionalProperties": false,
       "required": ["preset", "start", "duration"],
       "properties": {
-        "preset": { "enum": ["fadeIn", "fadeOut", "slideIn", "scaleIn", "sway", "colorSweep"] },
+        "preset": { "enum": ["fadeIn", "fadeOut", "slideIn", "scaleIn", "sway", "colorSweep", "kenBurns", "parallax"] },
+        "depth": { "type": "number", "minimum": 0, "maximum": 1 },
         "start": { "type": "number", "minimum": 0 },
         "duration": { "type": "number", "exclusiveMinimum": 0 },
         "easing": { "enum": ["linear", "ease-in", "ease-out", "ease-in-out"] },

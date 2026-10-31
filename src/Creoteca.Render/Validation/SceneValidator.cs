@@ -110,19 +110,53 @@ public static partial class SceneValidator
         if (doc.Brand.Logo is { } logo && !assetIds.Contains(logo))
             errors.Add(new("/brand/logo", "asset.missing", $"Asset '{logo}' does not exist"));
 
+        for (var a = 0; a < doc.Assets.Count; a++)
+        {
+            var asset = doc.Assets[a];
+            if (asset.Kind == "video" && asset.Video is null)
+                errors.Add(new($"/assets/{a}", "asset.video", $"Video asset '{asset.Id}' needs duration and fragment"));
+            else if (asset.Video is { } v && (v.Start >= v.End || v.End > v.Duration))
+                errors.Add(new($"/assets/{a}/video", "asset.video", $"Fragment {v.Start}..{v.End} s must lie inside 0..{v.Duration} s"));
+        }
+
         for (var i = 0; i < doc.Scenes.Count; i++)
         {
             foreach (var (name, element) in doc.Scenes[i].Slots)
+            {
                 if (element.Asset is { } asset && !assetIds.Contains(asset))
                     errors.Add(new($"/scenes/{i}/slots/{name}/asset", "asset.missing", $"Asset '{asset}' does not exist"));
+                for (var k = 0; k < (element.Items?.Count ?? 0); k++)
+                    if (element.Items![k].Asset is { } itemAsset && !assetIds.Contains(itemAsset))
+                        errors.Add(new($"/scenes/{i}/slots/{name}/items/{k}/asset", "asset.missing", $"Asset '{itemAsset}' does not exist"));
+            }
             for (var j = 0; j < (doc.Scenes[i].Layers?.Count ?? 0); j++)
                 if (doc.Scenes[i].Layers![j].Asset is { } asset && !assetIds.Contains(asset))
                     errors.Add(new($"/scenes/{i}/layers/{j}/asset", "asset.missing", $"Asset '{asset}' does not exist"));
         }
     }
 
+    static void CheckAssetKind(string assetId, SlotDefinition slot, string path, Dictionary<string, Asset> assets, List<ValidationError> errors)
+    {
+        if (slot.AssetKinds is { } kinds && assets.TryGetValue(assetId, out var asset) && !kinds.Contains(asset.Kind))
+            errors.Add(new(path, "asset.kind", $"Slot '{slot.Name}' accepts {string.Join(", ", kinds)}, asset '{assetId}' is {asset.Kind}"));
+    }
+
+    static void CheckAssetItems(List<SlotElement> items, SlotDefinition slot, string path, Dictionary<string, Asset> assets, List<ValidationError> errors)
+    {
+        if (items.Count < slot.MinItems || items.Count > slot.MaxItems)
+            errors.Add(new(path, "slot.items", $"Slot '{slot.Name}' needs {slot.MinItems}..{slot.MaxItems} items, got {items.Count}"));
+        for (var k = 0; k < items.Count; k++)
+        {
+            if (items[k].Asset is { } asset)
+                CheckAssetKind(asset, slot, $"{path}/items/{k}/asset", assets, errors);
+            else
+                errors.Add(new($"{path}/items/{k}", "slot.kind", "Item requires an asset"));
+        }
+    }
+
     static void CheckSlots(SceneDocument doc, List<ValidationError> errors)
     {
+        var assets = doc.Assets.GroupBy(a => a.Id).ToDictionary(g => g.Key, g => g.First());
         for (var i = 0; i < doc.Scenes.Count; i++)
         {
             var scene = doc.Scenes[i];
@@ -146,12 +180,16 @@ public static partial class SceneValidator
                     errors.Add(new(path, "slot.kind", $"Slot '{name}' requires text"));
                 else if (slot.Kind == SlotKind.Asset && element.Asset is null)
                     errors.Add(new(path, "slot.kind", $"Slot '{name}' requires an asset"));
-                else if (slot.Kind == SlotKind.List && element.Items is null)
+                else if (slot.Kind is SlotKind.List or SlotKind.AssetList && element.Items is null)
                     errors.Add(new(path, "slot.kind", $"Slot '{name}' requires items"));
                 else if (slot.Kind == SlotKind.Text)
                     CheckText(element.Text!, slot.MaxLength, $"{path}/text", errors);
                 else if (slot.Kind == SlotKind.List)
                     CheckItems(element.Items!, slot, path, errors);
+                else if (slot.Kind == SlotKind.Asset)
+                    CheckAssetKind(element.Asset!, slot, $"{path}/asset", assets, errors);
+                else
+                    CheckAssetItems(element.Items!, slot, path, assets, errors);
             }
 
             CheckLayers(scene, block, i, errors);

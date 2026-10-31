@@ -12,7 +12,14 @@
   "assets": [
     { "id": "logo", "kind": "svg", "source": "site", "path": "assets/leaf-logo.svg" },
     { "id": "photo", "kind": "image", "source": "site", "path": "assets/photo-greenhouse.jpg" },
-    { "id": "plant", "kind": "svg", "source": "llm", "path": "assets/plant-illustration.svg" }
+    { "id": "plant", "kind": "svg", "source": "llm", "path": "assets/plant-illustration.svg" },
+    { "id": "gallery-1", "kind": "image", "source": "site", "path": "assets/gallery-1.jpg" },
+    { "id": "gallery-2", "kind": "image", "source": "site", "path": "assets/gallery-2.jpg" },
+    { "id": "gallery-3", "kind": "image", "source": "site", "path": "assets/gallery-3.jpg" },
+    {
+      "id": "clip", "kind": "video", "source": "site", "path": "assets/clip-greenhouse.webm",
+      "video": { "duration": 4, "start": 0.5, "end": 3.5, "hasAudio": false }
+    }
   ],
   "scenes": [
     {
@@ -143,6 +150,36 @@
       ],
       "duration": { "base": 3, "min": 2, "max": 6 },
       "transitionIn": { "type": "crossfade" }
+    },
+    {
+      "id": "gallery",
+      "scriptStepId": "product",
+      "block": "gallery",
+      "slots": {
+        "images": {
+          "id": "gallery-images",
+          "items": [
+            { "id": "gallery-image-1", "asset": "gallery-1" },
+            { "id": "gallery-image-2", "asset": "gallery-2" },
+            { "id": "gallery-image-3", "asset": "gallery-3" }
+          ]
+        },
+        "caption": { "id": "gallery-caption", "text": "Коллекция осени" }
+      },
+      "duration": { "base": 3, "min": 2, "max": 6 },
+      "transitionIn": { "type": "crossfade" }
+    },
+    {
+      "id": "video",
+      "scriptStepId": "product-motion",
+      "block": "video-clip",
+      "params": { "speed": 1 },
+      "slots": {
+        "video": { "id": "video-clip", "asset": "clip" },
+        "caption": { "id": "video-caption", "text": "Оранжерея, где растут ваши растения" }
+      },
+      "duration": { "base": 3, "min": 2, "max": 6 },
+      "transitionIn": { "type": "cut" }
     },
     {
       "id": "cta",

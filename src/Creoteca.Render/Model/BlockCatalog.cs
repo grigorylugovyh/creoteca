@@ -1,8 +1,8 @@
 namespace Creoteca.Render.Model;
 
-public enum SlotKind { Text, Asset, List }
+public enum SlotKind { Text, Asset, List, AssetList }
 
-public sealed record SlotDefinition(string Name, SlotKind Kind, bool Required, int MaxLength = 0, int MinItems = 0, int MaxItems = 0);
+public sealed record SlotDefinition(string Name, SlotKind Kind, bool Required, int MaxLength = 0, int MinItems = 0, int MaxItems = 0, string[]? AssetKinds = null);
 
 public sealed record BlockDefinition(string Name, IReadOnlyList<SlotDefinition> Slots, bool HasLayers = false);
 
@@ -42,19 +42,29 @@ public static class BlockCatalog
         ]),
         ["image-caption"] = new("image-caption",
         [
-            new("image", SlotKind.Asset, Required: true),
+            new("image", SlotKind.Asset, Required: true, AssetKinds: ["image"]),
             new("caption", SlotKind.Text, Required: false, MaxLength: 70),
         ]),
         ["illustration"] = new("illustration",
         [
-            new("illustration", SlotKind.Asset, Required: true),
+            new("illustration", SlotKind.Asset, Required: true, AssetKinds: ["svg", "image"]),
             new("caption", SlotKind.Text, Required: false, MaxLength: 60),
         ]),
         ["logo-cta"] = new("logo-cta",
         [
-            new("logo", SlotKind.Asset, Required: true),
+            new("logo", SlotKind.Asset, Required: true, AssetKinds: ["svg", "image"]),
             new("headline", SlotKind.Text, Required: false, MaxLength: 40),
             new("cta", SlotKind.Text, Required: true, MaxLength: 20),
+        ]),
+        ["gallery"] = new("gallery",
+        [
+            new("images", SlotKind.AssetList, Required: true, MinItems: 2, MaxItems: 6, AssetKinds: ["image"]),
+            new("caption", SlotKind.Text, Required: false, MaxLength: 50),
+        ]),
+        ["video-clip"] = new("video-clip",
+        [
+            new("video", SlotKind.Asset, Required: true, AssetKinds: ["video"]),
+            new("caption", SlotKind.Text, Required: false, MaxLength: 70),
         ]),
         ["freeform"] = new("freeform", [], HasLayers: true),
     };

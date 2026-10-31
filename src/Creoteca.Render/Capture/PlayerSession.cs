@@ -64,6 +64,8 @@ public sealed class PlayerSession : IAsyncDisposable
         return await page.ScreenshotAsync(new() { Type = ScreenshotType.Png });
     }
 
+    public Task<T> EvaluateAsync<T>(string expression, object? arg = null) => page.EvaluateAsync<T>(expression, arg);
+
     public async Task RenderFramesAsync(int startFrame, int endFrame, Func<byte[], Task> sink)
     {
         for (var i = startFrame; i < endFrame; i++)

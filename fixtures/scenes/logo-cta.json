@@ -35,7 +35,7 @@
     }
   ],
   "targets": {
-    "platforms": [],
+    "platforms": ["yandex-direct", "vk"],
     "formats": ["1x1"],
     "durations": [15]
   }

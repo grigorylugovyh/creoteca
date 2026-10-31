@@ -1,0 +1,45 @@
+{
+  "id": "yandex-direct",
+  "name": "Яндекс Директ",
+  "sources": [
+    { "url": "https://yandex.ru/support/direct/ru/efficiency/video", "checkedAt": "2026-10-31" },
+    { "url": "https://yandex.ru/support/direct/features/video-extension.html", "checkedAt": "2026-10-31" }
+  ],
+  "requirements": {
+    "containers": ["mp4", "webm", "mov", "qt", "flv", "avi"],
+    "videoCodecs": ["h264", "vp6f", "vp8", "theora"],
+    "audioCodecs": ["aac", "mp3", "vorbis"],
+    "maxVideoTracks": 1,
+    "maxAudioTracks": 1,
+    "maxFileSizeMb": 100,
+    "minFps": 20,
+    "maxBitrateKbps": null,
+    "minShortSide": 360,
+    "minAudioSampleRateHz": 44000,
+    "minAudioBitrateKbps": 16,
+    "audioChannels": 2,
+    "textInFrame": null
+  },
+  "formats": {
+    "1x1": {
+      "duration": { "min": 5, "max": 60, "recommended": [] },
+      "safeZones": [
+        { "placement": "video", "bottom": 0.25 }
+      ],
+      "output": { "width": 1080, "height": 1080 }
+    },
+    "9x16": {
+      "duration": { "min": 5, "max": 60, "recommended": [] },
+      "safeZones": [
+        { "placement": "video", "bottom": 0.25 }
+      ],
+      "output": { "width": 1080, "height": 1920 }
+    }
+  },
+  "output": {
+    "fps": 30,
+    "videoBitrateKbps": 6000,
+    "audioBitrateKbps": 128,
+    "audioSampleRateHz": 48000
+  }
+}

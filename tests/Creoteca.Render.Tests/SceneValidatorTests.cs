@@ -132,4 +132,27 @@ public class SceneValidatorTests
         Assert.Equal("duration.invalid", error.Code);
         Assert.Equal("/scenes/0/duration", error.Path);
     }
+
+    [Fact]
+    public void UnknownPlatform()
+    {
+        var doc = Fixture();
+        doc["targets"]!["platforms"] = new JsonArray("tiktok");
+
+        var error = Assert.Single(Validate(doc));
+        Assert.Equal("platform.unknown", error.Code);
+        Assert.Equal("/targets/platforms/0", error.Path);
+    }
+
+    [Fact]
+    public void NoTargetAllowedByProfiles()
+    {
+        var doc = Fixture();
+        doc["targets"]!["platforms"] = new JsonArray("yandex-direct");
+        doc["targets"]!["durations"] = new JsonArray(4);
+
+        var error = Assert.Single(Validate(doc));
+        Assert.Equal("targets.none", error.Code);
+        Assert.Equal("/targets", error.Path);
+    }
 }

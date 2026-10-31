@@ -1,7 +1,40 @@
 (() => {
   const fontPairs = {
     modern: { heading: 'Manrope', body: 'Inter' },
+    bold: { heading: 'Unbounded', body: 'Golos Text' },
+    premium: { heading: 'Cormorant Garamond', body: 'Inter' },
+    elegant: { heading: 'Playfair Display', body: 'Manrope' },
+    promo: { heading: 'Oswald', body: 'Montserrat' },
+    soft: { heading: 'Comfortaa', body: 'Onest' },
   };
+  const headingWeights = [700];
+  const bodyWeights = [400, 600];
+
+  const fontFiles = {
+    'Inter': { dir: 'inter', weights: [400, 600, 700] },
+    'Manrope': { dir: 'manrope', weights: [400, 600, 700] },
+    'Golos Text': { dir: 'golos-text', weights: [400, 600, 700] },
+    'Onest': { dir: 'onest', weights: [400, 600, 700] },
+    'Montserrat': { dir: 'montserrat', weights: [400, 600, 700] },
+    'Unbounded': { dir: 'unbounded', weights: [700] },
+    'Cormorant Garamond': { dir: 'cormorant-garamond', weights: [700] },
+    'Playfair Display': { dir: 'playfair-display', weights: [700] },
+    'PT Serif': { dir: 'pt-serif', weights: [400, 700] },
+    'Oswald': { dir: 'oswald', weights: [700] },
+    'Comfortaa': { dir: 'comfortaa', weights: [700] },
+  };
+
+  const subsets = {
+    'latin': 'U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD',
+    'latin-ext': 'U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF',
+    'cyrillic': 'U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116',
+  };
+
+  const fontFaces = document.createElement('style');
+  fontFaces.textContent = Object.entries(fontFiles).flatMap(([family, { dir, weights }]) =>
+    weights.flatMap(weight => Object.entries(subsets).map(([subset, range]) =>
+      `@font-face { font-family: "${family}"; font-weight: ${weight}; font-display: block; src: url("fonts/${dir}/${dir}-${subset}-${weight}-normal.woff2") format("woff2"); unicode-range: ${range}; }`))).join('\n');
+  document.head.append(fontFaces);
 
   const directions = { up: [0, 1], down: [0, -1], left: [1, 0], right: [-1, 0] };
 
@@ -73,7 +106,7 @@
     stage.style.setProperty('--bg', palette.background);
     stage.style.setProperty('--text', palette.text);
     stage.style.setProperty('--accent', palette.accent);
-    stage.style.setProperty('--font-heading', `"${fonts.heading}"`);
+    stage.style.setProperty('--font-heading', `"${fonts.heading}", "${fonts.body}"`);
     stage.style.setProperty('--font-body', `"${fonts.body}"`);
 
     const assets = new Map(doc.assets.map(a => [a.id, a]));
@@ -124,10 +157,11 @@
       start += durations[i];
     });
 
-    const sample = 'Aa Аа 0';
+    const sample = 'Aa Аа ₽ 0';
     await Promise.all([
-      ...[700, 800].map(w => document.fonts.load(`${w} 16px "${fonts.heading}"`, sample)),
-      ...[400, 600].map(w => document.fonts.load(`${w} 16px "${fonts.body}"`, sample)),
+      ...headingWeights.map(w => document.fonts.load(`${w} 16px "${fonts.heading}"`, sample)),
+      ...headingWeights.map(w => document.fonts.load(`${w} 16px "${fonts.body}"`, sample)),
+      ...bodyWeights.map(w => document.fonts.load(`${w} 16px "${fonts.body}"`, sample)),
     ]);
     await document.fonts.ready;
     await Promise.all(images.map(img => img.decode()));
@@ -140,5 +174,5 @@
     return new Promise(resolve => requestAnimationFrame(() => resolve()));
   }
 
-  window.__creoteca = { load, seek };
+  window.__creoteca = { load, seek, fontPairs, headingWeights, bodyWeights };
 })();

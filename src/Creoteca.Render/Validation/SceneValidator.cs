@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Creoteca.Render.Model;
+using Creoteca.Render.Platforms;
 using NJsonSchema;
 
 namespace Creoteca.Render.Validation;
@@ -25,7 +26,26 @@ public static partial class SceneValidator
         CheckAssets(doc, errors);
         CheckSlots(doc, errors);
         CheckDurations(doc, errors);
+        CheckTargets(doc, PlatformProfiles.Default, errors);
         return errors;
+    }
+
+    static void CheckTargets(SceneDocument doc, PlatformProfiles profiles, List<ValidationError> errors)
+    {
+        var unknown = false;
+        for (var i = 0; i < doc.Targets.Platforms.Count; i++)
+        {
+            if (profiles.TryGet(doc.Targets.Platforms[i], out _))
+                continue;
+            errors.Add(new($"/targets/platforms/{i}", "platform.unknown", $"Platform '{doc.Targets.Platforms[i]}' has no profile"));
+            unknown = true;
+        }
+        if (unknown)
+            return;
+
+        var plan = RenderTargets.Resolve(doc.Targets, profiles);
+        if (plan.Targets.Count == 0)
+            errors.Add(new("/targets", "targets.none", "No render target is allowed: " + string.Join("; ", plan.Skipped.Select(s => $"{s.Platform}-{s.Format}-{s.Duration}s {s.Reason}"))));
     }
 
     static void CheckIds(SceneDocument doc, List<ValidationError> errors)

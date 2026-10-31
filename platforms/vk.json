@@ -1,0 +1,52 @@
+{
+  "id": "vk",
+  "name": "VK Реклама",
+  "sources": [
+    { "url": "https://ads.vk.ru/help/features/formats", "checkedAt": "2026-10-31" },
+    { "url": "https://ads.vk.ru/help/features/safe", "checkedAt": "2026-10-31" }
+  ],
+  "requirements": {
+    "containers": ["mp4", "mov"],
+    "videoCodecs": ["mjpeg", "h264", "vp9", "vp8", "jpeg2000", "prores", "dvvideo", "rawvideo", "fraps", "wmv3", "wmv2", "wmv1", "vp6f", "vp6", "vc1", "msvideo1", "msmpeg4v3", "msmpeg4v2", "mpeg4", "mpeg2video", "mpeg1video", "hevc", "h263", "tscc", "qtrle", "png"],
+    "audioCodecs": ["vorbis", "mp3", "aac", "pcm_s16le", "alac", "wmav2", "wmapro", "pcm_mulaw", "pcm_alaw", "opus", "nellymoser", "mp2", "mp1", "adpcm_ms", "adpcm_ima_wav", "ac3", "pcm_u8", "pcm_s24le", "pcm_s16be", "pcm_f32le", "pcm_dvd", "pcm_bluray"],
+    "maxVideoTracks": null,
+    "maxAudioTracks": null,
+    "maxFileSizeMb": 90,
+    "minFps": null,
+    "maxBitrateKbps": null,
+    "minShortSide": 360,
+    "minWidth": 600,
+    "minAudioSampleRateHz": null,
+    "minAudioBitrateKbps": null,
+    "audioChannels": null,
+    "textInFrame": null
+  },
+  "formats": {
+    "1x1": {
+      "duration": { "min": null, "max": 300, "recommended": [] },
+      "safeZones": [
+        { "placement": "universal-video", "top": 0.10, "bottom": 0.20 },
+        { "placement": "out-stream-in-stream", "top": 0.15, "bottom": 0.25 },
+        { "placement": "feed-video-post", "top": 0.15, "bottom": 0.20 }
+      ],
+      "output": { "width": 1080, "height": 1080 }
+    },
+    "9x16": {
+      "duration": { "min": null, "max": 30, "recommended": [] },
+      "safeZones": [
+        { "placement": "universal-video", "top": 0.10, "bottom": 0.20 },
+        { "placement": "out-stream-in-stream", "top": 0.15, "bottom": 0.25 },
+        { "placement": "clips-from-community", "top": 0.15, "bottom": 0.15, "right": 0.20 },
+        { "placement": "clips-in-feed", "top": 0.15, "bottom": 0.15 },
+        { "placement": "clips-section", "top": 0.15, "bottom": 0.20, "left": 0.10, "right": 0.10 }
+      ],
+      "output": { "width": 1080, "height": 1920 }
+    }
+  },
+  "output": {
+    "fps": 30,
+    "videoBitrateKbps": 6000,
+    "audioBitrateKbps": 128,
+    "audioSampleRateHz": 48000
+  }
+}

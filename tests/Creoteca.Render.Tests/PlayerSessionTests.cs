@@ -4,7 +4,7 @@ namespace Creoteca.Render.Tests;
 
 public class PlayerSessionTests
 {
-    static readonly RenderTarget Square = new("1x1", 1080, 1080, 30, 15);
+    static readonly RenderTarget Square = TestTargets.Get("yandex-direct", "1x1", 15);
 
     static Task<PlayerSession> Open() =>
         PlayerSession.OpenAsync(File.ReadAllText(Repo.Path("fixtures/scenes/logo-cta.json")), Repo.Path("fixtures/scenes"), Square);

@@ -408,5 +408,17 @@
     return new Promise(resolve => requestAnimationFrame(() => resolve()));
   }
 
-  window.__creoteca = { load, seek, timeline: () => timeline, fontPairs, headingWeights, bodyWeights };
+  function layout() {
+    const stage = document.getElementById('stage');
+    const offset = el => {
+      let x = 0, y = 0;
+      for (let e = el; e && e !== stage; e = e.offsetParent) { x += e.offsetLeft; y += e.offsetTop; }
+      return { x, y };
+    };
+    return [...stage.querySelectorAll('[data-element-id]')]
+      .filter(el => el.textContent.trim() && !el.querySelector('[data-element-id]'))
+      .map(el => ({ elementId: el.dataset.elementId, ...offset(el), width: el.offsetWidth, height: el.offsetHeight }));
+  }
+
+  window.__creoteca = { load, seek, layout, timeline: () => timeline, fontPairs, headingWeights, bodyWeights };
 })();

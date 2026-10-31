@@ -13,6 +13,10 @@ public static class SceneRenderer
             throw new InvalidDocumentException(errors);
 
         await using var session = await PlayerSession.OpenAsync(documentJson, assetRoot, target);
+        var layoutErrors = await LayoutValidator.ValidateAsync(session, documentJson);
+        if (layoutErrors.Count > 0)
+            throw new InvalidDocumentException(layoutErrors);
+
         await using var encoder = Mp4Encoder.Start(outputPath, target);
         await session.RenderFramesAsync(0, target.FrameCount, encoder.WriteFrameAsync);
         await encoder.CompleteAsync();

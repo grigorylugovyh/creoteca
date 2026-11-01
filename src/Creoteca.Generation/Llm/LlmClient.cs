@@ -12,13 +12,13 @@ public sealed class LlmClient(IChatClient chat, ModelCatalog catalog)
 {
     public ModelCatalog Catalog { get; } = catalog;
 
-    public async Task<LlmReply> CompleteAsync(IList<ChatMessage> messages, string model, JsonElement? schema, double temperature)
+    public async Task<LlmReply> CompleteAsync(IList<ChatMessage> messages, string model, JsonElement? schema, double temperature, bool jsonMode = false)
     {
         var options = new ChatOptions
         {
             ModelId = model,
             Temperature = (float)temperature,
-            ResponseFormat = schema is { } s ? ChatResponseFormat.ForJsonSchema(s, "response") : null,
+            ResponseFormat = schema is { } s ? ChatResponseFormat.ForJsonSchema(s, "response") : jsonMode ? ChatResponseFormat.Json : null,
         };
 
         var stopwatch = Stopwatch.StartNew();

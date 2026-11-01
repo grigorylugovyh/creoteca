@@ -15,7 +15,8 @@ public sealed record StageCall(
     PromptTemplate FixPrompt,
     double Temperature = 0.7,
     int MaxFixAttempts = 2,
-    JsonElement? Schema = null);
+    JsonElement? Schema = null,
+    bool JsonMode = false);
 
 public sealed record StageCheck<T>(T? Value, IReadOnlyList<string> Errors);
 
@@ -25,7 +26,10 @@ public sealed class StageRunner(LlmClient llm, RunStore runs)
 {
     public RunStore Runs { get; } = runs;
 
-    public async Task<StageResult<T>> RunAsync<T>(StageCall call, Func<string, StageCheck<T>> check, Action<RunStore.RunWriter, T>? onSuccess = null)
+    public Task<StageResult<T>> RunAsync<T>(StageCall call, Func<string, StageCheck<T>> check, Action<RunStore.RunWriter, T>? onSuccess = null) =>
+        RunAsync(call, (_, reply) => Task.FromResult(check(reply)), onSuccess);
+
+    public async Task<StageResult<T>> RunAsync<T>(StageCall call, Func<RunStore.RunWriter, string, Task<StageCheck<T>>> check, Action<RunStore.RunWriter, T>? onSuccess = null)
     {
         var run = Runs.Start(call.Stage, call.Prompt.Name, call.Prompt.Version, call.Model, call.Temperature, call.Input);
         var prompt = call.Prompt.Render(call.Variables);
@@ -35,8 +39,8 @@ public sealed class StageRunner(LlmClient llm, RunStore runs)
 
         for (var attempt = 0; attempt <= call.MaxFixAttempts; attempt++)
         {
-            var reply = await llm.CompleteAsync(messages, call.Model, call.Schema, call.Temperature);
-            var result = check(reply.Text);
+            var reply = await llm.CompleteAsync(messages, call.Model, call.Schema, call.Temperature, call.JsonMode);
+            var result = await check(run, reply.Text);
             errors = result.Errors;
             var parseError = result.Value is null ? errors.FirstOrDefault() ?? "Response could not be parsed" : null;
             run.AddAttempt(nextPrompt, reply, parseError is null, parseError, parseError is null ? errors : []);

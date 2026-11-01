@@ -22,7 +22,7 @@ return args.FirstOrDefault() switch
     "render" when args.Length is 3 or 4 => await Render(args[1], args[2], args.Length > 3 ? args[3] : null),
     "models" => await Models(config),
     "ingest" when args.Length >= 2 => await Ingest(config, args[1], Option(args, "--model")),
-    "brief" or "concepts" or "script" when args.Length >= 2 => await Creative(config, args[0], args[1], Option(args, "--model"), Option(args, "--concept"), Option(args, "--duration")),
+    "brief" or "concepts" or "script" or "scene-plan" or "illustrate" when args.Length >= 2 => await Creative(config, args, args[0], args[1], Option(args, "--model"), Option(args, "--concept"), Option(args, "--duration")),
     _ => Usage(),
 };
 
@@ -52,7 +52,7 @@ static async Task<(OpenRouterOptions Options, Dictionary<string, string> StageMo
     return (options, stageModels, new LlmClient(OpenRouterChat.Create(options, apiKey), catalog));
 }
 
-static async Task<int> Creative(IConfiguration config, string stage, string sourceRun, string? model, string? conceptArg, string? durationArg)
+static async Task<int> Creative(IConfiguration config, string[] args, string stage, string sourceRun, string? model, string? conceptArg, string? durationArg)
 {
     var root = WorkspaceRoot();
     var (_, stageModels, llm) = await Connect(config);
@@ -74,6 +74,41 @@ static async Task<int> Creative(IConfiguration config, string stage, string sour
             var facts = runs.LoadInput<SiteFacts>(sourceRun, "facts");
             var r = await new ConceptsStage(runner, prompts).RunAsync(facts, runs.LoadOutput<Brief>(sourceRun), sourceRun, model ?? stageModels[ConceptsStage.StageName]);
             result = (r.Success, r.RunId, r.Cost, r.Errors, r.Value);
+            break;
+        }
+        case "scene-plan":
+        {
+            var script = runs.LoadOutput<VideoScript>(sourceRun);
+            var duration = runs.LoadInput<int>(sourceRun, "targetDuration");
+            var targets = new Creoteca.Render.Model.Targets(
+                [.. (Option(args, "--platforms") ?? "yandex-direct,vk").Split(',')],
+                [.. (Option(args, "--formats") ?? "1x1,9x16").Split(',')],
+                [.. (durationArg ?? duration.ToString()).Split(',').Select(int.Parse)]);
+            var r = await new ScenePlanStage(runner, prompts).RunAsync(
+                runs.LoadInput<SiteFacts>(sourceRun, "facts"), runs.LoadInput<Brief>(sourceRun, "brief"), script, targets, sourceRun, model ?? stageModels[ScenePlanStage.StageName]);
+            result = (r.Success, r.RunId, r.Cost, r.Errors, r.Value is null ? null : new { r.Value.ProjectDirectory, r.Value.FreeformNotes });
+            break;
+        }
+        case "illustrate":
+        {
+            var plan = runs.LoadOutput<ScenePlan>(sourceRun);
+            var script = runs.LoadInput<VideoScript>(sourceRun, "script");
+            var palette = runs.LoadInput<SiteFacts>(sourceRun, "facts").Colors;
+            var used = Creoteca.Render.Model.SceneDocument.Parse(plan.DocumentJson).Assets.Select(a => a.Id).ToHashSet();
+            var success = true;
+            decimal cost = 0;
+            var errors = new List<string>();
+            string lastRun = sourceRun;
+            foreach (var step in script.Steps.Where(s => s.Illustration is not null && used.Contains($"illustration-{s.Id}")))
+            {
+                var r = await new IllustrationStage(runner, prompts).RunAsync(plan, step, palette, sourceRun, model ?? stageModels[IllustrationStage.StageName]);
+                Console.WriteLine($"  {step.Id}: run {r.RunId} {(r.Success ? "ok" : "failed")}, ${r.Cost:0.######}, removed: {string.Join(", ", r.Value?.Removed ?? [])}");
+                success &= r.Success;
+                cost += r.Cost;
+                errors.AddRange(r.Errors);
+                lastRun = r.RunId;
+            }
+            result = (success, lastRun, cost, errors, null);
             break;
         }
         default:
@@ -131,6 +166,8 @@ static int Usage()
     Console.Error.WriteLine("  creoteca brief <ingest-run> [--model id]");
     Console.Error.WriteLine("  creoteca concepts <brief-run> [--model id]");
     Console.Error.WriteLine("  creoteca script <concepts-run> [--concept 1..3] [--duration 15] [--model id]");
+    Console.Error.WriteLine("  creoteca scene-plan <script-run> [--platforms yandex-direct,vk] [--formats 1x1,9x16] [--duration 15,30] [--model id]");
+    Console.Error.WriteLine("  creoteca illustrate <scene-plan-run> [--model id]");
     return 1;
 }
 

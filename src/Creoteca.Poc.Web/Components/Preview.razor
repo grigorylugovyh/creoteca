@@ -1,0 +1,100 @@
+@using System.Globalization
+@using Creoteca.Render.Capture
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+<div class="preview-box" style="width: @Px(Width * scale)px; height: @Px(Height * scale)px">
+    <iframe id="@FrameId" @ref="frame" src="/preview/@Scope/player.html" title="preview"
+            style="width: @(Width)px; height: @(Height)px; transform: scale(@Px(scale))"></iframe>
+    @if (ShowSafeZones && target is not null)
+    {
+        <div id="safe-zone" class="safe-zone"
+             style="top: @Pct(target.SafeInsets.Top)%; bottom: @Pct(target.SafeInsets.Bottom)%; left: @Pct(target.SafeInsets.Left)%; right: @Pct(target.SafeInsets.Right)%"></div>
+    }
+</div>
+<div class="preview-controls">
+    <button id="play" @onclick="TogglePlay" disabled="@(duration == 0)">@(playing ? "Пауза" : "Воспроизвести")</button>
+    <input id="time" type="range" min="0" max="@Px(duration)" step="0.0333" value="@Px(time)" @oninput="OnSeek" disabled="@(duration == 0)" />
+    <span id="time-label">@time.ToString("0.00", CultureInfo.InvariantCulture) / @duration.ToString("0.##", CultureInfo.InvariantCulture) с</span>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Scope { get; set; } = "fixtures";
+    [Parameter] public bool ShowSafeZones { get; set; }
+    [Parameter] public string FrameId { get; set; } = "preview-frame";
+    [Parameter] public double MaxHeight { get; set; } = 640;
+
+    ElementReference frame;
+    IJSObjectReference? module;
+    DotNetObjectReference<Preview>? self;
+    RenderTarget? target;
+    double duration;
+    double time;
+    bool playing;
+
+    int Width => target?.Width ?? 1080;
+    int Height => target?.Height ?? 1080;
+    double scale => Math.Min(MaxHeight / Height, 480.0 / Width);
+
+    static string Px(double value) => value.ToString("0.####", CultureInfo.InvariantCulture);
+    static string Pct(double value) => (value * 100).ToString("0.##", CultureInfo.InvariantCulture);
+
+    public async Task ShowAsync(string documentJson, RenderTarget renderTarget)
+    {
+        target = renderTarget;
+        playing = false;
+        StateHasChanged();
+        module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/preview.js");
+        duration = await module.InvokeAsync<double>("load", frame, documentJson, renderTarget.PlayerJson());
+        time = 0;
+        StateHasChanged();
+    }
+
+    async Task OnSeek(ChangeEventArgs e)
+    {
+        if (module is null || !double.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
+            return;
+        playing = false;
+        time = value;
+        await module.InvokeVoidAsync("seek", frame, value);
+    }
+
+    async Task TogglePlay()
+    {
+        if (module is null)
+            return;
+        if (playing)
+        {
+            playing = false;
+            await module.InvokeVoidAsync("stop", frame);
+            return;
+        }
+        self ??= DotNetObjectReference.Create(this);
+        playing = true;
+        await module.InvokeVoidAsync("play", frame, time >= duration ? 0 : time, duration, self);
+    }
+
+    [JSInvokable]
+    public Task OnTime(double seconds, bool running)
+    {
+        time = seconds;
+        playing = running;
+        StateHasChanged();
+        return Task.CompletedTask;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (module is not null)
+        {
+            try
+            {
+                await module.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+            }
+        }
+        self?.Dispose();
+    }
+}

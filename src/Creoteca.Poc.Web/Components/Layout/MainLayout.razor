@@ -1,0 +1,19 @@
+﻿@inherits LayoutComponentBase
+
+<nav class="top">
+    <a class="brand" href="">Creoteca PoC</a>
+    <NavLink href="prompt-lab">Prompt Lab</NavLink>
+    <NavLink href="scene-lab">Scene Lab</NavLink>
+    <NavLink href="video-lab">Video Lab</NavLink>
+    <NavLink href="runs">Runs</NavLink>
+</nav>
+
+<main data-interactive="@(RendererInfo.IsInteractive ? "True" : "False")">
+    @Body
+</main>
+
+<div id="blazor-error-ui" data-nosnippet>
+    Произошла ошибка.
+    <a href="." class="reload">Перезагрузить</a>
+    <span class="dismiss">🗙</span>
+</div>

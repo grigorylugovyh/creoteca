@@ -1,0 +1,155 @@
+@page "/scene-lab"
+@using Creoteca.Render.Capture
+@using Creoteca.Render.Model
+@using Creoteca.Render.Platforms
+@using Creoteca.Render.Validation
+@inject Workspace Workspace
+
+<PageTitle>Scene Lab</PageTitle>
+
+<h1>Scene Lab</h1>
+
+<div class="row">
+    <div class="column">
+        <div class="toolbar">
+            <select id="source" @bind="sourceValue">
+                <option value="">— документ —</option>
+                @foreach (var source in sources)
+                {
+                    <option value="@source.Value">@source.Label</option>
+                }
+            </select>
+            <button id="open" @onclick="Open" disabled="@string.IsNullOrEmpty(sourceValue)">Открыть</button>
+        </div>
+        <textarea id="document" class="json" @bind="json" @bind:event="oninput" spellcheck="false"></textarea>
+        <div class="toolbar">
+            <label>Площадка
+                <select id="platform" @bind="platform">
+                    @foreach (var id in platforms)
+                    {
+                        <option value="@id">@id</option>
+                    }
+                </select>
+            </label>
+            <label>Формат
+                <select id="format" @bind="format">
+                    <option value="1x1">1x1</option>
+                    <option value="9x16">9x16</option>
+                </select>
+            </label>
+            <label>Длительность
+                <select id="duration" @bind="duration">
+                    @foreach (var d in durations)
+                    {
+                        <option value="@d">@d с</option>
+                    }
+                </select>
+            </label>
+            <label><input id="safe-zones" type="checkbox" @bind="showSafeZones" /> безопасные зоны</label>
+        </div>
+        <div class="toolbar">
+            <button id="show" @onclick="Show" disabled="@string.IsNullOrWhiteSpace(json)">Показать</button>
+            <button id="validate" @onclick="Validate" disabled="@(string.IsNullOrWhiteSpace(json) || validating)">@(validating ? "Проверка…" : "Проверить")</button>
+        </div>
+        @if (message is not null)
+        {
+            <p class="message">@message</p>
+        }
+        <div id="errors">
+            @if (errors is { Count: 0 })
+            {
+                <p class="ok">Ошибок нет</p>
+            }
+            else if (errors is not null)
+            {
+                <ul class="errors">
+                    @foreach (var error in errors)
+                    {
+                        <li>@error</li>
+                    }
+                </ul>
+            }
+        </div>
+    </div>
+    <div class="column">
+        <Preview @ref="preview" Scope="@scope" ShowSafeZones="@showSafeZones" />
+    </div>
+</div>
+
+@code {
+    IReadOnlyList<SceneSource> sources = [];
+    readonly List<string> platforms = ["yandex-direct", "vk"];
+    List<int> durations = [15, 30];
+    string sourceValue = "";
+    string json = "";
+    string scope = "fixtures";
+    string platform = "yandex-direct";
+    string format = "1x1";
+    int duration = 15;
+    bool showSafeZones;
+    bool validating;
+    string? message;
+    List<string>? errors;
+    Preview preview = null!;
+
+    protected override void OnInitialized() => sources = Workspace.SceneSources();
+
+    void Open()
+    {
+        var source = sources.FirstOrDefault(s => s.Value == sourceValue);
+        if (source is null || Workspace.DocumentPath(source) is not { } path)
+            return;
+        json = File.ReadAllText(path);
+        scope = source.Scope;
+        errors = null;
+        message = null;
+        try
+        {
+            var targets = SceneDocument.Parse(json).Targets;
+            durations = targets.Durations.Concat([15, 30]).Distinct().Order().ToList();
+            duration = targets.Durations.FirstOrDefault(15);
+            platform = targets.Platforms.FirstOrDefault(p => platforms.Contains(p)) ?? platform;
+            format = targets.Formats.FirstOrDefault() ?? format;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+        }
+    }
+
+    RenderTarget? Target()
+    {
+        var plan = RenderTargets.Resolve(new Targets([platform], [format], [duration]), PlatformProfiles.Default);
+        message = plan.Skipped.FirstOrDefault() is { } skipped ? $"Цель {platform} {format} {duration} с недопустима: {skipped.Reason}" : null;
+        return plan.Targets.FirstOrDefault();
+    }
+
+    async Task Show()
+    {
+        if (Target() is { } target)
+            await preview.ShowAsync(json, target);
+    }
+
+    async Task Validate()
+    {
+        validating = true;
+        errors = null;
+        try
+        {
+            var found = SceneValidator.Validate(json).Select(e => $"{e.Path}: {e.Code} {e.Message}").ToList();
+            if (found.Count == 0 && Target() is { } target && Workspace.ProjectRoot(scope) is { } project)
+            {
+                await using var session = await PlayerSession.OpenAsync(json, project, target);
+                found.AddRange((await LayoutValidator.ValidateAsync(session, json)).Select(e => $"{e.Path}: {e.Code} {e.Message}"));
+            }
+            errors = found;
+        }
+        catch (Exception e) when (e is System.Text.Json.JsonException or Microsoft.Playwright.PlaywrightException)
+        {
+            errors = [$"Документ не загрузился: {e.Message}"];
+        }
+        finally
+        {
+            validating = false;
+        }
+    }
+}

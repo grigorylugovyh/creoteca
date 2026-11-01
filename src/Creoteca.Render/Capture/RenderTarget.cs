@@ -17,4 +17,7 @@ public sealed record RenderTarget(
     public int FrameCount => Duration * Fps;
 
     public string FileName => $"{Platform}-{Format}-{Duration}s.mp4";
+
+    public string PlayerJson() =>
+        System.Text.Json.JsonSerializer.Serialize(new { Format, Width, Height, Fps, Duration, Safe = SafeInsets }, System.Text.Json.JsonSerializerOptions.Web);
 }

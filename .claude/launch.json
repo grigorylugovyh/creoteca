@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "creoteca-web",
+      "runtimeExecutable": "dotnet",
+      "runtimeArgs": ["run", "--project", "src/Creoteca.Poc.Web", "--urls", "http://localhost:5287"],
+      "port": 5287
+    }
+  ]
+}

@@ -1,0 +1,58 @@
+using System.ClientModel.Primitives;
+using System.Diagnostics;
+using System.Text.Json;
+using Creoteca.Generation.Models;
+using Microsoft.Extensions.AI;
+
+namespace Creoteca.Generation.Llm;
+
+public sealed record LlmReply(string Text, long InputTokens, long OutputTokens, TimeSpan Latency, decimal Cost, string CostSource);
+
+public sealed class LlmClient(IChatClient chat, ModelCatalog catalog)
+{
+    public ModelCatalog Catalog { get; } = catalog;
+
+    public async Task<LlmReply> CompleteAsync(IList<ChatMessage> messages, string model, JsonElement? schema, double temperature)
+    {
+        var options = new ChatOptions
+        {
+            ModelId = model,
+            Temperature = (float)temperature,
+            ResponseFormat = schema is { } s ? ChatResponseFormat.ForJsonSchema(s, "response") : null,
+        };
+
+        var stopwatch = Stopwatch.StartNew();
+        var response = await chat.GetResponseAsync(messages, options);
+        stopwatch.Stop();
+
+        var input = response.Usage?.InputTokenCount ?? 0;
+        var output = response.Usage?.OutputTokenCount ?? 0;
+        var providerCost = ProviderCost(response.RawRepresentation);
+        return new LlmReply(
+            response.Text,
+            input,
+            output,
+            stopwatch.Elapsed,
+            providerCost ?? Catalog.Get(model).Cost(input, output),
+            providerCost is null ? "computed" : "provider");
+    }
+
+    static decimal? ProviderCost(object? raw)
+    {
+        if (raw is not IPersistableModel<object> model)
+            return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(model.Write(ModelReaderWriterOptions.Json));
+            return doc.RootElement.TryGetProperty("usage", out var usage)
+                && usage.TryGetProperty("cost", out var cost)
+                && cost.ValueKind == JsonValueKind.Number
+                ? cost.GetDecimal()
+                : null;
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException)
+        {
+            return null;
+        }
+    }
+}

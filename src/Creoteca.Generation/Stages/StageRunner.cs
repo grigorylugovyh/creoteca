@@ -1,0 +1,59 @@
+using System.Text.Json;
+using Creoteca.Generation.Llm;
+using Creoteca.Generation.Prompts;
+using Creoteca.Generation.Runs;
+using Microsoft.Extensions.AI;
+
+namespace Creoteca.Generation.Stages;
+
+public sealed record StageCall(
+    string Stage,
+    PromptTemplate Prompt,
+    IReadOnlyDictionary<string, string> Variables,
+    string Model,
+    object Input,
+    PromptTemplate FixPrompt,
+    double Temperature = 0.7,
+    int MaxFixAttempts = 2,
+    JsonElement? Schema = null);
+
+public sealed record StageCheck<T>(T? Value, IReadOnlyList<string> Errors);
+
+public sealed record StageResult<T>(T? Value, bool Success, string RunId, decimal Cost, IReadOnlyList<string> Errors);
+
+public sealed class StageRunner(LlmClient llm, RunStore runs)
+{
+    public RunStore Runs { get; } = runs;
+
+    public async Task<StageResult<T>> RunAsync<T>(StageCall call, Func<string, StageCheck<T>> check, Action<RunStore.RunWriter, T>? onSuccess = null)
+    {
+        var run = Runs.Start(call.Stage, call.Prompt.Name, call.Prompt.Version, call.Model, call.Temperature, call.Input);
+        var prompt = call.Prompt.Render(call.Variables);
+        var messages = new List<ChatMessage> { new(ChatRole.User, prompt) };
+        var nextPrompt = prompt;
+        IReadOnlyList<string> errors = [];
+
+        for (var attempt = 0; attempt <= call.MaxFixAttempts; attempt++)
+        {
+            var reply = await llm.CompleteAsync(messages, call.Model, call.Schema, call.Temperature);
+            var result = check(reply.Text);
+            errors = result.Errors;
+            var parseError = result.Value is null ? errors.FirstOrDefault() ?? "Response could not be parsed" : null;
+            run.AddAttempt(nextPrompt, reply, parseError is null, parseError, parseError is null ? errors : []);
+
+            if (parseError is null && errors.Count == 0)
+            {
+                onSuccess?.Invoke(run, result.Value!);
+                run.Complete(true, result.Value);
+                return new(result.Value, true, run.Record.RunId, run.Record.TotalCost, []);
+            }
+
+            nextPrompt = call.FixPrompt.Render(new Dictionary<string, string> { ["errors"] = string.Join("\n", errors.Select(e => $"- {e}")) });
+            messages.Add(new ChatMessage(ChatRole.Assistant, reply.Text));
+            messages.Add(new ChatMessage(ChatRole.User, nextPrompt));
+        }
+
+        run.Complete(false, null);
+        return new(default, false, run.Record.RunId, run.Record.TotalCost, errors);
+    }
+}

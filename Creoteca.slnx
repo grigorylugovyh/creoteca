@@ -1,9 +1,11 @@
 <Solution>
   <Folder Name="/src/">
-    <Project Path="src/Creoteca.Render.Cli/Creoteca.Render.Cli.csproj" />
+    <Project Path="src/Creoteca.Cli/Creoteca.Cli.csproj" />
+    <Project Path="src/Creoteca.Generation/Creoteca.Generation.csproj" />
     <Project Path="src/Creoteca.Render/Creoteca.Render.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Creoteca.Generation.Tests/Creoteca.Generation.Tests.csproj" />
     <Project Path="tests/Creoteca.Render.Tests/Creoteca.Render.Tests.csproj" />
   </Folder>
 </Solution>

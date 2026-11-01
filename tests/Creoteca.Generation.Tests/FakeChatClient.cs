@@ -1,0 +1,30 @@
+using Microsoft.Extensions.AI;
+
+namespace Creoteca.Generation.Tests;
+
+sealed class FakeChatClient(params string[] replies) : IChatClient
+{
+    readonly Queue<string> replies = new(replies);
+
+    public List<(List<ChatMessage> Messages, ChatOptions? Options)> Calls { get; } = [];
+
+    public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        Calls.Add((messages.ToList(), options));
+        var text = replies.Dequeue();
+        return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, text))
+        {
+            ModelId = options?.ModelId,
+            Usage = new UsageDetails { InputTokenCount = 1000, OutputTokenCount = 200 },
+        });
+    }
+
+    public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException();
+
+    public object? GetService(Type serviceType, object? serviceKey = null) => null;
+
+    public void Dispose()
+    {
+    }
+}

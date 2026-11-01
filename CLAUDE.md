@@ -278,17 +278,17 @@ LLM выбирает пару по идентификатору, а не по и
   "StageModels": {
     "Ingest": "deepseek/deepseek-v4.1-flash",
     "Brief": "anthropic/claude-haiku-5.5",
-    "Concepts": "anthropic/claude-sonnet-5.5",
-    "Script": "anthropic/claude-sonnet-5.5",
-    "ScenePlan": "anthropic/claude-sonnet-5.5",
-    "Illustration": "anthropic/claude-sonnet-5.5",
-    "Edit": "anthropic/claude-sonnet-5.5"
+    "Concepts": "anthropic/claude-haiku-5.5",
+    "Script": "anthropic/claude-haiku-5.5",
+    "ScenePlan": "anthropic/claude-haiku-5.5",
+    "Illustration": "anthropic/claude-haiku-5.5",
+    "Edit": "anthropic/claude-haiku-5.5"
   }
 }
 ```
 
 - Этап Ingest использует LLM для извлечения фактов из текста страницы. Это дешёвая модель.
-- Этапы генерации креатива используют сильную модель.
+- Этапы генерации креатива по умолчанию используют Claude Haiku 5.5: в сравнении на трёх сайтах она дала валидный результат с первой попытки при стоимости около $0.01 за ролик. Sonnet и другие сильные модели — только для сравнений.
 - В Prompt Lab и Video Lab модель любого этапа можно переопределить для одного запуска.
 
 ### Реестр моделей

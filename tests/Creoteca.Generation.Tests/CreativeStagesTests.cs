@@ -241,6 +241,18 @@ public class CreativeStagesTests
     }
 
     [Fact]
+    public async Task HookStepNeedsPainVisual()
+    {
+        var broken = ScriptV3.Replace("\"illustration\": \"Растение с жёлтыми листьями\"", "\"illustration\": null");
+        var chat = new FakeChatClient(broken, ScriptV3);
+
+        var result = await new ScriptStage(Runner(chat), Prompts).RunAsync(Facts, ParsedBriefV2, ParsedConcept, 15, "run-concepts", Model, ScriptPromptV3);
+
+        Assert.True(result.Success);
+        Assert.Contains("/steps/0/illustration", chat.Calls[1].Messages[2].Text);
+    }
+
+    [Fact]
     public async Task OfferComesAfterSolutionAndScriptEndsWithButtonText()
     {
         var broken = ScriptV3

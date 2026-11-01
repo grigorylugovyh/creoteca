@@ -353,7 +353,7 @@
         area,
         animate(el, preset, params) {
           if (el.dataset.elementId === flyTarget) return;
-          if (i === 0 && entrancePresets.has(preset) && params.start < firstFrameWindow && el.classList.contains('is-text')) return;
+          if (i === 0 && entrancePresets.has(preset) && params.start < firstFrameWindow) return;
           const count = animated.get(el) ?? 0;
           animated.set(el, count + 1);
           if (preset === 'colorSweep') {

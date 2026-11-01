@@ -126,6 +126,8 @@ public class TimelineTests
 
         await session.SeekAsync(0);
         var firstHeadline = await session.EvaluateAsync<double>(opacity, "s1-headline");
+        var firstLogo = await session.EvaluateAsync<double>(opacity, "s1-logo");
+        Assert.Equal(1, firstLogo);
         var firstButton = await session.EvaluateAsync<double>(opacity, "s1-cta");
         await session.SeekAsync(5.0);
         var secondHeadline = await session.EvaluateAsync<double>(opacity, "s2-headline");

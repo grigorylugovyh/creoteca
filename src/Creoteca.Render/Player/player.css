@@ -55,9 +55,9 @@ html, body { margin: 0; padding: 0; overflow: hidden; background: #000; }
 
 .illustration { align-items: center; text-align: center; gap: calc(var(--u) * 4); }
 .illustration .art { flex: 1 1 0; min-height: 0; width: 100%; max-height: calc(var(--u) * 50); object-fit: contain; }
-.illustration .caption { font-family: var(--font-heading); font-weight: 700; font-size: calc(var(--u) * 5.5); line-height: 1.2; }
+.illustration .caption { font-family: var(--font-heading); font-weight: 700; font-size: calc(var(--u) * 7); line-height: 1.15; }
 .format-9x16 .illustration .art { max-height: calc(var(--u) * 70); }
-.format-9x16 .illustration .caption { font-size: calc(var(--u) * 6); }
+.format-9x16 .illustration .caption { font-size: calc(var(--u) * 8); }
 
 .freeform .area { position: relative; width: 100%; height: 100%; }
 .freeform .layer { position: absolute; box-sizing: border-box; }

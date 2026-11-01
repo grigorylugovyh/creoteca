@@ -208,6 +208,10 @@ public sealed class ScenePlanStage(StageRunner runner, PromptRegistry prompts)
             var openingText = Verbatim.Normalize(string.Join(' ', Texts(opening["slots"]).Concat(Texts(opening["layers"]))));
             if (!openingText.Contains(Verbatim.Normalize(firstFrame.Text)))
                 errors.Add($"/scenes/0: the first scene must show the first frame text \"{firstFrame.Text}\" as its main text");
+            var hookStep = script.Steps[0];
+            string[] painVisuals = hookStep.Illustration is not null ? [$"illustration-{hookStep.Id}"] : [.. hookStep.Assets];
+            if (painVisuals.Length > 0 && !UsedAssets(opening).Overlaps(painVisuals))
+                errors.Add($"/scenes/0: the first scene must show the pain visual {string.Join(" or ", painVisuals)} next to the first frame text, for example in the illustration or image-caption block");
         }
         if (errors.Count > 0)
             return new(plan, errors);

@@ -241,6 +241,18 @@ public class ScenePlanTests
     }
 
     [Fact]
+    public async Task FirstSceneShowsThePainVisual()
+    {
+        var chat = new FakeChatClient(Plan().Replace("\"asset\": \"illustration-step-1\"", "\"asset\": \"image-3\""), Plan());
+        var (stage, _) = Create(chat);
+
+        var result = await stage.RunAsync(Facts, Brief, SellingScript, Targets, "run-script", Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Contains("illustration-step-1", chat.Calls[1].Messages[2].Text);
+    }
+
+    [Fact]
     public async Task FirstSceneIsTheHookStep()
     {
         var chat = new FakeChatClient(Plan().Replace("\"scriptStepId\": \"step-1\"", "\"scriptStepId\": \"step-2\""), Plan());

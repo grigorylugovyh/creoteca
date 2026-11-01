@@ -322,6 +322,8 @@ public sealed partial class ScriptStage(StageRunner runner, PromptRegistry promp
             errors.Add($"/firstFrame/text: \"{first.Text}\" does not name the avatar's pain; use one of the brief hooks: {string.Join(" | ", hooks)}");
         if (steps.Count > 0 && (steps[0].Goal != "hook" || Verbatim.Normalize(steps[0].ScreenText) != Verbatim.Normalize(first.Text)))
             errors.Add($"/steps/0/screenText: the first step must be the hook and show the first frame text \"{first.Text}\" exactly");
+        if (steps.Count > 0 && string.IsNullOrWhiteSpace(steps[0].Illustration) && steps[0].Assets is not { Count: > 0 })
+            errors.Add("/steps/0/illustration: the first frame needs a picture of the pain: describe an illustration of the symptom or use a photo asset");
 
         var goals = steps.Select(s => s.Goal).ToList();
         var solution = goals.IndexOf("solution");

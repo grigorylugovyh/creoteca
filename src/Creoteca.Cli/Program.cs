@@ -23,7 +23,7 @@ return args.FirstOrDefault() switch
     "models" => await Models(config),
     "ingest" when args.Length >= 2 => await Ingest(config, args[1], Option(args, "--model"), Materials(args)),
     "generate" when args.Length >= 2 => await Generate(config, args),
-    "brief" or "concepts" or "script" or "scene-plan" or "illustrate" when args.Length >= 2 => await Creative(config, args, args[0], args[1], Option(args, "--model"), Option(args, "--concept"), Option(args, "--duration")),
+    "brief" or "concepts" or "script" or "review" or "scene-plan" or "illustrate" when args.Length >= 2 => await Creative(config, args, args[0], args[1], Option(args, "--model"), Option(args, "--concept"), Option(args, "--duration")),
     _ => Usage(),
 };
 
@@ -76,6 +76,12 @@ static async Task<int> Creative(IConfiguration config, string[] args, string sta
         {
             var facts = runs.LoadInput<SiteFacts>(sourceRun, "facts");
             var r = await new ConceptsStage(runner, prompts).RunAsync(facts, runs.LoadOutput<Brief>(sourceRun), sourceRun, model ?? stageModels[ConceptsStage.StageName]);
+            result = (r.Success, r.RunId, r.Cost, r.Errors, r.Value);
+            break;
+        }
+        case "review":
+        {
+            var r = await new ReviewStage(runner, prompts).RunAsync(runs.LoadInput<Brief>(sourceRun, "brief"), runs.LoadOutput<VideoScript>(sourceRun), sourceRun, model ?? stageModels[ReviewStage.StageName]);
             result = (r.Success, r.RunId, r.Cost, r.Errors, r.Value);
             break;
         }
@@ -202,6 +208,7 @@ static int Usage()
     Console.Error.WriteLine("  creoteca concepts <brief-run> [--model id]");
     Console.Error.WriteLine("  creoteca script <concepts-run> [--concept 1..3] [--duration 15] [--model id]");
     Console.Error.WriteLine("  creoteca scene-plan <script-run> [--platforms yandex-direct,vk] [--formats 1x1,9x16] [--duration 15,30] [--model id]");
+    Console.Error.WriteLine("  creoteca review <script-run> [--model id]");
     Console.Error.WriteLine("  creoteca illustrate <scene-plan-run> [--model id]");
     Console.Error.WriteLine("  creoteca generate <url | snapshot-dir> [--concept 1..3] [--platforms ...] [--formats ...] [--duration 15,30] [--materials file] [--models Stage=id,...] [--render]");
     return 1;

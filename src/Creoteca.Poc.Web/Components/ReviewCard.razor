@@ -1,0 +1,18 @@
+@using System.Globalization
+@using Creoteca.Generation.Stages
+
+<div class="card" id="review-card">
+    <h3>Оценка креатива: <span id="review-overall">@Review.Overall.ToString("0.0", CultureInfo.InvariantCulture)</span> из 5</h3>
+    <table class="grid">
+        <tr><td>Аватар узнаёт себя в первом кадре</td><td>@Review.Recognition.Score</td><td>@Review.Recognition.Comment</td></tr>
+        <tr><td>Оффер бьёт в главную боль</td><td>@Review.PainOffer.Score</td><td>@Review.PainOffer.Comment</td></tr>
+        <tr><td>Решение рядом и несложное</td><td>@Review.EasySolution.Score</td><td>@Review.EasySolution.Comment</td></tr>
+        <tr><td>Понятный призыв к действию</td><td>@Review.CallToAction.Score</td><td>@Review.CallToAction.Comment</td></tr>
+    </table>
+    <p>Что улучшить:</p>
+    <ul>@foreach (var item in Review.Improvements) { <li>@item</li> }</ul>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public CreativeReview Review { get; set; } = null!;
+}

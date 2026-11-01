@@ -39,6 +39,7 @@
         </select>
         <button id="ingest" @onclick="RunIngest" disabled="@(Busy || (url == "" && snapshotDir == ""))">Разобрать сайт</button>
     </div>
+    <textarea id="materials" class="json materials" @bind="materials" placeholder="Материалы пользователя: уточнения, оффер, факты, которых нет на сайте"></textarea>
     <details>
         <summary>Модели этапов</summary>
         <div class="toolbar">
@@ -77,9 +78,13 @@
 {
     <section>
         <h2>3. Бриф</h2>
+        @if (brief is not null)
+        {
+            <BriefCard Brief="brief" />
+        }
         <textarea id="brief-json" class="json short" @bind="briefJson" spellcheck="false"></textarea>
         <div class="toolbar">
-            <button id="save-brief" @onclick="() => SaveEdit<Brief>(ref briefRun, briefJson)">Сохранить правку</button>
+            <button id="save-brief" @onclick="SaveBrief">Сохранить правку</button>
             <button id="concepts" @onclick="RunConcepts" disabled="@Busy">Концепты</button>
         </div>
     </section>
@@ -94,7 +99,12 @@
             var index = i + 1;
             <label class="choice concept">
                 <input type="radio" name="concept" value="@index" checked="@(concept == index)" @onchange="() => concept = index" />
-                <b>@concepts[i].Title</b> — @concepts[i].Approach <i>Хук: @concepts[i].Hook</i>
+                <b>@concepts[i].Title</b> — @concepts[i].Approach
+                @if (concepts[i].HookText is { } hookText)
+                {
+                    <span class="chip">@hookText</span>
+                }
+                <i>@concepts[i].Hook</i>
             </label>
         }
         <div class="toolbar">
@@ -108,13 +118,11 @@
 {
     <section>
         <h2>5. Сценарий</h2>
-        <table class="grid" id="script-table">
-            <tr><th>Шаг</th><th>Цель</th><th>Текст в кадре</th><th>Визуальная идея</th><th>Ассеты</th><th>Иллюстрация</th><th>с</th></tr>
-            @foreach (var step in script.Steps)
-            {
-                <tr data-step="@step.Id"><td>@step.Id</td><td>@step.Goal</td><td>@step.ScreenText</td><td>@step.VisualIdea</td><td>@string.Join(", ", step.Assets)</td><td>@step.Illustration</td><td>@step.Duration</td></tr>
-            }
-        </table>
+        <ScriptCard Script="script" />
+        @if (review is not null)
+        {
+            <ReviewCard Review="review" />
+        }
         <details>
             <summary>JSON сценария</summary>
             <textarea id="script-json" class="json short" @bind="scriptJson" spellcheck="false"></textarea>
@@ -205,6 +213,9 @@
     Dictionary<string, string> modelByStage = [];
     string? ingestRun, briefRun, conceptsRun, scriptRun, planRun;
     string factsJson = "", briefJson = "", scriptJson = "";
+    string materials = "";
+    Brief? brief;
+    CreativeReview? review;
     List<Concept>? concepts;
     VideoScript? script;
     int concept = 1;
@@ -230,7 +241,7 @@
         snapshots = Directory.Exists(Workspace.SitesRoot)
             ? Directory.GetDirectories(Workspace.SitesRoot).Where(d => File.Exists(Path.Combine(d, "snapshot.json"))).Order().ToList()
             : [];
-        modelByStage = new[] { "Ingest", "Brief", "Concepts", "Script", "ScenePlan", "Illustration" }
+        modelByStage = new[] { "Ingest", "Brief", "Concepts", "Script", "Review", "ScenePlan", "Illustration" }
             .ToDictionary(s => s, s => StageModels.ByStage[s]);
     }
 
@@ -311,7 +322,7 @@
             ? await SiteCapture.CaptureAsync(new Uri(url), Workspace.SitesRoot, UrlGuard.Default)
             : SiteSnapshot.Load(snapshotDir);
         context.Log($"снимок {Path.GetFileName(snapshot.Directory)}, ассетов {snapshot.Assets.Count}");
-        var result = await new IngestStage(Runner, Prompts).RunAsync(snapshot, modelByStage["Ingest"]);
+        var result = await new IngestStage(Runner, Prompts).RunAsync(snapshot, modelByStage["Ingest"], materials: materials);
         Fail(result.Success, result.Errors);
         Track(result.RunId);
         ingestRun = result.RunId;
@@ -326,6 +337,7 @@
         Fail(result.Success, result.Errors);
         briefRun = result.RunId;
         briefJson = Pretty(result.Value);
+        brief = result.Value;
         return new { result.RunId };
     });
 
@@ -349,6 +361,10 @@
         scriptRun = result.RunId;
         script = result.Value;
         scriptJson = Pretty(result.Value);
+        review = null;
+        var reviewed = await new ReviewStage(Runner, Prompts).RunAsync(RunStore.LoadInput<Brief>(conceptsRun!, "brief"), result.Value!, result.RunId, modelByStage["Review"]);
+        Track(reviewed.RunId);
+        review = reviewed.Value;
         durations.Clear();
         durations.Add(scriptDuration);
         return new { result.RunId };
@@ -415,6 +431,13 @@
         {
             notice = $"JSON не разобран: {e.Message}";
         }
+    }
+
+    void SaveBrief()
+    {
+        SaveEdit<Brief>(ref briefRun, briefJson);
+        if (briefRun is not null)
+            brief = RunStore.LoadOutput<Brief>(briefRun);
     }
 
     void SaveScript()

@@ -1,0 +1,21 @@
+{
+  "recognition": {
+    "score": 4,
+    "comment": "Симптом понятен аватару"
+  },
+  "painOffer": {
+    "score": 4,
+    "comment": "Гарантия закрывает страх"
+  },
+  "easySolution": {
+    "score": 3,
+    "comment": "Простота показана сроком доставки"
+  },
+  "callToAction": {
+    "score": 5,
+    "comment": "Кнопка из брифа"
+  },
+  "improvements": [
+    "Показать фото растения у клиента"
+  ]
+}

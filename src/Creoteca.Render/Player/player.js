@@ -79,6 +79,8 @@
     },
   };
   const linearPresets = new Set(['sway', 'kenBurns', 'parallax']);
+  const entrancePresets = new Set(['fadeIn', 'slideIn', 'scaleIn']);
+  const firstFrameWindow = 0.5;
   const videoFps = 30;
 
   function paint(value) {
@@ -351,6 +353,7 @@
         area,
         animate(el, preset, params) {
           if (el.dataset.elementId === flyTarget) return;
+          if (i === 0 && entrancePresets.has(preset) && params.start < firstFrameWindow && el.classList.contains('is-text')) return;
           const count = animated.get(el) ?? 0;
           animated.set(el, count + 1);
           if (preset === 'colorSweep') {

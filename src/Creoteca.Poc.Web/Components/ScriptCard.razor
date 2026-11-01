@@ -1,0 +1,32 @@
+@using Creoteca.Generation.Stages
+
+<div class="card" id="script-card">
+    @if (Script.FirstFrame is not null)
+    {
+        <h3>Ролик</h3>
+        <p><b>@Script.Headline</b></p>
+        <p>@Script.Summary</p>
+        <h3>Первый кадр</h3>
+        <p class="first-frame">«@Script.FirstFrame.Text»</p>
+        <p>В кадре: @Script.FirstFrame.Visual. Боль: @Script.FirstFrame.Pain</p>
+        <h3>Оффер</h3>
+        <p>@Script.Offer?.Text @(Script.Offer?.Price is { } price ? $"· {price}" : "")</p>
+    }
+    <h3>Пошаговый план</h3>
+    <table class="grid" id="script-table">
+        <tr><th>Шаг</th><th>Цель</th><th>Текст в кадре</th><th>Визуальная идея</th><th>Ассеты</th><th>Иллюстрация</th><th>с</th></tr>
+        @foreach (var step in Script.Steps)
+        {
+            <tr data-step="@step.Id"><td>@step.Id</td><td>@step.Goal</td><td>@step.ScreenText</td><td>@step.VisualIdea</td><td>@string.Join(", ", step.Assets)</td><td>@step.Illustration</td><td>@step.Duration</td></tr>
+        }
+    </table>
+    @if (Script.WhyEffective is not null)
+    {
+        <h3>Почему ролик сработает</h3>
+        <p>@Script.WhyEffective</p>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public VideoScript Script { get; set; } = null!;
+}

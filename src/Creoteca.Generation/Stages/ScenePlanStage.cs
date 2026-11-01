@@ -199,6 +199,16 @@ public sealed class ScenePlanStage(StageRunner runner, PromptRegistry prompts)
                 errors.Add($"/freeformNotes: add a note for the freeform scene {i} with its scriptStepId, goal, visualIdea and reason");
             CheckQuality(scenes[i], i, catalog, errors);
         }
+        if (script.FirstFrame is { } firstFrame && scenes.Count > 0 && script.Steps.Count > 0 && scenes[0] is JsonObject opening)
+        {
+            if (opening["scriptStepId"]?.ToString() != script.Steps[0].Id)
+                errors.Add($"/scenes/0/scriptStepId: the video must open with the hook step '{script.Steps[0].Id}'");
+            if (opening["block"]?.ToString() == "logo-cta")
+                errors.Add("/scenes/0/block: do not open with the logo; open with the pain the avatar recognizes");
+            var openingText = Verbatim.Normalize(string.Join(' ', Texts(opening["slots"]).Concat(Texts(opening["layers"]))));
+            if (!openingText.Contains(Verbatim.Normalize(firstFrame.Text)))
+                errors.Add($"/scenes/0: the first scene must show the first frame text \"{firstFrame.Text}\" as its main text");
+        }
         if (errors.Count > 0)
             return new(plan, errors);
 

@@ -53,6 +53,12 @@ public class PipelineTests
             "duration": { "base": 5, "min": 3, "max": 10 }, "transitionIn": { "type": "cut" } } ] }
         """;
 
+    const string ReviewReply = """
+        { "recognition": { "score": 3, "comment": "общий хук" }, "painOffer": { "score": 3, "comment": "оффер общий" },
+          "easySolution": { "score": 2, "comment": "не показана простота" }, "callToAction": { "score": 4, "comment": "понятно" },
+          "improvements": ["Назвать симптом в первом кадре"] }
+        """;
+
     const string SvgReply = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 400 400\"><circle cx=\"200\" cy=\"200\" r=\"120\" fill=\"#7BD389\"/></svg>";
 
     static SiteSnapshot Snapshot() => new(
@@ -72,12 +78,13 @@ public class PipelineTests
         ["Script"] = "anthropic/claude-sonnet-5.5",
         ["ScenePlan"] = "anthropic/claude-sonnet-5.5",
         ["Illustration"] = "anthropic/claude-sonnet-5.5",
+        ["Review"] = "anthropic/claude-haiku-5.5",
     };
 
     [Fact]
     public async Task RunsAllStagesInOrderAndWritesSummary()
     {
-        var chat = new FakeChatClient(IngestReply, BriefReply, ConceptsReply, ScriptReply, PlanReply, SvgReply);
+        var chat = new FakeChatClient(IngestReply, BriefReply, ConceptsReply, ScriptReply, ReviewReply, PlanReply, SvgReply);
         var runs = new RunStore(Path.Combine(Path.GetTempPath(), $"creoteca-runs-{Guid.NewGuid():N}"));
         var pipeline = new Pipeline(new StageRunner(new LlmClient(chat, Catalog), runs), new PromptRegistry(Repo.Path("prompts")), StageModels);
         var request = new PipelineRequest(2, new Targets(["vk"], ["1x1"], [15]), new Dictionary<string, string> { ["Script"] = "openai/gpt-6.1-sol" });
@@ -85,7 +92,7 @@ public class PipelineTests
         var result = await pipeline.RunAsync(Snapshot(), request);
 
         Assert.True(result.Success, string.Join("; ", result.Errors));
-        Assert.Equal(["Ingest", "Brief", "Concepts", "Script", "ScenePlan", "Illustration"], result.Stages.Select(s => s.Stage));
+        Assert.Equal(["Ingest", "Brief", "Concepts", "Script", "Review", "ScenePlan", "Illustration"], result.Stages.Select(s => s.Stage));
         Assert.Equal("openai/gpt-6.1-sol", result.Stages.Single(s => s.Stage == "Script").Model);
         Assert.Equal("openai/gpt-6.1-sol", chat.Calls[3].Options!.ModelId);
         Assert.Contains("\"Б\"", chat.Calls[3].Messages[0].Text);
@@ -94,7 +101,7 @@ public class PipelineTests
         Assert.Contains("<circle", File.ReadAllText(Path.Combine(result.ProjectDirectory!, "assets", "illustrations", "step-1.svg")));
 
         var summary = JsonDocument.Parse(File.ReadAllText(Path.Combine(runs.Root, result.Stages.Single(s => s.Stage == "ScenePlan").RunId, "pipeline.json"))).RootElement;
-        Assert.Equal(6, summary.GetProperty("stages").GetArrayLength());
+        Assert.Equal(7, summary.GetProperty("stages").GetArrayLength());
     }
 
     [Fact]

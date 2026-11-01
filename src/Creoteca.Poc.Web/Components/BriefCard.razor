@@ -1,0 +1,40 @@
+@using Creoteca.Generation.Stages
+
+<div class="card" id="brief-card">
+    @if (Brief.IsV2)
+    {
+        <h3>Продукт</h3>
+        <p><b>@Brief.Product?.Name</b> — @Brief.Product?.Description</p>
+        <h3>Главный оффер</h3>
+        <p>@Brief.MainOffer?.Text @(Brief.MainOffer?.Price is { } price ? $"· {price} {Brief.MainOffer.Currency}" : "")</p>
+        <h3>Аватар</h3>
+        <p><b>@Brief.Avatar?.Who</b>. @Brief.Avatar?.Situation</p>
+        <p>Главная боль: <b>@Brief.Avatar?.MainPain</b></p>
+        <p>Хуки первого кадра: @foreach (var hook in Brief.Avatar?.Hooks ?? []) { <span class="chip">@hook</span> }</p>
+        <h3>Что сделать после просмотра</h3>
+        <p>@Brief.CallToAction?.Action · кнопка <span class="chip">@Brief.CallToAction?.ButtonText</span></p>
+        <h3>Преимущества</h3>
+        <ul>@foreach (var item in Brief.Benefits ?? []) { <li>@item</li> }</ul>
+        <h3>Факты для ролика</h3>
+        <ul>@foreach (var item in Brief.Facts ?? []) { <li>«@item»</li> }</ul>
+        <h3>Чего не хватает для сильного ролика</h3>
+        <ul class="gaps">
+            @foreach (var gap in Brief.Missing ?? [])
+            {
+                <li><b>@gap.Gap</b> — @gap.Recommendation</li>
+            }
+        </ul>
+    }
+    else
+    {
+        <p><b>@Brief.ProductName</b> — @Brief.ValueProposition</p>
+        <p>Оффер: @Brief.Offer</p>
+        <p>Аудитория: @string.Join(", ", Brief.Audience ?? [])</p>
+        <p>Боли: @string.Join("; ", Brief.Pains ?? [])</p>
+        <p>Призыв: @Brief.Cta</p>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public Brief Brief { get; set; } = null!;
+}

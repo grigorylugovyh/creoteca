@@ -282,6 +282,7 @@ LLM выбирает пару по идентификатору, а не по и
     "Script": "anthropic/claude-haiku-5.5",
     "ScenePlan": "anthropic/claude-haiku-5.5",
     "Illustration": "anthropic/claude-haiku-5.5",
+    "Review": "anthropic/claude-haiku-5.5",
     "Edit": "anthropic/claude-haiku-5.5"
   }
 }

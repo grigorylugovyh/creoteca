@@ -22,7 +22,7 @@ public class PromptLabTests(WebApp app)
         File.WriteAllText(Path.Combine(dir, "output.json"), JsonSerializer.Serialize(new
         {
             url = "https://green.example.com/", pageType = "landing", brandName = "Зелёный дом", language = "ru",
-            valueProposition = "Растения, которые не нужно спасать", offers = Array.Empty<string>(), benefits = new[] { "Гарантия 30 дней" },
+            valueProposition = "Растения, которые не нужно спасать", offers = Array.Empty<string>(), benefits = new[] { "Гарантия 30 дней", "Пересадка в подарок" },
             audience = new[] { "Занятые горожане" }, tone = "дружелюбный", prices = Array.Empty<object>(), product = (object?)null,
             ctas = new[] { "Подобрать растение" }, contacts = Array.Empty<string>(),
             colors = new { background = "#0F2A1F", text = "#F4F7F2", accent = "#7BD389" }, logoAssetId = (string?)null,

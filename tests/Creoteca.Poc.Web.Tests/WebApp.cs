@@ -63,7 +63,6 @@ public sealed class WebApp : IAsyncLifetime
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             File.Copy(file, target, true);
         }
-        File.WriteAllText(Path.Combine(PromptsRoot, "brief", "default.v2.md"), "---\nstage: brief\nformat: json\nchanges: короткий бриф\n---\nТы стратег. Короткий бриф по фактам: {{facts}}\n");
         start.Environment["Creoteca__FakeLlm"] = "true";
         start.Environment["OpenRouter__CatalogFile"] = Repo.Path("fixtures/openrouter/models.json");
         process = Process.Start(start)!;

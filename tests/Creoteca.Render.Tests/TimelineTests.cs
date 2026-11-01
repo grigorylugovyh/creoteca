@@ -119,6 +119,23 @@ public class TimelineTests
     }
 
     [Fact]
+    public async Task FirstSceneTextIsVisibleOnFrameZero()
+    {
+        await using var session = await Open(Doc((5, 3, 12), (10, 3, 12)), 15);
+        const string opacity = "id => +getComputedStyle(document.querySelector(`[data-element-id=\"${id}\"]`)).opacity";
+
+        await session.SeekAsync(0);
+        var firstHeadline = await session.EvaluateAsync<double>(opacity, "s1-headline");
+        var firstButton = await session.EvaluateAsync<double>(opacity, "s1-cta");
+        await session.SeekAsync(5.0);
+        var secondHeadline = await session.EvaluateAsync<double>(opacity, "s2-headline");
+
+        Assert.Equal(1, firstHeadline);
+        Assert.Equal(0, firstButton);
+        Assert.Equal(0, secondHeadline);
+    }
+
+    [Fact]
     public async Task VerticalFrameMatchesReference()
     {
         await using var session = await PlayerSession.OpenAsync(File.ReadAllText(Repo.Path("fixtures/scenes/logo-cta.json")), Repo.Path("fixtures/scenes"), TestTargets.Get("vk", "9x16", 15));

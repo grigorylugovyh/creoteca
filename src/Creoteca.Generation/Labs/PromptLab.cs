@@ -15,7 +15,7 @@ public sealed record LabSession(string Id, DateTimeOffset CreatedAt, LabInput In
 
 public sealed class PromptLab(StageRunner runner, PromptRegistry prompts, string root)
 {
-    public static readonly string[] Stages = ["Ingest", "Brief", "Concepts", "Script", "ScenePlan", "Illustration"];
+    public static readonly string[] Stages = ["Ingest", "Brief", "Concepts", "Script", "Review", "ScenePlan", "Illustration"];
 
     static readonly JsonSerializerOptions Json = new(PromptJson.Options) { WriteIndented = true };
 
@@ -32,6 +32,7 @@ public sealed class PromptLab(StageRunner runner, PromptRegistry prompts, string
         "Brief" => "Ingest",
         "Concepts" => "Brief",
         "Script" => "Concepts",
+        "Review" => "Script",
         "ScenePlan" => "Script",
         "Illustration" => "ScenePlan",
         _ => null,
@@ -113,6 +114,11 @@ public sealed class PromptLab(StageRunner runner, PromptRegistry prompts, string
                 var r = await new ScriptStage(runner, prompts).RunAsync(
                     runs.LoadInput<SiteFacts>(source!, "facts"), runs.LoadInput<Brief>(source!, "brief"),
                     concepts[Math.Clamp(input.Concept, 1, concepts.Count) - 1], input.Duration, source!, model, template);
+                return (r.RunId, r.Success, r.Errors);
+            }
+            case "Review":
+            {
+                var r = await new ReviewStage(runner, prompts).RunAsync(runs.LoadInput<Brief>(source!, "brief"), runs.LoadOutput<VideoScript>(source!), source!, model, template);
                 return (r.RunId, r.Success, r.Errors);
             }
             case "ScenePlan":

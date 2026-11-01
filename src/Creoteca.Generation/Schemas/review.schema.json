@@ -1,0 +1,23 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["recognition", "painOffer", "easySolution", "callToAction", "improvements"],
+  "properties": {
+    "recognition": { "$ref": "#/$defs/score" },
+    "painOffer": { "$ref": "#/$defs/score" },
+    "easySolution": { "$ref": "#/$defs/score" },
+    "callToAction": { "$ref": "#/$defs/score" },
+    "improvements": { "type": "array", "items": { "type": "string" } }
+  },
+  "$defs": {
+    "score": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["score", "comment"],
+      "properties": {
+        "score": { "type": "integer" },
+        "comment": { "type": "string" }
+      }
+    }
+  }
+}

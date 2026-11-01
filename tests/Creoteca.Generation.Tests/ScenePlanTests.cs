@@ -225,6 +225,33 @@ public class ScenePlanTests
         Assert.Contains("/scenes/2/slots/cta", chat.Calls[1].Messages[2].Text);
     }
 
+    static readonly VideoScript SellingScript = Script with { FirstFrame = new("Растения, которые не нужно спасать", "Поникший фикус", "Растения погибают") };
+
+    [Fact]
+    public async Task FirstSceneShowsTheFirstFrameText()
+    {
+        var chat = new FakeChatClient(Plan().Replace("\"hook-caption\", \"text\": \"Растения, которые не нужно спасать\"", "\"hook-caption\", \"text\": \"Зелёный дом\""), Plan());
+        var (stage, _) = Create(chat);
+
+        var result = await stage.RunAsync(Facts, Brief, SellingScript, Targets, "run-script", Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Contains("/scenes/0", chat.Calls[1].Messages[2].Text);
+        Assert.Contains("Растения, которые не нужно спасать", chat.Calls[1].Messages[2].Text);
+    }
+
+    [Fact]
+    public async Task FirstSceneIsTheHookStep()
+    {
+        var chat = new FakeChatClient(Plan().Replace("\"scriptStepId\": \"step-1\"", "\"scriptStepId\": \"step-2\""), Plan());
+        var (stage, _) = Create(chat);
+
+        var result = await stage.RunAsync(Facts, Brief, SellingScript, Targets, "run-script", Model);
+
+        Assert.True(result.Success);
+        Assert.Contains("/scenes/0/scriptStepId", chat.Calls[1].Messages[2].Text);
+    }
+
     [Fact]
     public async Task UnknownScriptStepIsAnError()
     {

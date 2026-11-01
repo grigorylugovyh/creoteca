@@ -1,1 +1,67 @@
-{ "conceptId": "concept-1", "steps": [ { "id": "step-1", "goal": "hook", "screenText": "Растения, которые не нужно спасать", "visualIdea": "Зелёный фикус", "assets": [], "illustration": "Пышный фикус в горшке", "duration": 5, "emotion": "интерес" }, { "id": "step-2", "goal": "proof", "screenText": "Гарантия 30 дней", "visualIdea": "Крупная цифра", "assets": [], "illustration": null, "duration": 5, "emotion": "доверие" }, { "id": "step-3", "goal": "cta", "screenText": "Подобрать растение", "visualIdea": "Кнопка", "assets": [], "illustration": null, "duration": 5, "emotion": "решимость" } ] }
+{
+  "conceptId": "concept-1",
+  "summary": "Зритель узнаёт засохшее растение, видит подбор с гарантией и оставляет заявку",
+  "headline": "Растения, которые не нужно спасать",
+  "firstFrame": {
+    "text": "Растения снова засыхают?",
+    "visual": "Засохшее растение крупно",
+    "pain": "Растения засыхают"
+  },
+  "offer": {
+    "text": "Подберём растение с гарантией 30 дней",
+    "price": null
+  },
+  "steps": [
+    {
+      "id": "step-1",
+      "goal": "hook",
+      "screenText": "Растения снова засыхают?",
+      "visualIdea": "Засохшее растение",
+      "assets": [],
+      "illustration": "Засохшее растение в горшке",
+      "duration": 3,
+      "emotion": "узнавание"
+    },
+    {
+      "id": "step-2",
+      "goal": "solution",
+      "screenText": "Подберём растение под ваш свет",
+      "visualIdea": "Растение у окна",
+      "assets": [],
+      "illustration": null,
+      "duration": 3,
+      "emotion": "облегчение"
+    },
+    {
+      "id": "step-3",
+      "goal": "ease",
+      "screenText": "Привезём за 2 часа",
+      "visualIdea": "Курьер",
+      "assets": [],
+      "illustration": null,
+      "duration": 3,
+      "emotion": "спокойствие"
+    },
+    {
+      "id": "step-4",
+      "goal": "offer",
+      "screenText": "Гарантия 30 дней",
+      "visualIdea": "Крупная цифра",
+      "assets": [],
+      "illustration": null,
+      "duration": 3,
+      "emotion": "доверие"
+    },
+    {
+      "id": "step-5",
+      "goal": "cta",
+      "screenText": "Подобрать растение",
+      "visualIdea": "Кнопка",
+      "assets": [],
+      "illustration": null,
+      "duration": 3,
+      "emotion": "решимость"
+    }
+  ],
+  "whyEffective": "Первый кадр называет проблему аватара, гарантия снимает страх снова потерять растение"
+}

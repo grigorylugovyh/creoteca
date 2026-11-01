@@ -21,7 +21,7 @@ return args.FirstOrDefault() switch
 {
     "render" when args.Length is 3 or 4 => await Render(args[1], args[2], args.Length > 3 ? args[3] : null),
     "models" => await Models(config),
-    "ingest" when args.Length >= 2 => await Ingest(config, args[1], Option(args, "--model")),
+    "ingest" when args.Length >= 2 => await Ingest(config, args[1], Option(args, "--model"), Materials(args)),
     "generate" when args.Length >= 2 => await Generate(config, args),
     "brief" or "concepts" or "script" or "scene-plan" or "illustrate" when args.Length >= 2 => await Creative(config, args, args[0], args[1], Option(args, "--model"), Option(args, "--concept"), Option(args, "--duration")),
     _ => Usage(),
@@ -32,6 +32,8 @@ static string? Option(string[] args, string name)
     var index = Array.IndexOf(args, name);
     return index >= 0 && index + 1 < args.Length ? args[index + 1] : null;
 }
+
+static string? Materials(string[] args) => Option(args, "--materials") is { } path ? File.ReadAllText(path) : null;
 
 static string WorkspaceRoot()
 {
@@ -158,7 +160,7 @@ static async Task<int> Generate(IConfiguration config, string[] args)
 
     var started = DateTime.UtcNow;
     var pipeline = new Pipeline(new StageRunner(llm, new RunStore(Path.Combine(root, "runs"))), new PromptRegistry(Path.Combine(root, "prompts")), stageModels);
-    var result = await pipeline.RunAsync(snapshot, new PipelineRequest(int.Parse(Option(args, "--concept") ?? "1"), targets, overrides), stage =>
+    var result = await pipeline.RunAsync(snapshot, new PipelineRequest(int.Parse(Option(args, "--concept") ?? "1"), targets, overrides, Materials(args)), stage =>
         Console.WriteLine($"  {stage.Stage,-12} {(stage.Success ? "ok" : "FAILED"),-6} {stage.Attempts} attempt(s) {stage.LatencyMs / 1000.0,6:0.0} s  ${stage.Cost:0.0000}  {stage.Model}  {stage.RunId}"));
     Console.WriteLine($"{(result.Success ? "ok" : "failed")}: ${result.TotalCost:0.0000}, {(DateTime.UtcNow - started).TotalSeconds:0} s, project {result.ProjectDirectory}");
     foreach (var error in result.Errors)
@@ -169,7 +171,7 @@ static async Task<int> Generate(IConfiguration config, string[] args)
     return result.Success ? 0 : 4;
 }
 
-static async Task<int> Ingest(IConfiguration config, string source, string? model)
+static async Task<int> Ingest(IConfiguration config, string source, string? model, string? materials)
 {
     var root = WorkspaceRoot();
     var (_, stageModels, llm) = await Connect(config);
@@ -181,7 +183,7 @@ static async Task<int> Ingest(IConfiguration config, string source, string? mode
         Console.WriteLine($"  {warning}");
 
     var runner = new StageRunner(llm, new RunStore(Path.Combine(root, "runs")));
-    var result = await new IngestStage(runner, new PromptRegistry(Path.Combine(root, "prompts"))).RunAsync(snapshot, model ?? stageModels["Ingest"]);
+    var result = await new IngestStage(runner, new PromptRegistry(Path.Combine(root, "prompts"))).RunAsync(snapshot, model ?? stageModels["Ingest"], materials: materials);
     Console.WriteLine($"run {result.RunId}: {(result.Success ? "ok" : "failed")}, ${result.Cost:0.######}");
     if (result.Value is { } facts)
         Console.WriteLine($"  {facts.PageType} \"{facts.BrandName}\", {facts.Offers.Count} offers, {facts.Benefits.Count} benefits, product: {facts.Product?.Name ?? "-"} {facts.Product?.Price}, logo: {facts.LogoAssetId ?? "-"}, palette {facts.Colors.Background}/{facts.Colors.Text}/{facts.Colors.Accent}");
@@ -195,13 +197,13 @@ static int Usage()
     Console.Error.WriteLine("Usage:");
     Console.Error.WriteLine("  creoteca render <document.json> <output-dir> [music-dir]");
     Console.Error.WriteLine("  creoteca models");
-    Console.Error.WriteLine("  creoteca ingest <url | snapshot-dir> [--model id]");
+    Console.Error.WriteLine("  creoteca ingest <url | snapshot-dir> [--materials file] [--model id]");
     Console.Error.WriteLine("  creoteca brief <ingest-run> [--model id]");
     Console.Error.WriteLine("  creoteca concepts <brief-run> [--model id]");
     Console.Error.WriteLine("  creoteca script <concepts-run> [--concept 1..3] [--duration 15] [--model id]");
     Console.Error.WriteLine("  creoteca scene-plan <script-run> [--platforms yandex-direct,vk] [--formats 1x1,9x16] [--duration 15,30] [--model id]");
     Console.Error.WriteLine("  creoteca illustrate <scene-plan-run> [--model id]");
-    Console.Error.WriteLine("  creoteca generate <url | snapshot-dir> [--concept 1..3] [--platforms ...] [--formats ...] [--duration 15,30] [--models Stage=id,...] [--render]");
+    Console.Error.WriteLine("  creoteca generate <url | snapshot-dir> [--concept 1..3] [--platforms ...] [--formats ...] [--duration 15,30] [--materials file] [--models Stage=id,...] [--render]");
     return 1;
 }
 

@@ -91,7 +91,7 @@
         <thead>
             <tr>
                 <th>Промпт</th><th>Модель</th><th>Статус</th><th>Валидно с 1-й</th><th>Попыток</th>
-                <th>Стоимость, $</th><th>Задержка, с</th><th>Токены</th><th></th>
+                <th>Стоимость, $</th><th>Задержка, с</th><th>Токены</th><th>Оценка</th><th></th>
             </tr>
         </thead>
         <tbody>
@@ -107,6 +107,7 @@
                     <td>@run?.TotalCost.ToString("0.0000", CultureInfo.InvariantCulture)</td>
                     <td>@(run is null ? "" : (run.Attempts.Sum(a => a.LatencyMs) / 1000.0).ToString("0.0", CultureInfo.InvariantCulture))</td>
                     <td>@(run is null ? "" : $"{run.Attempts.Sum(a => a.InputTokens)} / {run.Attempts.Sum(a => a.OutputTokens)}")</td>
+                    <td class="score">@(session.Input.Stage == "Review" && cell.Success ? Read<CreativeReview>(cell.RunId!)?.Overall.ToString("0.0", CultureInfo.InvariantCulture) : "")</td>
                     <td>
                         @if (run is not null)
                         {
@@ -121,7 +122,7 @@
                 @if (expanded is not null && expanded == cell.RunId && run is not null)
                 {
                     <tr class="detail">
-                        <td colspan="9">
+                        <td colspan="10">
                             @foreach (var attempt in run.Attempts.Where(a => a.ParseError is not null || a.Errors.Count > 0))
                             {
                                 <p>Попытка @attempt.Attempt:</p>
@@ -138,16 +139,15 @@
                             }
                             else if (session.Input.Stage == "Script" && cell.Success && Read<VideoScript>(cell.RunId!) is { } script)
                             {
-                                <table class="grid script">
-                                    <tr><th>Шаг</th><th>Цель</th><th>Текст в кадре</th><th>Визуальная идея</th><th>Ассеты</th><th>Иллюстрация</th><th>с</th><th>Эмоция</th></tr>
-                                    @foreach (var step in script.Steps)
-                                    {
-                                        <tr>
-                                            <td>@step.Id</td><td>@step.Goal</td><td>@step.ScreenText</td><td>@step.VisualIdea</td>
-                                            <td>@string.Join(", ", step.Assets)</td><td>@step.Illustration</td><td>@step.Duration</td><td>@step.Emotion</td>
-                                        </tr>
-                                    }
-                                </table>
+                                <ScriptCard Script="script" />
+                            }
+                            else if (session.Input.Stage == "Brief" && cell.Success && Read<Brief>(cell.RunId!) is { } brief)
+                            {
+                                <BriefCard Brief="brief" />
+                            }
+                            else if (session.Input.Stage == "Review" && cell.Success && Read<CreativeReview>(cell.RunId!) is { } review)
+                            {
+                                <ReviewCard Review="review" />
                             }
                             <pre class="json">@Output(cell.RunId!)</pre>
                         </td>

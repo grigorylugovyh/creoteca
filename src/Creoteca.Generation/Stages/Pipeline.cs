@@ -6,7 +6,7 @@ using Creoteca.Render.Model;
 
 namespace Creoteca.Generation.Stages;
 
-public sealed record PipelineRequest(int Concept, Targets Targets, IReadOnlyDictionary<string, string> ModelOverrides);
+public sealed record PipelineRequest(int Concept, Targets Targets, IReadOnlyDictionary<string, string> ModelOverrides, string? Materials = null);
 
 public sealed record StageSummary(string Stage, string RunId, string Model, bool Success, decimal Cost, long LatencyMs, int Attempts);
 
@@ -31,7 +31,7 @@ public sealed class Pipeline(StageRunner runner, PromptRegistry prompts, IReadOn
 
         PipelineResult Fail(IReadOnlyList<string> errors) => new(false, stages, stages.Sum(s => s.Cost), null, errors);
 
-        var ingest = await new IngestStage(runner, prompts).RunAsync(snapshot, Model(IngestStage.StageName));
+        var ingest = await new IngestStage(runner, prompts).RunAsync(snapshot, Model(IngestStage.StageName), materials: request.Materials);
         if (!Record(IngestStage.StageName, ingest))
             return Fail(ingest.Errors);
         var facts = ingest.Value!;
@@ -48,6 +48,9 @@ public sealed class Pipeline(StageRunner runner, PromptRegistry prompts, IReadOn
         var script = await new ScriptStage(runner, prompts).RunAsync(facts, brief.Value!, concept, request.Targets.Durations.Min(), concepts.RunId, Model(ScriptStage.StageName));
         if (!Record(ScriptStage.StageName, script))
             return Fail(script.Errors);
+
+        var review = await new ReviewStage(runner, prompts).RunAsync(brief.Value!, script.Value!, script.RunId, Model(ReviewStage.StageName));
+        Record(ReviewStage.StageName, review);
 
         var plan = await new ScenePlanStage(runner, prompts).RunAsync(facts, brief.Value!, script.Value!, request.Targets, script.RunId, Model(ScenePlanStage.StageName));
         if (!Record(ScenePlanStage.StageName, plan))

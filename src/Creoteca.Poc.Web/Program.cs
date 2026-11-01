@@ -1,3 +1,5 @@
+using Creoteca.Generation.Jobs;
+using Creoteca.Generation.Runs;
 using Creoteca.Poc.Web;
 using Creoteca.Poc.Web.Components;
 
@@ -9,6 +11,10 @@ builder.Configuration
     .AddCommandLine(args);
 
 builder.Services.AddSingleton<Workspace>();
+builder.Services.AddSingleton(sp => new RunStore(sp.GetRequiredService<Workspace>().RunsRoot));
+builder.Services.AddSingleton(sp => new JobStore(Path.Combine(sp.GetRequiredService<Workspace>().RunsRoot, "jobs")));
+builder.Services.AddSingleton(sp => new JobQueue(sp.GetRequiredService<JobStore>(), 2));
+builder.Services.AddHostedService<JobWorker>();
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 

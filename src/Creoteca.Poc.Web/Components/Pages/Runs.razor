@@ -1,0 +1,138 @@
+@page "/runs"
+@using System.Globalization
+@using Creoteca.Generation.Runs
+@inject RunStore RunStore
+
+<PageTitle>Runs</PageTitle>
+
+<h1>Runs</h1>
+
+<div class="toolbar">
+    <label>Этап
+        <select id="stage" @bind="stage">
+            <option value="">все</option>
+            @foreach (var value in runs.Select(r => r.Stage).Distinct().Order())
+            {
+                <option value="@value">@value</option>
+            }
+        </select>
+    </label>
+    <label>Модель
+        <select id="model" @bind="model">
+            <option value="">все</option>
+            @foreach (var value in runs.Select(r => r.Model).Distinct().Order())
+            {
+                <option value="@value">@value</option>
+            }
+        </select>
+    </label>
+    <label>Промпт
+        <select id="prompt" @bind="prompt">
+            <option value="">все</option>
+            @foreach (var value in runs.Select(PromptOf).Distinct().Order())
+            {
+                <option value="@value">@value</option>
+            }
+        </select>
+    </label>
+    <button id="refresh" @onclick="Load">Обновить</button>
+    <span>@Filtered.Count() из @runs.Count</span>
+</div>
+
+<table class="grid">
+    <thead>
+        <tr>
+            <th></th><th>Время</th><th>Этап</th><th>Промпт</th><th>Модель</th><th>Статус</th><th>Попыток</th>
+            <th>Валидно с 1-й</th><th>Стоимость, $</th><th>Задержка, с</th><th>Токены</th><th></th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var run in Filtered)
+        {
+            <tr data-run="@run.RunId">
+                <td><input type="checkbox" checked="@selected.Contains(run.RunId)" @onchange="e => Toggle(run.RunId, (bool)e.Value!)" /></td>
+                <td>@run.StartedAt.ToLocalTime().ToString("dd.MM HH:mm:ss")</td>
+                <td>@run.Stage</td>
+                <td>@PromptOf(run)</td>
+                <td>@run.Model</td>
+                <td>@run.Status</td>
+                <td>@run.Attempts.Count</td>
+                <td>@(FirstValid(run) ? "да" : "нет")</td>
+                <td>@run.TotalCost.ToString("0.0000", CultureInfo.InvariantCulture)</td>
+                <td>@((run.Attempts.Sum(a => a.LatencyMs) / 1000.0).ToString("0.0", CultureInfo.InvariantCulture))</td>
+                <td>@run.Attempts.Sum(a => a.InputTokens) / @run.Attempts.Sum(a => a.OutputTokens)</td>
+                <td>
+                    @if (File.Exists(Path.Combine(RunStore.Root, run.RunId, "project", "document.json")))
+                    {
+                        <a href="scene-lab?source=@run.RunId">превью</a>
+                    }
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+@if (selected.Count == 2)
+{
+    <h2>Сравнение</h2>
+    <div id="compare" class="row">
+        @foreach (var id in selected)
+        {
+            var run = runs.First(r => r.RunId == id);
+            <div class="column">
+                <h3>@run.Stage · @PromptOf(run) · @run.Model</h3>
+                <p>@run.RunId · @run.Status · $@run.TotalCost.ToString("0.0000", CultureInfo.InvariantCulture) · @run.Attempts.Count попыток</p>
+                @foreach (var attempt in run.Attempts)
+                {
+                    <p>Попытка @attempt.Attempt: @(attempt.ParseOk ? "JSON разобран" : "JSON не разобран"), @attempt.InputTokens / @attempt.OutputTokens токенов, @((attempt.LatencyMs / 1000.0).ToString("0.0", CultureInfo.InvariantCulture)) с</p>
+                    @if (attempt.ParseError is not null || attempt.Errors.Count > 0)
+                    {
+                        <ul class="errors">
+                            @foreach (var error in attempt.Errors.Prepend(attempt.ParseError).OfType<string>())
+                            {
+                                <li>@error</li>
+                            }
+                        </ul>
+                    }
+                }
+                <pre class="json">@Output(run.RunId)</pre>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    List<RunRecord> runs = [];
+    readonly List<string> selected = [];
+    string stage = "";
+    string model = "";
+    string prompt = "";
+
+    IEnumerable<RunRecord> Filtered => runs
+        .Where(r => stage == "" || r.Stage == stage)
+        .Where(r => model == "" || r.Model == model)
+        .Where(r => prompt == "" || PromptOf(r) == prompt);
+
+    protected override void OnInitialized() => Load();
+
+    void Load() => runs = RunStore.List().OrderByDescending(r => r.StartedAt).ToList();
+
+    static string PromptOf(RunRecord run) => $"{run.PromptName}.v{run.PromptVersion}";
+
+    static bool FirstValid(RunRecord run) => run.Attempts.FirstOrDefault() is { ParseOk: true, Errors.Count: 0 };
+
+    void Toggle(string id, bool on)
+    {
+        selected.Remove(id);
+        if (on)
+            selected.Add(id);
+        if (selected.Count > 2)
+            selected.RemoveAt(0);
+    }
+
+    string Output(string runId)
+    {
+        var path = Path.Combine(RunStore.Root, runId, "output.json");
+        return File.Exists(path) ? File.ReadAllText(path) : "нет результата";
+    }
+}

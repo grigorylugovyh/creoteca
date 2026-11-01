@@ -92,7 +92,17 @@
     List<string>? errors;
     Preview preview = null!;
 
-    protected override void OnInitialized() => sources = Workspace.SceneSources();
+    [SupplyParameterFromQuery(Name = "source")] public string? Source { get; set; }
+
+    protected override void OnInitialized()
+    {
+        sources = Workspace.SceneSources();
+        if (Source is not null && sources.FirstOrDefault(s => s.Scope == Source) is { } source)
+        {
+            sourceValue = source.Value;
+            Open();
+        }
+    }
 
     void Open()
     {

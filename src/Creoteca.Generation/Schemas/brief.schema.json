@@ -1,0 +1,19 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["productName", "category", "valueProposition", "offer", "audience", "pains", "benefits", "proofs", "tone", "cta", "mustInclude", "avoid"],
+  "properties": {
+    "productName": { "type": "string" },
+    "category": { "type": "string" },
+    "valueProposition": { "type": "string" },
+    "offer": { "type": ["string", "null"] },
+    "audience": { "type": "array", "items": { "type": "string" } },
+    "pains": { "type": "array", "items": { "type": "string" } },
+    "benefits": { "type": "array", "items": { "type": "string" } },
+    "proofs": { "type": "array", "items": { "type": "string" } },
+    "tone": { "type": "string" },
+    "cta": { "type": "string" },
+    "mustInclude": { "type": "array", "items": { "type": "string" } },
+    "avoid": { "type": "array", "items": { "type": "string" } }
+  }
+}

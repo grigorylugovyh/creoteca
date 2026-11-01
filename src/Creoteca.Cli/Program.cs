@@ -22,6 +22,7 @@ return args.FirstOrDefault() switch
     "render" when args.Length is 3 or 4 => await Render(args[1], args[2], args.Length > 3 ? args[3] : null),
     "models" => await Models(config),
     "ingest" when args.Length >= 2 => await Ingest(config, args[1], Option(args, "--model")),
+    "brief" or "concepts" or "script" when args.Length >= 2 => await Creative(config, args[0], args[1], Option(args, "--model"), Option(args, "--concept"), Option(args, "--duration")),
     _ => Usage(),
 };
 
@@ -51,6 +52,55 @@ static async Task<(OpenRouterOptions Options, Dictionary<string, string> StageMo
     return (options, stageModels, new LlmClient(OpenRouterChat.Create(options, apiKey), catalog));
 }
 
+static async Task<int> Creative(IConfiguration config, string stage, string sourceRun, string? model, string? conceptArg, string? durationArg)
+{
+    var root = WorkspaceRoot();
+    var (_, stageModels, llm) = await Connect(config);
+    var runs = new RunStore(Path.Combine(root, "runs"));
+    var runner = new StageRunner(llm, runs);
+    var prompts = new PromptRegistry(Path.Combine(root, "prompts"));
+
+    (bool Success, string RunId, decimal Cost, IReadOnlyList<string> Errors, object? Value) result;
+    switch (stage)
+    {
+        case "brief":
+        {
+            var r = await new BriefStage(runner, prompts).RunAsync(runs.LoadOutput<SiteFacts>(sourceRun), sourceRun, model ?? stageModels[BriefStage.StageName]);
+            result = (r.Success, r.RunId, r.Cost, r.Errors, r.Value);
+            break;
+        }
+        case "concepts":
+        {
+            var facts = runs.LoadInput<SiteFacts>(sourceRun, "facts");
+            var r = await new ConceptsStage(runner, prompts).RunAsync(facts, runs.LoadOutput<Brief>(sourceRun), sourceRun, model ?? stageModels[ConceptsStage.StageName]);
+            result = (r.Success, r.RunId, r.Cost, r.Errors, r.Value);
+            break;
+        }
+        default:
+        {
+            var concepts = runs.LoadOutput<ConceptSet>(sourceRun).Concepts;
+            var concept = concepts[int.Parse(conceptArg ?? "1") - 1];
+            var r = await new ScriptStage(runner, prompts).RunAsync(
+                runs.LoadInput<SiteFacts>(sourceRun, "facts"),
+                runs.LoadInput<Brief>(sourceRun, "brief"),
+                concept,
+                int.Parse(durationArg ?? "15"),
+                sourceRun,
+                model ?? stageModels[ScriptStage.StageName]);
+            result = (r.Success, r.RunId, r.Cost, r.Errors, r.Value);
+            break;
+        }
+    }
+
+    var record = runs.Load(result.RunId);
+    Console.WriteLine($"run {result.RunId}: {(result.Success ? "ok" : "failed")}, {record.Attempts.Count} attempt(s), ${result.Cost:0.######}, {record.Attempts.Sum(a => a.LatencyMs) / 1000.0:0.0} s");
+    foreach (var error in result.Errors)
+        Console.WriteLine($"  {error}");
+    if (result.Value is not null)
+        Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(result.Value, PromptJson.Options));
+    return result.Success ? 0 : 4;
+}
+
 static async Task<int> Ingest(IConfiguration config, string source, string? model)
 {
     var root = WorkspaceRoot();
@@ -78,6 +128,9 @@ static int Usage()
     Console.Error.WriteLine("  creoteca render <document.json> <output-dir> [music-dir]");
     Console.Error.WriteLine("  creoteca models");
     Console.Error.WriteLine("  creoteca ingest <url | snapshot-dir> [--model id]");
+    Console.Error.WriteLine("  creoteca brief <ingest-run> [--model id]");
+    Console.Error.WriteLine("  creoteca concepts <brief-run> [--model id]");
+    Console.Error.WriteLine("  creoteca script <concepts-run> [--concept 1..3] [--duration 15] [--model id]");
     return 1;
 }
 

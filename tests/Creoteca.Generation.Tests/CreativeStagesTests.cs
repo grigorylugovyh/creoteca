@@ -1,0 +1,197 @@
+using Creoteca.Generation.Ingest;
+using Creoteca.Generation.Llm;
+using Creoteca.Generation.Models;
+using Creoteca.Generation.Prompts;
+using Creoteca.Generation.Runs;
+using Creoteca.Generation.Stages;
+
+namespace Creoteca.Generation.Tests;
+
+public class CreativeStagesTests
+{
+    static readonly ModelCatalog Catalog = ModelCatalog.Parse(File.ReadAllText(Repo.Path("fixtures/openrouter/models.json")));
+    static readonly PromptRegistry Prompts = new(Repo.Path("prompts"));
+    const string Model = "anthropic/claude-sonnet-5.5";
+
+    static readonly SiteFacts Facts = new(
+        "https://green.example.com/",
+        "landing",
+        "Зелёный дом",
+        "ru",
+        "Растения, которые не нужно спасать",
+        ["Подбор растения под подоконник"],
+        ["Гарантия 30 дней", "Доставка за 2 часа"],
+        ["Занятые горожане"],
+        "дружелюбный",
+        [new SitePrice("Доставка", 490, "RUB", null)],
+        null,
+        ["Подобрать растение"],
+        ["+7 495 000-00-00"],
+        new SitePalette("#0F2A1F", "#F4F7F2", "#7BD389"),
+        "image-1",
+        [
+            new SiteAsset("image-1", "svg", "logo", "images/1.svg", "Зелёный дом", null, null, null),
+            new SiteAsset("image-2", "image", "content", "images/2.jpg", "Монстера", 1600, 1067, null),
+            new SiteAsset("video-1", "video", "content", "videos/1.webm", null, 1280, 720, 6),
+        ],
+        "C:/snapshots/green");
+
+    static StageRunner Runner(FakeChatClient chat) =>
+        new(new LlmClient(chat, Catalog), new RunStore(Path.Combine(Path.GetTempPath(), $"creoteca-runs-{Guid.NewGuid():N}")));
+
+    const string ValidBrief = """
+        {
+          "productName": "Подбор и доставка комнатных растений",
+          "category": "растения",
+          "valueProposition": "Растения, которые не нужно спасать",
+          "offer": "Доставка за 490 ₽",
+          "audience": ["Занятые горожане"],
+          "pains": ["Растения погибают из-за неправильного места"],
+          "benefits": ["Гарантия 30 дней", "Доставка за 2 часа"],
+          "proofs": ["Гарантия 30 дней"],
+          "tone": "дружелюбный",
+          "cta": "Подобрать растение",
+          "mustInclude": ["Гарантия 30 дней"],
+          "avoid": ["Обещания, которых нет на сайте"]
+        }
+        """;
+
+    static string Concepts(int count) => "{\"concepts\":[" + string.Join(",", Enumerable.Range(1, count).Select(i =>
+        $$"""{"id":"concept-{{i}}","title":"Идея {{i}}","approach":"Подход {{i}}","hook":"Хук {{i}}","structure":"Хук, решение, оффер","whyItWorks":"Потому что {{i}}"}""")) + "]}";
+
+    static string Script(string assets = "\"image-2\"", int lastDuration = 4, string firstText = "Растения погибают?") => $$"""
+        {
+          "conceptId": "concept-2",
+          "steps": [
+            { "id": "step-1", "goal": "hook", "screenText": "{{firstText}}", "visualIdea": "Грустный фикус", "assets": [], "illustration": "Поникший фикус в горшке", "duration": 3, "emotion": "сочувствие" },
+            { "id": "step-2", "goal": "solution", "screenText": "Подберём растение под ваш подоконник", "visualIdea": "Фото монстеры", "assets": [{{assets}}], "illustration": null, "duration": 4, "emotion": "облегчение" },
+            { "id": "step-3", "goal": "proof", "screenText": "Гарантия 30 дней", "visualIdea": "Видео оранжереи", "assets": ["video-1"], "illustration": null, "duration": 4, "emotion": "доверие" },
+            { "id": "step-4", "goal": "cta", "screenText": "Подобрать растение", "visualIdea": "Логотип и кнопка", "assets": ["image-1"], "illustration": null, "duration": {{lastDuration}}, "emotion": "решимость" }
+          ]
+        }
+        """;
+
+    static Brief ParsedBrief => JsonReply.Parse<Brief>(ValidBrief).Value!;
+
+    static Concept ParsedConcept => JsonReply.Parse<ConceptSet>(Concepts(3)).Value!.Concepts[1];
+
+    [Fact]
+    public async Task BriefIsBuiltFromFacts()
+    {
+        var chat = new FakeChatClient(ValidBrief);
+
+        var result = await new BriefStage(Runner(chat), Prompts).RunAsync(Facts, "run-ingest", Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Equal("Доставка за 490 ₽", result.Value!.Offer);
+        Assert.Contains("Гарантия 30 дней", chat.Calls[0].Messages[0].Text);
+        Assert.IsType<Microsoft.Extensions.AI.ChatResponseFormatJson>(chat.Calls[0].Options!.ResponseFormat);
+    }
+
+    [Fact]
+    public async Task BriefWithInventedNumberIsSentBack()
+    {
+        var chat = new FakeChatClient(ValidBrief.Replace("Доставка за 490 ₽", "Скидка 50% на первый заказ"), ValidBrief);
+
+        var result = await new BriefStage(Runner(chat), Prompts).RunAsync(Facts, "run-ingest", Model);
+
+        Assert.True(result.Success);
+        Assert.Contains("/offer", chat.Calls[1].Messages[2].Text);
+        Assert.Contains("50", chat.Calls[1].Messages[2].Text);
+    }
+
+    [Fact]
+    public async Task ConceptsNeedExactlyThree()
+    {
+        var chat = new FakeChatClient(Concepts(2), Concepts(3));
+
+        var result = await new ConceptsStage(Runner(chat), Prompts).RunAsync(Facts, ParsedBrief, "run-brief", Model);
+
+        Assert.True(result.Success);
+        Assert.Equal(3, result.Value!.Concepts.Count);
+        Assert.Contains("/concepts", chat.Calls[1].Messages[2].Text);
+    }
+
+    [Fact]
+    public async Task ConceptsMustDiffer()
+    {
+        var duplicate = Concepts(3).Replace("Идея 3", "Идея 1");
+        var chat = new FakeChatClient(duplicate, Concepts(3));
+
+        var result = await new ConceptsStage(Runner(chat), Prompts).RunAsync(Facts, ParsedBrief, "run-brief", Model);
+
+        Assert.True(result.Success);
+        Assert.Contains("/concepts/2/title", chat.Calls[1].Messages[2].Text);
+    }
+
+    [Fact]
+    public async Task ScriptFollowsConceptAndUsesKnownAssets()
+    {
+        var chat = new FakeChatClient(Script());
+
+        var result = await new ScriptStage(Runner(chat), Prompts).RunAsync(Facts, ParsedBrief, ParsedConcept, 15, "run-concepts", Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        var script = result.Value!;
+        Assert.Equal(4, script.Steps.Count);
+        Assert.Equal("Поникший фикус в горшке", script.Steps[0].Illustration);
+        var prompt = chat.Calls[0].Messages[0].Text!;
+        Assert.Contains("Идея 2", prompt);
+        Assert.Contains("video-1", prompt);
+        Assert.Contains("15", prompt);
+    }
+
+    [Fact]
+    public async Task ScriptWithUnknownAssetIsSentBack()
+    {
+        var chat = new FakeChatClient(Script("\"image-9\""), Script());
+
+        var result = await new ScriptStage(Runner(chat), Prompts).RunAsync(Facts, ParsedBrief, ParsedConcept, 15, "run-concepts", Model);
+
+        Assert.True(result.Success);
+        Assert.Contains("/steps/1/assets/0", chat.Calls[1].Messages[2].Text);
+    }
+
+    [Fact]
+    public async Task ScriptDurationMustFitTarget()
+    {
+        var chat = new FakeChatClient(Script(lastDuration: 20), Script());
+
+        var result = await new ScriptStage(Runner(chat), Prompts).RunAsync(Facts, ParsedBrief, ParsedConcept, 15, "run-concepts", Model);
+
+        Assert.True(result.Success);
+        Assert.Contains("/steps", chat.Calls[1].Messages[2].Text);
+        Assert.Contains("31", chat.Calls[1].Messages[2].Text);
+    }
+
+    [Fact]
+    public async Task ScriptScreenTextMustBeShortAndFactual()
+    {
+        var chat = new FakeChatClient(Script(firstText: "Уже 12000 довольных клиентов и ещё немного текста, чтобы строка точно вышла за предел в девяносто символов"), Script());
+
+        var result = await new ScriptStage(Runner(chat), Prompts).RunAsync(Facts, ParsedBrief, ParsedConcept, 15, "run-concepts", Model);
+
+        Assert.True(result.Success);
+        var fix = chat.Calls[1].Messages[2].Text!;
+        Assert.Contains("/steps/0/screenText", fix);
+        Assert.Contains("12000", fix);
+    }
+
+    [Theory]
+    [InlineData("Скидка 50%", "50")]
+    [InlineData("Цена 4 990 ₽", "4990")]
+    [InlineData("Уже 12000 клиентов", "12000")]
+    public void FindsNumbersMissingFromFacts(string text, string missing)
+    {
+        Assert.Equal([missing], FactCheck.MissingNumbers(text, "Доставка 490 ₽, гарантия 30 дней, 2 часа"));
+    }
+
+    [Theory]
+    [InlineData("Гарантия 30 дней")]
+    [InlineData("Доставка за 2 часа и 3 шага")]
+    [InlineData("Доставка 490 ₽")]
+    public void AcceptsNumbersFromFactsAndSmallNumbers(string text)
+    {
+        Assert.Empty(FactCheck.MissingNumbers(text, "Доставка 490 ₽, гарантия 30 дней, 2 часа"));
+    }
+}

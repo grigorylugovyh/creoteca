@@ -1,0 +1,26 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["conceptId", "steps"],
+  "properties": {
+    "conceptId": { "type": "string" },
+    "steps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "goal", "screenText", "visualIdea", "assets", "illustration", "duration", "emotion"],
+        "properties": {
+          "id": { "type": "string" },
+          "goal": { "type": "string", "enum": ["hook", "pain", "solution", "proof", "offer", "cta"] },
+          "screenText": { "type": "string" },
+          "visualIdea": { "type": "string" },
+          "assets": { "type": "array", "items": { "type": "string" } },
+          "illustration": { "type": ["string", "null"] },
+          "duration": { "type": "number" },
+          "emotion": { "type": "string" }
+        }
+      }
+    }
+  }
+}

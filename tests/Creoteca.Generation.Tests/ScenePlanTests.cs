@@ -252,6 +252,22 @@ public class ScenePlanTests
         Assert.Contains("illustration-step-1", chat.Calls[1].Messages[2].Text);
     }
 
+    [Theory]
+    [InlineData("Зелёный дом!")]
+    [InlineData("Растения под ключ")]
+    public async Task FinalHeadlineDoesNotRepeatTheBrandName(string headline)
+    {
+        var withHeadline = Plan().Replace("\"logo\": { \"id\": \"cta-logo\", \"asset\": \"image-1\" },", $"\"logo\": {{ \"id\": \"cta-logo\", \"asset\": \"image-1\" }}, \"headline\": {{ \"id\": \"cta-headline\", \"text\": \"{headline}\" }},");
+        Assert.Contains(headline, withHeadline);
+        var chat = new FakeChatClient(withHeadline, Plan());
+        var (stage, _) = Create(chat);
+
+        var result = await stage.RunAsync(Facts, Brief with { Product = new("Растения под ключ", "Подбор и уход") }, Script, Targets, "run-script", Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Contains("/scenes/2/slots/headline", chat.Calls[1].Messages[2].Text);
+    }
+
     [Fact]
     public async Task FirstSceneIsTheHookStep()
     {

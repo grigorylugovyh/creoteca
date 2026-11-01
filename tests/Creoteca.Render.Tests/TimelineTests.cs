@@ -103,6 +103,25 @@ public class TimelineTests
     }
 
     [Fact]
+    public async Task CrossfadeHidesOutgoingTextBeforeMidpoint()
+    {
+        var doc = Doc((5, 3, 12), (10, 3, 12));
+        doc["scenes"]![1]!["transitionIn"] = new JsonObject { ["type"] = "crossfade", ["duration"] = 1.0 };
+        await using var session = await Open(doc, 15);
+        const string opacity = "id => +getComputedStyle(document.querySelector(`[data-element-id=\"${id}\"]`)).opacity";
+
+        await session.SeekAsync(4.9);
+        var before = await session.EvaluateAsync<double>(opacity, "s1-headline");
+        await session.SeekAsync(5.5);
+        var middle = await session.EvaluateAsync<double>(opacity, "s1-headline");
+        var logo = await session.EvaluateAsync<double>(opacity, "s1-logo");
+
+        Assert.Equal(1, before);
+        Assert.Equal(0, middle);
+        Assert.Equal(1, logo);
+    }
+
+    [Fact]
     public async Task FlyToMovesElementFromPreviousScene()
     {
         var doc = Doc((5, 3, 12), (10, 3, 12));

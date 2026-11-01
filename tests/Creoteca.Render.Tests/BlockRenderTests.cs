@@ -30,6 +30,9 @@ public class BlockRenderTests
     static async Task<double> StyleNumber(PlayerSession session, string id, string property) =>
         double.Parse((await session.EvaluateAsync<string>(Style, new[] { id, property })).Trim().TrimEnd('%'), System.Globalization.CultureInfo.InvariantCulture);
 
+    static async Task<double> Pixels(PlayerSession session, string id, string property) =>
+        double.Parse((await session.EvaluateAsync<string>(Style, new[] { id, property })).Trim().Replace("px", ""), System.Globalization.CultureInfo.InvariantCulture);
+
     public static TheoryData<string, string> OptionalSlots => new()
     {
         { "big-text", "subline" },
@@ -61,6 +64,22 @@ public class BlockRenderTests
         Assert.DoesNotContain(removedId, sizes.Keys);
         Assert.NotEmpty(sizes);
         Assert.All(sizes, s => Assert.True(s.Value > 10, $"{s.Key} is {s.Value}px"));
+    }
+
+    [Theory]
+    [InlineData("photo", "photo-caption", "1x1")]
+    [InlineData("photo", "photo-caption", "9x16")]
+    [InlineData("gallery", "gallery-caption", "9x16")]
+    [InlineData("video", "video-caption", "9x16")]
+    public async Task MediaCaptionIsAsLargeAsIllustrationCaption(string sceneId, string captionId, string format)
+    {
+        await using var media = await Open(SingleScene(sceneId), "vk", format);
+        await using var illustration = await Open(SingleScene("illustration"), "vk", format);
+
+        var mediaSize = await Pixels(media, captionId, "font-size");
+        var illustrationSize = await Pixels(illustration, "illustration-caption", "font-size");
+
+        Assert.Equal(illustrationSize, mediaSize, 0.5);
     }
 
     [Fact]

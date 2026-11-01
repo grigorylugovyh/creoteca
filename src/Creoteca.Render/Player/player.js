@@ -442,6 +442,12 @@
           easing: 'linear',
           fill: 'both',
         });
+        sceneEls[i - 1]?.querySelectorAll('.is-text').forEach(el => pending.push(() => addAnimation(el, [{ opacity: 1 }, { opacity: 0 }], {
+          delay: sceneStart * 1000,
+          duration: transitionDuration(transition) * 500,
+          easing: 'linear',
+          fill: 'forwards',
+        })));
       }
 
       if (transition.type === 'flyTo') {

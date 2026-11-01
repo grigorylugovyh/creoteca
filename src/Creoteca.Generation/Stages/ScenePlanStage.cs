@@ -124,7 +124,7 @@ public sealed class ScenePlanStage(StageRunner runner, PromptRegistry prompts)
 
         return await runner.RunAsync(
             call,
-            (run, reply) => CheckAsync(run, reply, facts, catalog, script, targets),
+            (run, reply) => CheckAsync(run, reply, facts, brief, catalog, script, targets),
             (run, plan) =>
             {
                 File.WriteAllText(Path.Combine(plan.ProjectDirectory, "document.json"), plan.DocumentJson);
@@ -138,7 +138,7 @@ public sealed class ScenePlanStage(StageRunner runner, PromptRegistry prompts)
                 .Select(s => new SiteAsset($"illustration-{s.Id}", "svg", "illustration", $"illustrations/{s.Id}.svg", s.Illustration, null, null, null)))
             .ToList();
 
-    static async Task<StageCheck<ScenePlan>> CheckAsync(RunStore.RunWriter run, string reply, SiteFacts facts, List<SiteAsset> catalog, VideoScript script, Targets targets)
+    static async Task<StageCheck<ScenePlan>> CheckAsync(RunStore.RunWriter run, string reply, SiteFacts facts, Brief brief, List<SiteAsset> catalog, VideoScript script, Targets targets)
     {
         JsonObject root;
         try
@@ -198,6 +198,10 @@ public sealed class ScenePlanStage(StageRunner runner, PromptRegistry prompts)
             if (scene?["block"]?.ToString() == "freeform" && !notes.Any(n => n.ScriptStepId == stepId))
                 errors.Add($"/freeformNotes: add a note for the freeform scene {i} with its scriptStepId, goal, visualIdea and reason");
             CheckQuality(scenes[i], i, catalog, errors);
+            if (scene?["block"]?.ToString() == "logo-cta" && scene["slots"]?["headline"]?["text"] is JsonValue headline
+                && headline.GetValueKind() == JsonValueKind.String
+                && new[] { facts.BrandName, brief.Product?.Name }.Any(name => !string.IsNullOrWhiteSpace(name) && Verbatim.Normalize(name) == Verbatim.Normalize(headline.GetValue<string>())))
+                errors.Add($"/scenes/{i}/slots/headline: the logo already shows the brand name; write the reason to act now, for example the offer or the main benefit");
         }
         if (script.FirstFrame is { } firstFrame && scenes.Count > 0 && script.Steps.Count > 0 && scenes[0] is JsonObject opening)
         {

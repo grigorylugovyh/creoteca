@@ -10,6 +10,42 @@ public static class MediaProbe
 {
     public static async Task<MediaInfo> ProbeAsync(string path)
     {
+        using var json = await RunAsync(path);
+        var streams = json.RootElement.GetProperty("streams").EnumerateArray().ToList();
+        var video = streams.First(s => s.GetProperty("codec_type").GetString() == "video");
+        var audio = streams.FirstOrDefault(s => s.GetProperty("codec_type").GetString() == "audio");
+        var format = json.RootElement.GetProperty("format");
+
+        return new MediaInfo(
+            video.GetProperty("codec_name").GetString()!,
+            video.GetProperty("pix_fmt").GetString()!,
+            video.GetProperty("width").GetInt32(),
+            video.GetProperty("height").GetInt32(),
+            ParseRate(video.GetProperty("avg_frame_rate").GetString()!),
+            double.Parse(format.GetProperty("duration").GetString()!, CultureInfo.InvariantCulture),
+            audio.ValueKind == JsonValueKind.Undefined ? null : audio.GetProperty("codec_name").GetString(),
+            long.Parse(format.GetProperty("size").GetString()!, CultureInfo.InvariantCulture));
+    }
+
+    public static async Task<(int Width, int Height)?> ImageSizeAsync(string path)
+    {
+        try
+        {
+            using var json = await RunAsync(path);
+            var stream = json.RootElement.GetProperty("streams").EnumerateArray()
+                .FirstOrDefault(s => s.GetProperty("codec_type").GetString() == "video");
+            return stream.ValueKind == JsonValueKind.Object && stream.TryGetProperty("width", out var w) && stream.TryGetProperty("height", out var h)
+                ? (w.GetInt32(), h.GetInt32())
+                : null;
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    static async Task<JsonDocument> RunAsync(string path)
+    {
         var start = new ProcessStartInfo(FfmpegTools.Ffprobe)
         {
             RedirectStandardOutput = true,
@@ -25,22 +61,7 @@ public static class MediaProbe
         await process.WaitForExitAsync();
         if (process.ExitCode != 0)
             throw new InvalidOperationException($"ffprobe exited with code {process.ExitCode}: {await stderr}");
-
-        using var json = JsonDocument.Parse(await stdout);
-        var streams = json.RootElement.GetProperty("streams").EnumerateArray().ToList();
-        var video = streams.First(s => s.GetProperty("codec_type").GetString() == "video");
-        var audio = streams.FirstOrDefault(s => s.GetProperty("codec_type").GetString() == "audio");
-        var format = json.RootElement.GetProperty("format");
-
-        return new MediaInfo(
-            video.GetProperty("codec_name").GetString()!,
-            video.GetProperty("pix_fmt").GetString()!,
-            video.GetProperty("width").GetInt32(),
-            video.GetProperty("height").GetInt32(),
-            ParseRate(video.GetProperty("avg_frame_rate").GetString()!),
-            double.Parse(format.GetProperty("duration").GetString()!, CultureInfo.InvariantCulture),
-            audio.ValueKind == JsonValueKind.Undefined ? null : audio.GetProperty("codec_name").GetString(),
-            long.Parse(format.GetProperty("size").GetString()!, CultureInfo.InvariantCulture));
+        return JsonDocument.Parse(await stdout);
     }
 
     static double ParseRate(string rate)

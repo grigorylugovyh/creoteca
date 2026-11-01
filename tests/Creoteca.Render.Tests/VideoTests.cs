@@ -119,6 +119,14 @@ public class VideoTests(FrameIndexVideo video) : IClassFixture<FrameIndexVideo>
     }
 
     [Fact]
+    public async Task ImageSizeIsProbed()
+    {
+        var size = await MediaProbe.ImageSizeAsync(Repo.Path("fixtures/scenes/assets/photo-greenhouse.jpg"));
+
+        Assert.Equal((1600, 1200), size);
+    }
+
+    [Fact]
     public async Task VideoSeekShowsExactFrameInAnyOrder()
     {
         await using var session = await PlayerSession.OpenAsync(VideoDoc().ToJsonString(), video.Root, TestTargets.Get("vk", "1x1", 15));

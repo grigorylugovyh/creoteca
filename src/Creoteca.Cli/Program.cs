@@ -1,5 +1,9 @@
-﻿using Creoteca.Generation.Llm;
+﻿using Creoteca.Generation.Ingest;
+using Creoteca.Generation.Llm;
 using Creoteca.Generation.Models;
+using Creoteca.Generation.Prompts;
+using Creoteca.Generation.Runs;
+using Creoteca.Generation.Stages;
 using Creoteca.Render;
 using Creoteca.Render.Encoding;
 using Creoteca.Render.Model;
@@ -17,14 +21,63 @@ return args.FirstOrDefault() switch
 {
     "render" when args.Length is 3 or 4 => await Render(args[1], args[2], args.Length > 3 ? args[3] : null),
     "models" => await Models(config),
+    "ingest" when args.Length >= 2 => await Ingest(config, args[1], Option(args, "--model")),
     _ => Usage(),
 };
+
+static string? Option(string[] args, string name)
+{
+    var index = Array.IndexOf(args, name);
+    return index >= 0 && index + 1 < args.Length ? args[index + 1] : null;
+}
+
+static string WorkspaceRoot()
+{
+    var dir = new DirectoryInfo(Directory.GetCurrentDirectory());
+    while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Creoteca.slnx")))
+        dir = dir.Parent;
+    return dir?.FullName ?? Directory.GetCurrentDirectory();
+}
+
+static async Task<(OpenRouterOptions Options, Dictionary<string, string> StageModels, LlmClient Llm)> Connect(IConfiguration config)
+{
+    var options = config.GetSection("OpenRouter").Get<OpenRouterOptions>()!;
+    var stageModels = config.GetSection("StageModels").Get<Dictionary<string, string>>()!;
+    using var http = new HttpClient();
+    var catalog = await ModelCatalog.LoadAsync(http, options.BaseUrl);
+    ModelRegistry.Verify(options, stageModels, catalog);
+    var apiKey = config["OPENROUTER_API_KEY"] ?? config["OpenRouter:ApiKey"]
+        ?? throw new InvalidOperationException("Set OPENROUTER_API_KEY");
+    return (options, stageModels, new LlmClient(OpenRouterChat.Create(options, apiKey), catalog));
+}
+
+static async Task<int> Ingest(IConfiguration config, string source, string? model)
+{
+    var root = WorkspaceRoot();
+    var (_, stageModels, llm) = await Connect(config);
+    var snapshot = Directory.Exists(source)
+        ? SiteSnapshot.Load(source)
+        : await SiteCapture.CaptureAsync(new Uri(source), Path.Combine(root, "fixtures", "sites"), UrlGuard.Default);
+    Console.WriteLine($"snapshot {snapshot.Directory}: {snapshot.Assets.Count} assets, {snapshot.Warnings.Count} warnings");
+    foreach (var warning in snapshot.Warnings)
+        Console.WriteLine($"  {warning}");
+
+    var runner = new StageRunner(llm, new RunStore(Path.Combine(root, "runs")));
+    var result = await new IngestStage(runner, new PromptRegistry(Path.Combine(root, "prompts"))).RunAsync(snapshot, model ?? stageModels["Ingest"]);
+    Console.WriteLine($"run {result.RunId}: {(result.Success ? "ok" : "failed")}, ${result.Cost:0.######}");
+    if (result.Value is { } facts)
+        Console.WriteLine($"  {facts.PageType} \"{facts.BrandName}\", {facts.Offers.Count} offers, {facts.Benefits.Count} benefits, product: {facts.Product?.Name ?? "-"} {facts.Product?.Price}, logo: {facts.LogoAssetId ?? "-"}, palette {facts.Colors.Background}/{facts.Colors.Text}/{facts.Colors.Accent}");
+    foreach (var error in result.Errors)
+        Console.WriteLine($"  {error}");
+    return result.Success ? 0 : 4;
+}
 
 static int Usage()
 {
     Console.Error.WriteLine("Usage:");
     Console.Error.WriteLine("  creoteca render <document.json> <output-dir> [music-dir]");
     Console.Error.WriteLine("  creoteca models");
+    Console.Error.WriteLine("  creoteca ingest <url | snapshot-dir> [--model id]");
     return 1;
 }
 

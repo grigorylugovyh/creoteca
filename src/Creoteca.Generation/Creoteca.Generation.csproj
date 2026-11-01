@@ -16,4 +16,8 @@
     <ProjectReference Include="..\Creoteca.Render\Creoteca.Render.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="Schemas\*.json" LogicalName="Creoteca.Generation.Schemas.%(Filename)%(Extension)" />
+  </ItemGroup>
+
 </Project>

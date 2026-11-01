@@ -42,6 +42,19 @@ public class PromptRegistryTests
     }
 
     [Fact]
+    public void SchemaComesFromMetadataWithStageDefault()
+    {
+        var root = CreateRoot();
+        File.WriteAllText(Path.Combine(root, "brief", "default.v3.md"), "---\nstage: brief\nformat: json\nschema: brief-v2\nchanges: аватар\n---\n{{facts}}\n");
+        var registry = new PromptRegistry(root);
+
+        Assert.Equal("brief-v2", registry.Get("brief", "default", 3).Schema);
+        Assert.Null(registry.Get("brief", "default", 1).Schema);
+        Assert.Equal("brief-v2", registry.Get("brief", "default", 3).SchemaOr("brief"));
+        Assert.Equal("brief", registry.Get("brief", "default", 1).SchemaOr("brief"));
+    }
+
+    [Fact]
     public void RendersVariablesByPlainReplacement()
     {
         var prompt = new PromptRegistry(CreateRoot()).Get("brief", "default", 1);

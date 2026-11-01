@@ -54,4 +54,5 @@ public sealed record SiteFacts(
     SitePalette Colors,
     string? LogoAssetId,
     IReadOnlyList<SiteAsset> Assets,
-    string SnapshotDirectory);
+    string SnapshotDirectory,
+    string SourceText = "");

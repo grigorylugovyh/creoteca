@@ -30,7 +30,7 @@ public sealed partial class IngestStage(StageRunner runner, PromptRegistry promp
 
     sealed record DraftProduct(string? Name, decimal? Price, decimal? OldPrice, string? Currency, List<string> Features);
 
-    public async Task<StageResult<SiteFacts>> RunAsync(SiteSnapshot snapshot, string model, PromptTemplate? prompt = null)
+    public async Task<StageResult<SiteFacts>> RunAsync(SiteSnapshot snapshot, string model, PromptTemplate? prompt = null, string? materials = null)
     {
         prompt ??= prompts.Latest("ingest", "default");
         var page = snapshot.Page;
@@ -60,17 +60,19 @@ public sealed partial class IngestStage(StageRunner runner, PromptRegistry promp
             {
                 ["facts"] = JsonSerializer.Serialize(facts, PromptJson.Options),
                 ["text"] = text,
+                ["materials"] = string.IsNullOrWhiteSpace(materials) ? "нет" : materials,
             },
             model,
-            new { snapshot = snapshot.Directory, url = snapshot.Url },
+            new { snapshot = snapshot.Directory, url = snapshot.Url, materials },
             prompts.Latest("shared", "fix"),
             Temperature: 0.2,
-            Schema: Schemas.Load("ingest-draft"));
+            Schema: Schemas.Load(prompt.SchemaOr("ingest-draft")));
 
-        return await runner.RunAsync(call, reply => Check(reply, snapshot));
+        var sourceText = string.IsNullOrWhiteSpace(materials) ? page.Text : $"{page.Text}\n\nМатериалы пользователя:\n{materials}";
+        return await runner.RunAsync(call, reply => Check(reply, snapshot, sourceText));
     }
 
-    static StageCheck<SiteFacts> Check(string reply, SiteSnapshot snapshot)
+    static StageCheck<SiteFacts> Check(string reply, SiteSnapshot snapshot, string sourceText)
     {
         var parsed = JsonReply.Parse<Draft>(reply);
         if (parsed.Error is not null)
@@ -98,7 +100,7 @@ public sealed partial class IngestStage(StageRunner runner, PromptRegistry promp
             if (draft.Prices![i].Value <= 0)
                 errors.Add($"/prices/{i}/value: must be a positive number");
 
-        return new(Merge(draft, snapshot), errors);
+        return new(Merge(draft, snapshot) with { SourceText = sourceText }, errors);
     }
 
     static SiteFacts Merge(Draft draft, SiteSnapshot snapshot)

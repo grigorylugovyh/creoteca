@@ -100,6 +100,180 @@ public class CreativeStagesTests
         Assert.Contains("50", chat.Calls[1].Messages[2].Text);
     }
 
+    internal const string BriefV2 = """
+        {
+          "product": { "name": "Подбор комнатных растений", "description": "Растения, которые не нужно спасать. Доставка за 2 часа." },
+          "mainOffer": { "text": "Подберём растение под ваш подоконник с гарантией 30 дней", "price": null, "currency": null },
+          "avatar": {
+            "who": "Занятой горожанин",
+            "situation": "Нет времени разбираться, какое растение выживет дома",
+            "mainPain": "Растения желтеют и погибают",
+            "hooks": ["Опять засохло растение?", "Листья желтеют?", "Цветы не живут у вас?"]
+          },
+          "callToAction": { "action": "Оставить заявку на подбор растения", "buttonText": "Подобрать растение" },
+          "benefits": ["Гарантия 30 дней", "Доставка за 2 часа"],
+          "facts": ["Гарантия 30 дней", "Растения, которые не нужно спасать"],
+          "missing": [{ "gap": "Нет фото растений в интерьере", "recommendation": "Добавить 3–5 фото растений у клиентов" }],
+          "tone": "дружелюбный",
+          "avoid": ["Обещания, которых нет на сайте"]
+        }
+        """;
+
+    static PromptTemplate BriefPromptV2 => Prompts.Get("brief", "default", 2);
+
+    [Fact]
+    public async Task BriefV2HasAvatarOfferCallToActionFactsAndGaps()
+    {
+        var chat = new FakeChatClient(BriefV2);
+
+        var result = await new BriefStage(Runner(chat), Prompts).RunAsync(Facts, "run-ingest", Model, BriefPromptV2);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        var brief = result.Value!;
+        Assert.True(brief.IsV2);
+        Assert.Equal("Растения желтеют и погибают", brief.Avatar!.MainPain);
+        Assert.Equal("Подобрать растение", brief.ButtonText);
+        Assert.Single(brief.Missing!);
+        var schema = ((Microsoft.Extensions.AI.ChatResponseFormatJson)chat.Calls[0].Options!.ResponseFormat!).Schema!.Value.GetRawText();
+        Assert.Contains("avatar", schema);
+        Assert.Contains("missing", schema);
+    }
+
+    [Fact]
+    public async Task BriefV2FactsMustBeVerbatim()
+    {
+        var chat = new FakeChatClient(BriefV2.Replace("\"facts\": [\"Гарантия 30 дней\",", "\"facts\": [\"Работаем без выходных\","), BriefV2);
+
+        var result = await new BriefStage(Runner(chat), Prompts).RunAsync(Facts, "run-ingest", Model, BriefPromptV2);
+
+        Assert.True(result.Success);
+        Assert.Contains("/facts/0", chat.Calls[1].Messages[2].Text);
+    }
+
+    [Fact]
+    public async Task BriefV2AcceptsFactsFromUserMaterials()
+    {
+        var chat = new FakeChatClient(BriefV2.Replace("\"facts\": [\"Гарантия 30 дней\",", "\"facts\": [\"Работаем без выходных\","));
+
+        var result = await new BriefStage(Runner(chat), Prompts).RunAsync(Facts with { SourceText = "Материалы пользователя:\nРаботаем   без выходных." }, "run-ingest", Model, BriefPromptV2);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+    }
+
+    [Fact]
+    public async Task BriefV2HooksAreShortAndCallToActionIsSet()
+    {
+        var broken = BriefV2
+            .Replace("\"Опять засохло растение?\"", "\"Вы опять купили растение, а оно засохло через неделю?\"")
+            .Replace("\"buttonText\": \"Подобрать растение\"", "\"buttonText\": \"\"");
+        var chat = new FakeChatClient(broken, BriefV2);
+
+        var result = await new BriefStage(Runner(chat), Prompts).RunAsync(Facts, "run-ingest", Model, BriefPromptV2);
+
+        Assert.True(result.Success);
+        var fix = chat.Calls[1].Messages[2].Text!;
+        Assert.Contains("/avatar/hooks/0", fix);
+        Assert.Contains("/callToAction/buttonText", fix);
+    }
+
+    internal const string ScriptV3 = """
+        {
+          "conceptId": "concept-2",
+          "summary": "Зритель узнаёт засыхающее растение, видит, что подбор с гарантией решает проблему, и оставляет заявку",
+          "headline": "Растения, которые не нужно спасать",
+          "firstFrame": { "text": "Листья желтеют?", "visual": "Крупно растение с жёлтыми листьями", "pain": "Растения желтеют и погибают" },
+          "offer": { "text": "Подберём растение под ваш подоконник с гарантией 30 дней", "price": null },
+          "steps": [
+            { "id": "step-1", "goal": "hook", "screenText": "Листья желтеют?", "visualIdea": "Жёлтые листья крупно", "assets": [], "illustration": "Растение с жёлтыми листьями", "duration": 2.5, "emotion": "узнавание" },
+            { "id": "step-2", "goal": "pain", "screenText": "Растение снова погибает", "visualIdea": "Поникшее растение", "assets": [], "illustration": null, "duration": 2.5, "emotion": "досада" },
+            { "id": "step-3", "goal": "solution", "screenText": "Подберём растение под ваш свет", "visualIdea": "Фото монстеры", "assets": ["image-2"], "illustration": null, "duration": 3, "emotion": "облегчение" },
+            { "id": "step-4", "goal": "ease", "screenText": "Доставка за 2 часа", "visualIdea": "Курьер с растением", "assets": [], "illustration": null, "duration": 2, "emotion": "спокойствие" },
+            { "id": "step-5", "goal": "offer", "screenText": "Гарантия 30 дней на растение", "visualIdea": "Крупная цифра 30", "assets": [], "illustration": null, "duration": 3, "emotion": "доверие" },
+            { "id": "step-6", "goal": "cta", "screenText": "Зелёный дом. Подобрать растение", "visualIdea": "Логотип и кнопка", "assets": ["image-1"], "illustration": null, "duration": 2, "emotion": "решимость" }
+          ],
+          "whyEffective": "Первый кадр называет симптом, который аватар видит каждый день, а гарантия снимает страх снова потерять растение"
+        }
+        """;
+
+    static Brief ParsedBriefV2 => JsonReply.Parse<Brief>(BriefV2).Value!;
+
+    static PromptTemplate ScriptPromptV3 => Prompts.Get("script", "default", 3);
+
+    [Fact]
+    public async Task ScriptV3HasSummaryFirstFrameOfferPlanAndReasoning()
+    {
+        var chat = new FakeChatClient(ScriptV3);
+
+        var result = await new ScriptStage(Runner(chat), Prompts).RunAsync(Facts, ParsedBriefV2, ParsedConcept, 15, "run-concepts", Model, ScriptPromptV3);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        var script = result.Value!;
+        Assert.Equal("Листья желтеют?", script.FirstFrame!.Text);
+        Assert.Equal("ease", script.Steps[3].Goal);
+        Assert.NotNull(script.WhyEffective);
+        var prompt = chat.Calls[0].Messages[0].Text!;
+        Assert.Contains("Листья желтеют?", prompt);
+        Assert.Contains("Подобрать растение", prompt);
+    }
+
+    [Fact]
+    public async Task FirstFrameMustBeTheHookFromBrief()
+    {
+        var broken = ScriptV3.Replace("\"Листья желтеют?\"", "\"Мы лучшие в городе\"");
+        var chat = new FakeChatClient(broken, ScriptV3);
+
+        var result = await new ScriptStage(Runner(chat), Prompts).RunAsync(Facts, ParsedBriefV2, ParsedConcept, 15, "run-concepts", Model, ScriptPromptV3);
+
+        Assert.True(result.Success);
+        Assert.Contains("/firstFrame/text", chat.Calls[1].Messages[2].Text);
+    }
+
+    [Fact]
+    public async Task FirstStepMustShowFirstFrame()
+    {
+        var broken = ScriptV3.Replace("\"screenText\": \"Листья желтеют?\"", "\"screenText\": \"Растения желтеют?\"");
+        var chat = new FakeChatClient(broken, ScriptV3);
+
+        var result = await new ScriptStage(Runner(chat), Prompts).RunAsync(Facts, ParsedBriefV2, ParsedConcept, 15, "run-concepts", Model, ScriptPromptV3);
+
+        Assert.True(result.Success);
+        Assert.Contains("/steps/0/screenText", chat.Calls[1].Messages[2].Text);
+    }
+
+    [Fact]
+    public async Task OfferComesAfterSolutionAndScriptEndsWithButtonText()
+    {
+        var broken = ScriptV3
+            .Replace("\"goal\": \"solution\"", "\"goal\": \"proof\"")
+            .Replace("\"Зелёный дом. Подобрать растение\"", "\"Звоните нам\"");
+        var chat = new FakeChatClient(broken, ScriptV3);
+
+        var result = await new ScriptStage(Runner(chat), Prompts).RunAsync(Facts, ParsedBriefV2, ParsedConcept, 15, "run-concepts", Model, ScriptPromptV3);
+
+        Assert.True(result.Success);
+        var fix = chat.Calls[1].Messages[2].Text!;
+        Assert.Contains("solution", fix);
+        Assert.Contains("/steps/5/screenText", fix);
+    }
+
+    [Fact]
+    public async Task ConceptsV2AreBuiltOnPainWithShortHooks()
+    {
+        var concepts = """
+            { "concepts": [
+              { "id": "concept-1", "title": "Жёлтые листья", "approach": "Боль, узнавание, простое решение", "hook": "Крупно жёлтый лист", "hookText": "Листья желтеют?", "painVisual": "Жёлтый лист крупно", "structure": "боль, решение, оффер", "whyItWorks": "узнаваемый симптом" },
+              { "id": "concept-2", "title": "Снова засохло", "approach": "Боль повторения", "hook": "Сухое растение", "hookText": "Опять засохло растение, которое вы купили на прошлой неделе?", "painVisual": "Сухое растение", "structure": "боль, решение, оффер", "whyItWorks": "повторяющаяся проблема" },
+              { "id": "concept-3", "title": "Не живут цветы", "approach": "Боль бессилия", "hook": "Пустой подоконник", "hookText": "Цветы не живут у вас?", "painVisual": "Пустой подоконник", "structure": "боль, решение, оффер", "whyItWorks": "снимает вину" } ] }
+            """;
+        var chat = new FakeChatClient(concepts, concepts.Replace("Опять засохло растение, которое вы купили на прошлой неделе?", "Опять засохло растение?"));
+
+        var result = await new ConceptsStage(Runner(chat), Prompts).RunAsync(Facts, ParsedBriefV2, "run-brief", Model, Prompts.Get("concepts", "default", 2));
+
+        Assert.True(result.Success);
+        Assert.Contains("/concepts/1/hookText", chat.Calls[1].Messages[2].Text);
+        Assert.Equal("Листья желтеют?", result.Value!.Concepts[0].HookText);
+    }
+
     [Fact]
     public async Task ConceptsNeedExactlyThree()
     {

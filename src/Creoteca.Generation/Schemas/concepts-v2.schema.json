@@ -1,0 +1,52 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "concepts"
+  ],
+  "properties": {
+    "concepts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "title",
+          "approach",
+          "hook",
+          "structure",
+          "whyItWorks",
+          "hookText",
+          "painVisual"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "approach": {
+            "type": "string"
+          },
+          "hook": {
+            "type": "string"
+          },
+          "structure": {
+            "type": "string"
+          },
+          "whyItWorks": {
+            "type": "string"
+          },
+          "hookText": {
+            "type": "string"
+          },
+          "painVisual": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

@@ -46,7 +46,8 @@ public sealed partial class PromptRegistry(string root)
             int.Parse(file.Groups[2].Value),
             meta.GetValueOrDefault("format") ?? throw new InvalidOperationException($"Prompt {path} has no format"),
             meta.GetValueOrDefault("changes") ?? "",
-            text[header.Length..]);
+            text[header.Length..],
+            meta.GetValueOrDefault("schema"));
     }
 
     [GeneratedRegex(@"^(.+)\.v(\d+)\.md$")]

@@ -6,27 +6,59 @@ using Creoteca.Generation.Prompts;
 
 namespace Creoteca.Generation.Stages;
 
-public sealed record Brief(
-    string ProductName,
-    string Category,
-    string ValueProposition,
-    string? Offer,
-    List<string> Audience,
-    List<string> Pains,
-    List<string> Benefits,
-    List<string> Proofs,
-    string Tone,
-    string Cta,
-    List<string> MustInclude,
-    List<string> Avoid);
+public sealed record BriefProduct(string Name, string Description);
 
-public sealed record Concept(string Id, string Title, string Approach, string Hook, string Structure, string WhyItWorks);
+public sealed record BriefOffer(string Text, decimal? Price, string? Currency);
+
+public sealed record Avatar(string Who, string Situation, string MainPain, List<string> Hooks);
+
+public sealed record CallToAction(string Action, string ButtonText);
+
+public sealed record BriefGap(string Gap, string Recommendation);
+
+public sealed record Brief(
+    string? ProductName = null,
+    string? Category = null,
+    string? ValueProposition = null,
+    string? Offer = null,
+    List<string>? Audience = null,
+    List<string>? Pains = null,
+    List<string>? Benefits = null,
+    List<string>? Proofs = null,
+    string? Tone = null,
+    string? Cta = null,
+    List<string>? MustInclude = null,
+    List<string>? Avoid = null,
+    BriefProduct? Product = null,
+    BriefOffer? MainOffer = null,
+    Avatar? Avatar = null,
+    CallToAction? CallToAction = null,
+    List<string>? Facts = null,
+    List<BriefGap>? Missing = null)
+{
+    public bool IsV2 => Avatar is not null || Product is not null || CallToAction is not null;
+
+    public string? ButtonText => CallToAction?.ButtonText ?? Cta;
+}
+
+public sealed record Concept(string Id, string Title, string Approach, string Hook, string Structure, string WhyItWorks, string? HookText = null, string? PainVisual = null);
 
 public sealed record ConceptSet(List<Concept> Concepts);
 
 public sealed record ScriptStep(string Id, string Goal, string ScreenText, string VisualIdea, List<string> Assets, string? Illustration, double Duration, string Emotion);
 
-public sealed record VideoScript(string ConceptId, List<ScriptStep> Steps);
+public sealed record FirstFrame(string Text, string Visual, string Pain);
+
+public sealed record ScriptOffer(string Text, decimal? Price);
+
+public sealed record VideoScript(
+    string ConceptId,
+    List<ScriptStep> Steps,
+    string? Summary = null,
+    string? Headline = null,
+    FirstFrame? FirstFrame = null,
+    ScriptOffer? Offer = null,
+    string? WhyEffective = null);
 
 public static partial class FactCheck
 {
@@ -65,28 +97,94 @@ public sealed class BriefStage(StageRunner runner, PromptRegistry prompts)
 {
     public const string StageName = "Brief";
 
+    public const int MaxHookWords = 6;
+    public const int MaxButtonText = 25;
+    const int MaxSourceText = 12_000;
+
     public async Task<StageResult<Brief>> RunAsync(SiteFacts facts, string sourceRunId, string model, PromptTemplate? prompt = null)
     {
+        prompt ??= prompts.Latest("brief", "default");
         var factsText = FactCheck.FactsText(facts);
+        var source = SourceText(facts);
         var call = new StageCall(
             StageName,
-            prompt ?? prompts.Latest("brief", "default"),
-            new Dictionary<string, string> { ["facts"] = factsText },
+            prompt,
+            new Dictionary<string, string>
+            {
+                ["facts"] = factsText,
+                ["source"] = source.Length > MaxSourceText ? source[..MaxSourceText] : source,
+            },
             model,
             new { sourceRun = sourceRunId, facts },
             prompts.Latest("shared", "fix"),
             Temperature: 0.4,
-            Schema: Schemas.Load("brief"));
-        return await runner.RunAsync(call, reply => Check(reply, factsText));
+            Schema: Schemas.Load(prompt.SchemaOr("brief")));
+        return await runner.RunAsync(call, reply => Check(reply, factsText, source));
     }
 
-    static StageCheck<Brief> Check(string reply, string facts)
+    public static string SourceText(SiteFacts facts)
+    {
+        if (!string.IsNullOrWhiteSpace(facts.SourceText))
+            return facts.SourceText;
+        var snapshot = Path.Combine(facts.SnapshotDirectory, "snapshot.json");
+        return File.Exists(snapshot) ? SiteSnapshot.Load(facts.SnapshotDirectory).Page.Text : "";
+    }
+
+    static StageCheck<Brief> Check(string reply, string facts, string source)
     {
         var parsed = JsonReply.Parse<Brief>(reply);
         if (parsed.Error is not null)
             return new(null, [parsed.Error]);
 
         var brief = parsed.Value!;
+        return new(brief, brief.IsV2 ? CheckV2(brief, facts, source) : CheckV1(brief, facts));
+    }
+
+    static List<string> CheckV2(Brief brief, string facts, string source)
+    {
+        var errors = new List<string>();
+        void Required(string? value, string path)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+                errors.Add($"{path}: must not be empty");
+            FactCheck.Check(value, path, facts, errors);
+        }
+
+        Required(brief.Product?.Name, "/product/name");
+        Required(brief.Product?.Description, "/product/description");
+        Required(brief.MainOffer?.Text, "/mainOffer/text");
+        if (brief.MainOffer?.Price is { } price)
+            FactCheck.Check(price.ToString(System.Globalization.CultureInfo.InvariantCulture), "/mainOffer/price", facts, errors);
+        Required(brief.Avatar?.Who, "/avatar/who");
+        Required(brief.Avatar?.MainPain, "/avatar/mainPain");
+        var hooks = brief.Avatar?.Hooks ?? [];
+        if (hooks.Count is < 2 or > 5)
+            errors.Add($"/avatar/hooks: give 2..5 hooks, got {hooks.Count}");
+        for (var i = 0; i < hooks.Count; i++)
+        {
+            if (QualityRules.Words(hooks[i]) > MaxHookWords)
+                errors.Add($"/avatar/hooks/{i}: {QualityRules.Words(hooks[i])} words, keep the hook to {MaxHookWords} words so the viewer reads it at once");
+            FactCheck.Check(hooks[i], $"/avatar/hooks/{i}", facts, errors);
+        }
+        Required(brief.CallToAction?.Action, "/callToAction/action");
+        Required(brief.CallToAction?.ButtonText, "/callToAction/buttonText");
+        if (brief.CallToAction?.ButtonText is { Length: > MaxButtonText } button)
+            errors.Add($"/callToAction/buttonText: {button.Length} characters, limit is {MaxButtonText}");
+        for (var i = 0; i < (brief.Benefits?.Count ?? 0); i++)
+            FactCheck.Check(brief.Benefits![i], $"/benefits/{i}", facts, errors);
+
+        var haystack = Verbatim.Normalize($"{source}\n{facts}");
+        for (var i = 0; i < (brief.Facts?.Count ?? 0); i++)
+            if (!haystack.Contains(Verbatim.Normalize(brief.Facts![i])))
+                errors.Add($"/facts/{i}: \"{brief.Facts[i]}\" is not in the site text or user materials word for word; copy the phrase exactly or remove it");
+        for (var i = 0; i < (brief.Missing?.Count ?? 0); i++)
+            if (string.IsNullOrWhiteSpace(brief.Missing![i].Gap) || string.IsNullOrWhiteSpace(brief.Missing[i].Recommendation))
+                errors.Add($"/missing/{i}: needs both gap and recommendation");
+        return errors;
+    }
+
+    static List<string> CheckV1(Brief brief, string facts)
+    {
         var errors = new List<string>();
         if (string.IsNullOrWhiteSpace(brief.ProductName))
             errors.Add("/productName: must not be empty");
@@ -99,8 +197,28 @@ public sealed class BriefStage(StageRunner runner, PromptRegistry prompts)
         foreach (var (name, list) in new[] { ("audience", brief.Audience), ("pains", brief.Pains), ("benefits", brief.Benefits), ("proofs", brief.Proofs), ("mustInclude", brief.MustInclude) })
             for (var i = 0; i < (list?.Count ?? 0); i++)
                 FactCheck.Check(list![i], $"/{name}/{i}", facts, errors);
-        return new(brief, errors);
+        return errors;
     }
+}
+
+public static partial class Verbatim
+{
+    public static string Normalize(string text)
+    {
+        var lower = text.ToLowerInvariant().Replace('ё', 'е').Replace(' ', ' ');
+        lower = Quotes().Replace(lower, "\"");
+        lower = Dashes().Replace(lower, "-");
+        return Spaces().Replace(lower, " ").Trim().TrimEnd('.', '!', ' ');
+    }
+
+    [GeneratedRegex("[«»“”„\"]")]
+    private static partial Regex Quotes();
+
+    [GeneratedRegex("[—–‑]")]
+    private static partial Regex Dashes();
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex Spaces();
 }
 
 public sealed class ConceptsStage(StageRunner runner, PromptRegistry prompts)
@@ -110,9 +228,10 @@ public sealed class ConceptsStage(StageRunner runner, PromptRegistry prompts)
 
     public async Task<StageResult<ConceptSet>> RunAsync(SiteFacts facts, Brief brief, string sourceRunId, string model, PromptTemplate? prompt = null)
     {
+        prompt ??= prompts.Latest("concepts", "default");
         var call = new StageCall(
             StageName,
-            prompt ?? prompts.Latest("concepts", "default"),
+            prompt,
             new Dictionary<string, string>
             {
                 ["brief"] = JsonSerializer.Serialize(brief, PromptJson.Options),
@@ -122,7 +241,7 @@ public sealed class ConceptsStage(StageRunner runner, PromptRegistry prompts)
             new { sourceRun = sourceRunId, brief, facts },
             prompts.Latest("shared", "fix"),
             Temperature: 0.9,
-            Schema: Schemas.Load("concepts"));
+            Schema: Schemas.Load(prompt.SchemaOr("concepts")));
         return await runner.RunAsync(call, Check);
     }
 
@@ -149,6 +268,8 @@ public sealed class ConceptsStage(StageRunner runner, PromptRegistry prompts)
             }
             if (string.IsNullOrWhiteSpace(concepts[i].Hook))
                 errors.Add($"/concepts/{i}/hook: must not be empty");
+            if (concepts[i].HookText is { } hookText && QualityRules.Words(hookText) > BriefStage.MaxHookWords)
+                errors.Add($"/concepts/{i}/hookText: {QualityRules.Words(hookText)} words, keep the first frame to {BriefStage.MaxHookWords} words");
         }
         return new(parsed.Value, errors);
     }
@@ -158,15 +279,16 @@ public sealed partial class ScriptStage(StageRunner runner, PromptRegistry promp
 {
     public const string StageName = "Script";
     public const int MaxScreenText = 90;
-    static readonly string[] Goals = ["hook", "pain", "solution", "proof", "offer", "cta"];
+    static readonly string[] Goals = ["hook", "pain", "solution", "ease", "proof", "offer", "cta"];
 
     public async Task<StageResult<VideoScript>> RunAsync(SiteFacts facts, Brief brief, Concept concept, int targetDuration, string sourceRunId, string model, PromptTemplate? prompt = null)
     {
+        prompt ??= prompts.Latest("script", "default");
         var factsText = FactCheck.FactsText(facts);
         var assets = facts.Assets.Select(a => new { a.Id, a.Kind, a.Role, a.Alt, a.Width, a.Height, a.Duration });
         var call = new StageCall(
             StageName,
-            prompt ?? prompts.Latest("script", "default"),
+            prompt,
             new Dictionary<string, string>
             {
                 ["duration"] = targetDuration.ToString(),
@@ -179,11 +301,55 @@ public sealed partial class ScriptStage(StageRunner runner, PromptRegistry promp
             new { sourceRun = sourceRunId, targetDuration, concept, brief, facts },
             prompts.Latest("shared", "fix"),
             Temperature: 0.7,
-            Schema: Schemas.Load("script"));
-        return await runner.RunAsync(call, reply => Check(reply, facts, factsText, concept, targetDuration));
+            Schema: Schemas.Load(prompt.SchemaOr("script")));
+        return await runner.RunAsync(call, reply => Check(reply, facts, factsText, brief, concept, targetDuration));
     }
 
-    static StageCheck<VideoScript> Check(string reply, SiteFacts facts, string factsText, Concept concept, int target)
+    static void CheckSelling(VideoScript script, Brief brief, string factsText, List<string> errors)
+    {
+        var steps = script.Steps ?? [];
+        foreach (var (value, path) in new[] { (script.Summary, "/summary"), (script.Headline, "/headline"), (script.WhyEffective, "/whyEffective"), (script.Offer?.Text, "/offer/text") })
+            if (string.IsNullOrWhiteSpace(value))
+                errors.Add($"{path}: must not be empty");
+        if (script.Offer?.Price is { } price)
+            FactCheck.Check(price.ToString(System.Globalization.CultureInfo.InvariantCulture), "/offer/price", factsText, errors);
+
+        var first = script.FirstFrame!;
+        if (QualityRules.Words(first.Text) > BriefStage.MaxHookWords)
+            errors.Add($"/firstFrame/text: {QualityRules.Words(first.Text)} words, keep the first frame to {BriefStage.MaxHookWords} words");
+        var hooks = brief.Avatar?.Hooks ?? [];
+        if (hooks.Count > 0 && !hooks.Any(h => Similar(h, first.Text)))
+            errors.Add($"/firstFrame/text: \"{first.Text}\" does not name the avatar's pain; use one of the brief hooks: {string.Join(" | ", hooks)}");
+        if (steps.Count > 0 && (steps[0].Goal != "hook" || Verbatim.Normalize(steps[0].ScreenText) != Verbatim.Normalize(first.Text)))
+            errors.Add($"/steps/0/screenText: the first step must be the hook and show the first frame text \"{first.Text}\" exactly");
+
+        var goals = steps.Select(s => s.Goal).ToList();
+        var solution = goals.IndexOf("solution");
+        var offer = goals.IndexOf("offer");
+        if (solution < 0)
+            errors.Add("/steps: add a solution step that shows what we do about the pain");
+        if (offer < 0)
+            errors.Add("/steps: add an offer step with the main offer");
+        else if (solution > offer)
+            errors.Add("/steps: the solution step must come before the offer step");
+        if (steps.Count > 0 && goals[^1] != "cta")
+            errors.Add($"/steps/{steps.Count - 1}/goal: the last step must be the cta");
+        if (steps.Count > 0 && brief.ButtonText is { Length: > 0 } button && !Verbatim.Normalize(steps[^1].ScreenText).Contains(Verbatim.Normalize(button)))
+            errors.Add($"/steps/{steps.Count - 1}/screenText: end with the call to action \"{button}\" from the brief");
+    }
+
+    static bool Similar(string a, string b)
+    {
+        static HashSet<string> Words(string text) =>
+            Verbatim.Normalize(text).Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                .Select(w => w.Trim('?', '!', ',', '.', '"'))
+                .Where(w => w.Length >= 3)
+                .ToHashSet();
+        var (wa, wb) = (Words(a), Words(b));
+        return wa.Count > 0 && wb.Count > 0 && wa.Intersect(wb).Count() * 2 >= Math.Min(wa.Count, wb.Count);
+    }
+
+    static StageCheck<VideoScript> Check(string reply, SiteFacts facts, string factsText, Brief brief, Concept concept, int target)
     {
         var parsed = JsonReply.Parse<VideoScript>(reply);
         if (parsed.Error is not null)
@@ -224,6 +390,8 @@ public sealed partial class ScriptStage(StageRunner runner, PromptRegistry promp
                 if (!assetIds.Contains(step.Assets![k]))
                     errors.Add($"{path}/assets/{k}: unknown asset '{step.Assets[k]}', use ids from the asset list");
         }
+        if (script.FirstFrame is not null)
+            CheckSelling(script, brief, factsText, errors);
         return new(script, errors);
     }
 

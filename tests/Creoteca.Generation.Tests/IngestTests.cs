@@ -178,6 +178,18 @@ public class IngestTests
     }
 
     [Fact]
+    public async Task UserMaterialsGoToPromptAndSourceText()
+    {
+        var chat = new FakeChatClient(LandingDraft);
+
+        var result = await Stage(chat).RunAsync(Snapshot("sample-landing", "https://green.example.com/"), Model, materials: "Для офисов скидка 10% на первый выезд в ноябре");
+
+        Assert.Contains("Для офисов скидка 10%", chat.Calls[0].Messages[0].Text);
+        Assert.Contains("Гарантия 30 дней", result.Value!.SourceText);
+        Assert.Contains("Для офисов скидка 10%", result.Value.SourceText);
+    }
+
+    [Fact]
     public async Task LowContrastPaletteIsSentBack()
     {
         var lowContrast = LandingDraft.Replace("\"background\": \"#0F2A1F\", \"text\": \"#F4F7F2\", \"accent\": \"#7BD389\"", "\"background\": \"#FFFFFF\", \"text\": \"#BBBBBB\", \"accent\": \"#EEEEEE\"");

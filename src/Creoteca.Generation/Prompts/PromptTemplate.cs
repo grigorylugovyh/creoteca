@@ -2,9 +2,11 @@ using System.Text.RegularExpressions;
 
 namespace Creoteca.Generation.Prompts;
 
-public sealed partial record PromptTemplate(string Stage, string Name, int Version, string Format, string Changes, string Body)
+public sealed partial record PromptTemplate(string Stage, string Name, int Version, string Format, string Changes, string Body, string? Schema = null)
 {
     public string Key => $"{Stage}/{Name}.v{Version}";
+
+    public string SchemaOr(string fallback) => Schema ?? fallback;
 
     public string Render(IReadOnlyDictionary<string, string> variables)
     {

@@ -88,7 +88,7 @@ public class ScenePlanTests
                   { "id": "li-5", "text": "Подробный пункт о преимуществах сервиса" }
                 ] }
               },
-              "duration": { "base": 1, "min": 1, "max": 2 },
+              "duration": { "base": 10, "min": 1, "max": 12 },
               "transitionIn": { "type": "cut" }
             },
         """;
@@ -167,6 +167,43 @@ public class ScenePlanTests
         var fix = chat.Calls[1].Messages[2].Text!;
         Assert.Contains("safeZone.violation", fix);
         Assert.Contains("/scenes/2/slots/items/items/4", fix);
+    }
+
+    [Fact]
+    public async Task SceneMustBeLongEnoughToRead()
+    {
+        const string duration = "\"base\": 4, \"min\": 3, \"max\": 8";
+        var plan = Plan();
+        var last = plan.LastIndexOf(duration, StringComparison.Ordinal);
+        var chat = new FakeChatClient(plan[..last] + "\"base\": 0.8, \"min\": 0.5, \"max\": 8" + plan[(last + duration.Length)..], Plan());
+        var (stage, _) = Create(chat);
+
+        var result = await stage.RunAsync(Facts, Brief, Script, Targets, "run-script", Model);
+
+        Assert.True(result.Success);
+        Assert.Contains("/scenes/2/duration/base", chat.Calls[1].Messages[2].Text);
+    }
+
+    [Fact]
+    public async Task WideImageInFullFrameBlockIsSentBack()
+    {
+        var facts = Facts with { Assets = [.. Facts.Assets, new SiteAsset("image-wide", "image", "content", "assets/photo-greenhouse.jpg", "Размеры", 1200, 537, null)] };
+        const string scene = """
+
+                {
+                  "id": "scene-wide", "scriptStepId": "step-2", "block": "image-caption",
+                  "slots": { "image": { "id": "wide-image", "asset": "image-wide" }, "caption": { "id": "wide-caption", "text": "Размеры" } },
+                  "duration": { "base": 2, "min": 1.5, "max": 4 },
+                  "transitionIn": { "type": "cut" }
+                },
+            """;
+        var chat = new FakeChatClient(Plan(extraScene: scene), Plan());
+        var (stage, _) = Create(chat);
+
+        var result = await stage.RunAsync(facts, Brief, Script, Targets, "run-script", Model);
+
+        Assert.True(result.Success);
+        Assert.Contains("/scenes/2/slots/image/asset", chat.Calls[1].Messages[2].Text);
     }
 
     [Fact]

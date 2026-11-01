@@ -85,6 +85,15 @@ public sealed partial class IngestStage(StageRunner runner, PromptRegistry promp
         foreach (var (name, value) in new[] { ("background", draft.Palette?.Background), ("text", draft.Palette?.Text), ("accent", draft.Palette?.Accent) })
             if (value is null || !HexColor().IsMatch(value))
                 errors.Add($"/palette/{name}: must be a color like #RRGGBB, got \"{value}\"");
+        if (draft.Palette is { } p && new[] { p.Background, p.Text, p.Accent }.All(c => c is not null && HexColor().IsMatch(c)))
+        {
+            var text = QualityRules.Contrast(p.Text, p.Background);
+            if (text < QualityRules.MinTextContrast)
+                errors.Add($"/palette/text: contrast with background is {text:0.#}:1, needs at least {QualityRules.MinTextContrast}:1");
+            var accent = QualityRules.Contrast(p.Accent, p.Background);
+            if (accent < QualityRules.MinAccentContrast)
+                errors.Add($"/palette/accent: contrast with background is {accent:0.#}:1, buttons need at least {QualityRules.MinAccentContrast}:1");
+        }
         for (var i = 0; i < (draft.Prices?.Count ?? 0); i++)
             if (draft.Prices![i].Value <= 0)
                 errors.Add($"/prices/{i}/value: must be a positive number");

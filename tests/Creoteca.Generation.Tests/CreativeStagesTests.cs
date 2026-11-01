@@ -191,6 +191,20 @@ public class CreativeStagesTests
         Assert.Contains("12000", fix);
     }
 
+    [Fact]
+    public async Task ScriptStepMustBeLongEnoughToRead()
+    {
+        var chat = new FakeChatClient(
+            Script().Replace("\"screenText\": \"Подобрать растение\", \"visualIdea\": \"Логотип и кнопка\", \"assets\": [\"image-1\"], \"illustration\": null, \"duration\": 4",
+                "\"screenText\": \"Подобрать растение под ваш подоконник с гарантией и доставкой\", \"visualIdea\": \"Логотип и кнопка\", \"assets\": [\"image-1\"], \"illustration\": null, \"duration\": 1.5"),
+            Script());
+
+        var result = await new ScriptStage(Runner(chat), Prompts).RunAsync(Facts, ParsedBrief, ParsedConcept, 15, "run-concepts", Model);
+
+        Assert.True(result.Success);
+        Assert.Contains("/steps/3/duration", chat.Calls[1].Messages[2].Text);
+    }
+
     [Theory]
     [InlineData("Скидка 50%", "50")]
     [InlineData("Цена 4 990 ₽", "4990")]

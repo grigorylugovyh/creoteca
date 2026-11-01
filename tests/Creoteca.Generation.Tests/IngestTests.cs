@@ -178,6 +178,20 @@ public class IngestTests
     }
 
     [Fact]
+    public async Task LowContrastPaletteIsSentBack()
+    {
+        var lowContrast = LandingDraft.Replace("\"background\": \"#0F2A1F\", \"text\": \"#F4F7F2\", \"accent\": \"#7BD389\"", "\"background\": \"#FFFFFF\", \"text\": \"#BBBBBB\", \"accent\": \"#EEEEEE\"");
+        var chat = new FakeChatClient(lowContrast, LandingDraft);
+
+        var result = await Stage(chat).RunAsync(Snapshot("sample-landing", "https://green.example.com/"), Model);
+
+        Assert.True(result.Success);
+        var fix = chat.Calls[1].Messages[2].Text!;
+        Assert.Contains("/palette/text", fix);
+        Assert.Contains("/palette/accent", fix);
+    }
+
+    [Fact]
     public async Task BlockedPageFailsWithoutModelCall()
     {
         const string html = """

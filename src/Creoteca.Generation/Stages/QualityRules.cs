@@ -1,0 +1,36 @@
+using System.Globalization;
+
+namespace Creoteca.Generation.Stages;
+
+public static class QualityRules
+{
+    public const double WordsPerSecond = 3;
+    public const double MinSceneSeconds = 1.5;
+    public const double MinTextContrast = 4.5;
+    public const double MinAccentContrast = 3;
+    public const double MinFullFrameAspect = 0.5;
+
+    public static int Words(string? text) =>
+        string.IsNullOrWhiteSpace(text) ? 0 : text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
+
+    public static double ReadingSeconds(string? text) => Words(text) / WordsPerSecond;
+
+    public static double Contrast(string a, string b)
+    {
+        var (la, lb) = (Luminance(a), Luminance(b));
+        return (Math.Max(la, lb) + 0.05) / (Math.Min(la, lb) + 0.05);
+    }
+
+    public static bool FitsFullFrame(int width, int height) =>
+        width > 0 && height > 0 && (double)Math.Min(width, height) / Math.Max(width, height) >= MinFullFrameAspect;
+
+    static double Luminance(string hex)
+    {
+        double Channel(int offset)
+        {
+            var c = int.Parse(hex.AsSpan(offset, 2), NumberStyles.HexNumber) / 255.0;
+            return c <= 0.03928 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4);
+        }
+        return 0.2126 * Channel(1) + 0.7152 * Channel(3) + 0.0722 * Channel(5);
+    }
+}

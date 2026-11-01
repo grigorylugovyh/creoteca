@@ -188,6 +188,7 @@ public sealed class ScenePlanStage(StageRunner runner, PromptRegistry prompts)
                 errors.Add($"/scenes/{i}/scriptStepId: unknown script step '{stepId}', use step ids from the script");
             if (scenes[i]?["block"]?.ToString() == "freeform" && !notes.Any(n => n.ScriptStepId == stepId))
                 errors.Add($"/freeformNotes: add a note for the freeform scene {i} with its scriptStepId, goal, visualIdea and reason");
+            CheckQuality(scenes[i], i, catalog, errors);
         }
         if (errors.Count > 0)
             return new(plan, errors);
@@ -201,6 +202,43 @@ public sealed class ScenePlanStage(StageRunner runner, PromptRegistry prompts)
     }
 
     static string Format(ValidationError e) => $"{e.Path}: {e.Code} {e.Message}";
+
+    static readonly Dictionary<string, string[]> FullFrameSlots = new()
+    {
+        ["image-caption"] = ["image"],
+        ["gallery"] = ["images"],
+        ["video-clip"] = ["video"],
+    };
+
+    static void CheckQuality(JsonNode? scene, int index, List<SiteAsset> catalog, List<string> errors)
+    {
+        if (scene is not JsonObject s)
+            return;
+        var text = string.Join(' ', Texts(s["slots"]).Concat(Texts(s["layers"])));
+        var needed = Math.Max(QualityRules.MinSceneSeconds, QualityRules.ReadingSeconds(text));
+        if (s["duration"]?["base"] is JsonValue baseValue && baseValue.TryGetValue<double>(out var duration) && duration < needed)
+            errors.Add($"/scenes/{index}/duration/base: {QualityRules.Words(text)} words on screen need at least {needed:0.#} s, got {duration:0.#} s; merge short scenes or shorten the text");
+
+        if (s["block"]?.ToString() is not { } block || !FullFrameSlots.TryGetValue(block, out var slotNames))
+            return;
+        foreach (var slot in slotNames)
+        {
+            var node = s["slots"]?[slot];
+            var references = node?["items"] is JsonArray items
+                ? items.Select((item, k) => (Path: $"/scenes/{index}/slots/{slot}/items/{k}/asset", Id: item?["asset"]?.ToString()))
+                : [(Path: $"/scenes/{index}/slots/{slot}/asset", Id: node?["asset"]?.ToString())];
+            foreach (var (path, id) in references)
+                if (catalog.FirstOrDefault(a => a.Id == id) is { Width: { } w, Height: { } h } && !QualityRules.FitsFullFrame(w, h))
+                    errors.Add($"{path}: {w}x{h} is too wide or too tall for a full-frame block, the crop would lose the subject; choose a photo with aspect between 1:2 and 2:1 or another block");
+        }
+    }
+
+    static IEnumerable<string> Texts(JsonNode? node) => node switch
+    {
+        JsonObject o => o.SelectMany(p => p.Key == "text" && p.Value?.GetValueKind() == JsonValueKind.String ? [p.Value.GetValue<string>()] : Texts(p.Value)),
+        JsonArray a => a.SelectMany(Texts),
+        _ => [],
+    };
 
     static HashSet<string> UsedAssets(JsonNode? node)
     {

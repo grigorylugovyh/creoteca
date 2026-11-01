@@ -121,6 +121,20 @@ public class StageRunnerTests
     }
 
     [Fact]
+    public async Task ThrowingCheckClosesRunAsFailed()
+    {
+        var chat = new FakeChatClient("""{"title":"Бриф","count":2}""");
+        var runs = new RunStore(RunsRoot());
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            new StageRunner(new LlmClient(chat, Catalog), runs).RunAsync<Answer>(Call(), _ => throw new InvalidOperationException("сломалась проверка")));
+
+        var record = Assert.Single(runs.List());
+        Assert.Equal("failed", record.Status);
+        Assert.Equal(0.004m, record.TotalCost);
+    }
+
+    [Fact]
     public async Task EditedOutputBecomesNewRunWithSameInput()
     {
         var chat = new FakeChatClient("""{"title":"Бриф","count":2}""");

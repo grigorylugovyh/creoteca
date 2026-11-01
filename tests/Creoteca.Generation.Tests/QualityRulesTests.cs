@@ -14,6 +14,16 @@ public class QualityRulesTests
     }
 
     [Theory]
+    [InlineData(2.3, "один два три четыре пять шесть семь", false)]
+    [InlineData(2.0, "один два три четыре пять шесть семь", true)]
+    [InlineData(1.0, "коротко", true)]
+    [InlineData(1.5, "коротко", false)]
+    public void TooShortAllowsRoundedDurations(double seconds, string text, bool tooShort)
+    {
+        Assert.Equal(tooShort, QualityRules.TooShort(seconds, text, QualityRules.MinSceneSeconds));
+    }
+
+    [Theory]
     [InlineData("#FFFFFF", "#000000", 21.0)]
     [InlineData("#FFFFFF", "#FFFFFF", 1.0)]
     [InlineData("#0F2A1F", "#F4F7F2", 14.17)]

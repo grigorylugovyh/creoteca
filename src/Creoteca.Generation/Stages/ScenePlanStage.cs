@@ -152,7 +152,15 @@ public sealed class ScenePlanStage(StageRunner runner, PromptRegistry prompts)
         if (root["scenes"] is not JsonArray scenes || root["fonts"]?.GetValueKind() != JsonValueKind.String)
             return new(null, ["Response must have \"fonts\" (string) and \"scenes\" (array)"]);
 
-        var notes = root["freeformNotes"]?.Deserialize<List<FreeformNote>>(JsonReply.Options) ?? [];
+        List<FreeformNote> notes;
+        try
+        {
+            notes = root["freeformNotes"]?.Deserialize<List<FreeformNote>>(JsonReply.Options) ?? [];
+        }
+        catch (JsonException)
+        {
+            return new(null, ["\"freeformNotes\" must be an array of { scriptStepId, goal, visualIdea, reason }"]);
+        }
         var project = Path.Combine(run.Directory, "project");
         var used = UsedAssets(scenes);
         if (facts.LogoAssetId is { } logo)
@@ -183,10 +191,11 @@ public sealed class ScenePlanStage(StageRunner runner, PromptRegistry prompts)
         var steps = script.Steps.Select(s => s.Id).ToHashSet();
         for (var i = 0; i < scenes.Count; i++)
         {
-            var stepId = scenes[i]?["scriptStepId"]?.GetValueKind() == JsonValueKind.String ? scenes[i]!["scriptStepId"]!.GetValue<string>() : null;
+            var scene = scenes[i] as JsonObject;
+            var stepId = scene?["scriptStepId"]?.GetValueKind() == JsonValueKind.String ? scene["scriptStepId"]!.GetValue<string>() : null;
             if (stepId is null || !steps.Contains(stepId))
                 errors.Add($"/scenes/{i}/scriptStepId: unknown script step '{stepId}', use step ids from the script");
-            if (scenes[i]?["block"]?.ToString() == "freeform" && !notes.Any(n => n.ScriptStepId == stepId))
+            if (scene?["block"]?.ToString() == "freeform" && !notes.Any(n => n.ScriptStepId == stepId))
                 errors.Add($"/freeformNotes: add a note for the freeform scene {i} with its scriptStepId, goal, visualIdea and reason");
             CheckQuality(scenes[i], i, catalog, errors);
         }
@@ -215,18 +224,19 @@ public sealed class ScenePlanStage(StageRunner runner, PromptRegistry prompts)
         if (scene is not JsonObject s)
             return;
         var text = string.Join(' ', Texts(s["slots"]).Concat(Texts(s["layers"])));
-        var needed = Math.Max(QualityRules.MinSceneSeconds, QualityRules.ReadingSeconds(text));
-        if (s["duration"]?["base"] is JsonValue baseValue && baseValue.TryGetValue<double>(out var duration) && duration < needed)
-            errors.Add($"/scenes/{index}/duration/base: {QualityRules.Words(text)} words on screen need at least {needed:0.#} s, got {duration:0.#} s; merge short scenes or shorten the text");
+        if (s["duration"] is JsonObject { } d && d["base"] is JsonValue baseValue && baseValue.TryGetValue<double>(out var duration)
+            && QualityRules.TooShort(duration, text, QualityRules.MinSceneSeconds))
+            errors.Add($"/scenes/{index}/duration/base: {QualityRules.Words(text)} words on screen need at least {QualityRules.Seconds(QualityRules.NeededSeconds(text, QualityRules.MinSceneSeconds))} s, got {QualityRules.Seconds(duration)} s; merge short scenes or shorten the text");
 
-        if (s["block"]?.ToString() is not { } block || !FullFrameSlots.TryGetValue(block, out var slotNames))
+        if (s["block"]?.ToString() is not { } block || !FullFrameSlots.TryGetValue(block, out var slotNames) || s["slots"] is not JsonObject slots)
             return;
         foreach (var slot in slotNames)
         {
-            var node = s["slots"]?[slot];
-            var references = node?["items"] is JsonArray items
-                ? items.Select((item, k) => (Path: $"/scenes/{index}/slots/{slot}/items/{k}/asset", Id: item?["asset"]?.ToString()))
-                : [(Path: $"/scenes/{index}/slots/{slot}/asset", Id: node?["asset"]?.ToString())];
+            if (slots[slot] is not JsonObject node)
+                continue;
+            var references = node["items"] is JsonArray items
+                ? items.Select((item, k) => (Path: $"/scenes/{index}/slots/{slot}/items/{k}/asset", Id: (item as JsonObject)?["asset"]?.ToString()))
+                : [(Path: $"/scenes/{index}/slots/{slot}/asset", Id: node["asset"]?.ToString())];
             foreach (var (path, id) in references)
                 if (catalog.FirstOrDefault(a => a.Id == id) is { Width: { } w, Height: { } h } && !QualityRules.FitsFullFrame(w, h))
                     errors.Add($"{path}: {w}x{h} is too wide or too tall for a full-frame block, the crop would lose the subject; choose a photo with aspect between 1:2 and 2:1 or another block");

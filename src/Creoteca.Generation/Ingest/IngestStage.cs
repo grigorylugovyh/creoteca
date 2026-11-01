@@ -89,10 +89,10 @@ public sealed partial class IngestStage(StageRunner runner, PromptRegistry promp
         {
             var text = QualityRules.Contrast(p.Text, p.Background);
             if (text < QualityRules.MinTextContrast)
-                errors.Add($"/palette/text: contrast with background is {text:0.#}:1, needs at least {QualityRules.MinTextContrast}:1");
+                errors.Add($"/palette/text: contrast with background is {text.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}:1, needs at least 4.5:1");
             var accent = QualityRules.Contrast(p.Accent, p.Background);
             if (accent < QualityRules.MinAccentContrast)
-                errors.Add($"/palette/accent: contrast with background is {accent:0.#}:1, buttons need at least {QualityRules.MinAccentContrast}:1");
+                errors.Add($"/palette/accent: contrast with background is {accent.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}:1, buttons need at least 3:1");
         }
         for (var i = 0; i < (draft.Prices?.Count ?? 0); i++)
             if (draft.Prices![i].Value <= 0)

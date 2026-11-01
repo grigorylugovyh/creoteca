@@ -207,6 +207,25 @@ public class ScenePlanTests
     }
 
     [Fact]
+    public async Task MalformedNodesAreReportedNotThrown()
+    {
+        const string duration = "\"duration\": { \"base\": 4, \"min\": 3, \"max\": 8 }";
+        var plan = Plan()
+            .Replace("\"cta\": { \"id\": \"cta-button\", \"text\": \"Подобрать растение\" }", "\"cta\": \"Подобрать растение\"")
+            .Replace("\"video\": { \"id\": \"proof-video\", \"asset\": \"video-1\" }", "\"video\": \"video-1\"");
+        var first = plan.IndexOf(duration, StringComparison.Ordinal);
+        var malformed = plan[..first] + "\"duration\": 4" + plan[(first + duration.Length)..];
+        Assert.Contains("\"video\": \"video-1\"", malformed);
+        var chat = new FakeChatClient(malformed, Plan());
+        var (stage, _) = Create(chat);
+
+        var result = await stage.RunAsync(Facts, Brief, Script, Targets, "run-script", Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Contains("/scenes/2/slots/cta", chat.Calls[1].Messages[2].Text);
+    }
+
+    [Fact]
     public async Task UnknownScriptStepIsAnError()
     {
         var chat = new FakeChatClient(Plan().Replace("\"step-3\"", "\"step-9\""), Plan());

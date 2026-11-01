@@ -40,7 +40,17 @@ public sealed class StageRunner(LlmClient llm, RunStore runs)
         for (var attempt = 0; attempt <= call.MaxFixAttempts; attempt++)
         {
             var reply = await llm.CompleteAsync(messages, call.Model, call.Schema, call.Temperature, call.JsonMode);
-            var result = await check(run, reply.Text);
+            StageCheck<T> result;
+            try
+            {
+                result = await check(run, reply.Text);
+            }
+            catch (Exception e)
+            {
+                run.AddAttempt(nextPrompt, reply, false, $"Check failed: {e.GetType().Name}: {e.Message}", []);
+                run.Complete(false, null);
+                throw;
+            }
             errors = result.Errors;
             var parseError = result.Value is null ? errors.FirstOrDefault() ?? "Response could not be parsed" : null;
             run.AddAttempt(nextPrompt, reply, parseError is null, parseError, parseError is null ? errors : []);

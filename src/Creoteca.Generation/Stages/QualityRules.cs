@@ -13,7 +13,15 @@ public static class QualityRules
     public static int Words(string? text) =>
         string.IsNullOrWhiteSpace(text) ? 0 : text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
 
+    public const double Tolerance = 0.1;
+
     public static double ReadingSeconds(string? text) => Words(text) / WordsPerSecond;
+
+    public static double NeededSeconds(string? text, double minimum) => Math.Max(minimum, ReadingSeconds(text));
+
+    public static bool TooShort(double seconds, string? text, double minimum) => seconds < NeededSeconds(text, minimum) - Tolerance;
+
+    public static string Seconds(double value) => value.ToString("0.0", CultureInfo.InvariantCulture);
 
     public static double Contrast(string a, string b)
     {

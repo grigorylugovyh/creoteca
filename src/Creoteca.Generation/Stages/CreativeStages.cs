@@ -218,8 +218,8 @@ public sealed partial class ScriptStage(StageRunner runner, PromptRegistry promp
             FactCheck.Check(step.ScreenText, $"{path}/screenText", factsText, errors);
             if (step.Duration is < 1 or > 10)
                 errors.Add($"{path}/duration: must be 1..10 s");
-            else if (step.Duration < QualityRules.ReadingSeconds(step.ScreenText))
-                errors.Add($"{path}/duration: {QualityRules.Words(step.ScreenText)} words of screenText need at least {QualityRules.ReadingSeconds(step.ScreenText):0.#} s to read, got {step.Duration:0.#} s; make the text shorter or the step longer");
+            else if (QualityRules.TooShort(step.Duration, step.ScreenText, 0))
+                errors.Add($"{path}/duration: {QualityRules.Words(step.ScreenText)} words of screenText need at least {QualityRules.Seconds(QualityRules.ReadingSeconds(step.ScreenText))} s to read, got {QualityRules.Seconds(step.Duration)} s; make the text shorter or the step longer");
             for (var k = 0; k < (step.Assets?.Count ?? 0); k++)
                 if (!assetIds.Contains(step.Assets![k]))
                     errors.Add($"{path}/assets/{k}: unknown asset '{step.Assets[k]}', use ids from the asset list");

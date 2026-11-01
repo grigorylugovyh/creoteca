@@ -29,6 +29,8 @@ public sealed class WebApp : IAsyncLifetime
 
     public string RunsRoot { get; } = Path.Combine(Path.GetTempPath(), $"creoteca-web-runs-{Guid.NewGuid():N}");
 
+    public string PromptsRoot { get; } = Path.Combine(Path.GetTempPath(), $"creoteca-web-prompts-{Guid.NewGuid():N}");
+
     public IBrowser Browser { get; private set; } = null!;
 
     public HttpClient Http { get; } = new();
@@ -54,6 +56,14 @@ public sealed class WebApp : IAsyncLifetime
         start.Environment["ASPNETCORE_ENVIRONMENT"] = "Development";
         start.Environment["Creoteca__Root"] = Repo.Root;
         start.Environment["Creoteca__RunsRoot"] = RunsRoot;
+        start.Environment["Creoteca__PromptsRoot"] = PromptsRoot;
+        foreach (var file in Directory.GetFiles(Repo.Path("prompts"), "*.md", SearchOption.AllDirectories))
+        {
+            var target = Path.Combine(PromptsRoot, Path.GetRelativePath(Repo.Path("prompts"), file));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(file, target, true);
+        }
+        File.WriteAllText(Path.Combine(PromptsRoot, "brief", "default.v2.md"), "---\nstage: brief\nformat: json\nchanges: короткий бриф\n---\nТы стратег. Короткий бриф по фактам: {{facts}}\n");
         start.Environment["Creoteca__FakeLlm"] = "true";
         start.Environment["OpenRouter__CatalogFile"] = Repo.Path("fixtures/openrouter/models.json");
         process = Process.Start(start)!;

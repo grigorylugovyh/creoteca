@@ -7,9 +7,9 @@ public class RunsPageTests(WebApp app)
 {
     static readonly string[] Seeded =
     [
-        Seed("20260101-100000-brief-a00001", "Brief", "default", 1, "anthropic/claude-haiku-5.5", "succeeded", 0.0011m, true, """{"cta":"Подобрать растение"}"""),
-        Seed("20260101-100100-brief-a00002", "Brief", "default", 2, "deepseek/deepseek-v4.1-flash", "succeeded", 0.0037m, false, """{"cta":"Купить сейчас"}"""),
-        Seed("20260101-100200-script-a00003", "Script", "default", 1, "anthropic/claude-haiku-5.5", "failed", 0.0020m, false, null),
+        Seed("20260101-100000-brief-a00001", "Brief", "seed", 1, "anthropic/claude-haiku-5.5", "succeeded", 0.0011m, true, """{"cta":"Подобрать растение"}"""),
+        Seed("20260101-100100-brief-a00002", "Brief", "seed", 2, "deepseek/deepseek-v4.1-flash", "succeeded", 0.0037m, false, """{"cta":"Купить сейчас"}"""),
+        Seed("20260101-100200-script-a00003", "Script", "seed", 1, "anthropic/claude-haiku-5.5", "failed", 0.0020m, false, null),
     ];
 
     static string Seed(string id, string stage, string prompt, int version, string model, string status, decimal cost, bool firstValid, string? output) =>
@@ -59,10 +59,12 @@ public class RunsPageTests(WebApp app)
         Assert.True(await page.Locator("tr[data-run]").CountAsync() >= 3);
 
         await page.SelectOptionAsync("#stage", "Brief");
-        await page.WaitForFunctionAsync("() => document.querySelectorAll('tr[data-run]').length === 2");
-        await page.SelectOptionAsync("#model", "deepseek/deepseek-v4.1-flash");
+        await page.SelectOptionAsync("#prompt", "seed.v1");
         await page.WaitForFunctionAsync("() => document.querySelectorAll('tr[data-run]').length === 1");
-        Assert.Contains("default.v2", await page.Locator("tr[data-run]").InnerTextAsync());
+        await page.SelectOptionAsync("#prompt", "");
+        await page.SelectOptionAsync("#model", "deepseek/deepseek-v4.1-flash");
+        await page.WaitForFunctionAsync("() => [...document.querySelectorAll('tr[data-run]')].every(r => r.innerText.includes('deepseek') && r.innerText.includes('Brief'))");
+        Assert.Contains("seed.v2", await page.Locator("tr[data-run='20260101-100100-brief-a00002']").InnerTextAsync());
     }
 
     [Fact]

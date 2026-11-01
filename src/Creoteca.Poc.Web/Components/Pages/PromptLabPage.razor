@@ -1,0 +1,297 @@
+@page "/prompt-lab"
+@using System.Globalization
+@using System.Text.Json
+@using Creoteca.Generation.Jobs
+@using Creoteca.Generation.Labs
+@using Creoteca.Generation.Models
+@using Creoteca.Generation.Prompts
+@using Creoteca.Generation.Runs
+@using Creoteca.Generation.Stages
+@inject PromptLab Lab
+@inject PromptRegistry Prompts
+@inject RunStore RunStore
+@inject JobQueue Jobs
+@inject OpenRouterOptions OpenRouter
+@inject Workspace Workspace
+@implements IDisposable
+
+<PageTitle>Prompt Lab</PageTitle>
+
+<h1>Prompt Lab</h1>
+
+<div class="toolbar">
+    <label>Этап
+        <select id="stage" value="@stage" @onchange="e => ChangeStage(e.Value!.ToString()!)">
+            @foreach (var s in PromptLab.Stages)
+            {
+                <option value="@s">@s</option>
+            }
+        </select>
+    </label>
+    <label>Вход
+        <select id="input" @bind="input">
+            <option value="">— выберите —</option>
+            @foreach (var (value, label) in inputs)
+            {
+                <option value="@value">@label</option>
+            }
+        </select>
+    </label>
+    @if (stage == "Script")
+    {
+        <label>Концепт <input id="concept" type="number" min="1" max="3" @bind="concept" /></label>
+        <label>Длительность <input id="duration" type="number" min="5" max="60" @bind="duration" /></label>
+    }
+</div>
+
+<div class="row">
+    <fieldset class="column">
+        <legend>Версии промпта</legend>
+        @foreach (var prompt in templates)
+        {
+            var key = Key(prompt);
+            <label class="choice">
+                <input type="checkbox" data-prompt="@key" checked="@selectedPrompts.Contains(key)" @onchange="e => Toggle(selectedPrompts, key, (bool)e.Value!)" />
+                @key — @prompt.Changes
+            </label>
+        }
+    </fieldset>
+    <fieldset class="column">
+        <legend>Модели</legend>
+        @foreach (var model in OpenRouter.Models)
+        {
+            <label class="choice">
+                <input type="checkbox" data-model="@model.Id" checked="@selectedModels.Contains(model.Id)" @onchange="e => Toggle(selectedModels, model.Id, (bool)e.Value!)" />
+                @model.Id (@model.Tier)
+            </label>
+        }
+    </fieldset>
+</div>
+
+<div class="toolbar">
+    <button id="run" @onclick="Run" disabled="@(!CanRun)">Запустить @(selectedPrompts.Count * selectedModels.Count) прогонов</button>
+    @if (job is not null)
+    {
+        <span id="job-status">Задача @job.Status @(job.Error)</span>
+    }
+    <label>Прошлые сессии
+        <select id="session" @onchange="e => OpenSession(e.Value?.ToString())">
+            <option value="">—</option>
+            @foreach (var s in sessions)
+            {
+                <option value="@s.Id">@s.Id · @s.Input.Stage · @s.Cells.Count прогонов</option>
+            }
+        </select>
+    </label>
+</div>
+
+@if (session is not null)
+{
+    <table class="grid" id="results">
+        <thead>
+            <tr>
+                <th>Промпт</th><th>Модель</th><th>Статус</th><th>Валидно с 1-й</th><th>Попыток</th>
+                <th>Стоимость, $</th><th>Задержка, с</th><th>Токены</th><th></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var cell in session.Cells)
+            {
+                var run = cell.RunId is null ? null : TryLoad(cell.RunId);
+                <tr data-cell="@($"{cell.Prompt}|{cell.Model}")" data-status="@(run is null ? (cell.Error is null ? "pending" : "error") : cell.Success ? "ok" : "failed")">
+                    <td>@cell.Prompt</td>
+                    <td>@cell.Model</td>
+                    <td>@(run is null ? (cell.Error ?? "ожидает") : cell.Success ? "ok" : "ошибка")</td>
+                    <td>@(run?.Attempts.FirstOrDefault() is { ParseOk: true, Errors.Count: 0 } ? "да" : run is null ? "" : "нет")</td>
+                    <td>@run?.Attempts.Count</td>
+                    <td>@run?.TotalCost.ToString("0.0000", CultureInfo.InvariantCulture)</td>
+                    <td>@(run is null ? "" : (run.Attempts.Sum(a => a.LatencyMs) / 1000.0).ToString("0.0", CultureInfo.InvariantCulture))</td>
+                    <td>@(run is null ? "" : $"{run.Attempts.Sum(a => a.InputTokens)} / {run.Attempts.Sum(a => a.OutputTokens)}")</td>
+                    <td>
+                        @if (run is not null)
+                        {
+                            <button class="details" @onclick="() => Expand(cell.RunId!)">@(expanded == cell.RunId ? "скрыть" : "ответ")</button>
+                            @if (session.Input.Stage == "ScenePlan" && cell.Success)
+                            {
+                                <a href="scene-lab?source=@cell.RunId" target="_blank">превью</a>
+                            }
+                        }
+                    </td>
+                </tr>
+                @if (expanded is not null && expanded == cell.RunId && run is not null)
+                {
+                    <tr class="detail">
+                        <td colspan="9">
+                            @foreach (var attempt in run.Attempts.Where(a => a.ParseError is not null || a.Errors.Count > 0))
+                            {
+                                <p>Попытка @attempt.Attempt:</p>
+                                <ul class="errors">
+                                    @foreach (var error in attempt.Errors.Prepend(attempt.ParseError).OfType<string>())
+                                    {
+                                        <li>@error</li>
+                                    }
+                                </ul>
+                            }
+                            @if (session.Input.Stage == "Illustration" && cell.Success)
+                            {
+                                <img class="illustration" src="run-files/@cell.RunId/illustration.svg" alt="иллюстрация" />
+                            }
+                            else if (session.Input.Stage == "Script" && cell.Success && Read<VideoScript>(cell.RunId!) is { } script)
+                            {
+                                <table class="grid script">
+                                    <tr><th>Шаг</th><th>Цель</th><th>Текст в кадре</th><th>Визуальная идея</th><th>Ассеты</th><th>Иллюстрация</th><th>с</th><th>Эмоция</th></tr>
+                                    @foreach (var step in script.Steps)
+                                    {
+                                        <tr>
+                                            <td>@step.Id</td><td>@step.Goal</td><td>@step.ScreenText</td><td>@step.VisualIdea</td>
+                                            <td>@string.Join(", ", step.Assets)</td><td>@step.Illustration</td><td>@step.Duration</td><td>@step.Emotion</td>
+                                        </tr>
+                                    }
+                                </table>
+                            }
+                            <pre class="json">@Output(cell.RunId!)</pre>
+                        </td>
+                    </tr>
+                }
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    string stage = "Brief";
+    string input = "";
+    int concept = 1;
+    int duration = 15;
+    List<(string Value, string Label)> inputs = [];
+    IReadOnlyList<PromptTemplate> templates = [];
+    readonly HashSet<string> selectedPrompts = [];
+    readonly HashSet<string> selectedModels = [];
+    IReadOnlyList<LabSession> sessions = [];
+    LabSession? session;
+    string? sessionId;
+    JobRecord? job;
+    string? expanded;
+    Timer? timer;
+
+    bool CanRun => input != "" && selectedPrompts.Count > 0 && selectedModels.Count > 0 && job?.Status is not ("queued" or "running");
+
+    static string Key(PromptTemplate prompt) => $"{prompt.Name}.v{prompt.Version}";
+
+    protected override void OnInitialized()
+    {
+        ChangeStage(stage);
+        sessions = Lab.List();
+    }
+
+    void ChangeStage(string value)
+    {
+        stage = value;
+        input = "";
+        selectedPrompts.Clear();
+        templates = Prompts.List(PromptLab.PromptStage(stage));
+        inputs = stage == "Ingest"
+            ? Directory.Exists(Workspace.SitesRoot)
+                ? Directory.GetDirectories(Workspace.SitesRoot).Where(d => File.Exists(Path.Combine(d, "snapshot.json")))
+                    .Select(d => (d, $"снимок {Path.GetFileName(d)}")).ToList()
+                : []
+            : RunStore.List()
+                .Where(r => r.Stage == PromptLab.SourceStage(stage) && r.Status == "succeeded")
+                .OrderByDescending(r => r.StartedAt)
+                .Select(r => (r.RunId, $"{r.RunId} · {r.Model} · {r.PromptName}.v{r.PromptVersion}"))
+                .ToList();
+    }
+
+    static void Toggle(HashSet<string> set, string value, bool on)
+    {
+        if (on)
+            set.Add(value);
+        else
+            set.Remove(value);
+    }
+
+    void Run()
+    {
+        var labInput = stage == "Ingest"
+            ? new LabInput(stage, SnapshotDirectory: input)
+            : new LabInput(stage, input, Concept: concept, Duration: duration);
+        var chosenTemplates = templates.Where(t => selectedPrompts.Contains(Key(t))).ToList();
+        var chosenModels = OpenRouter.Models.Select(m => m.Id).Where(selectedModels.Contains).ToList();
+        sessionId = null;
+        session = null;
+        job = Jobs.Enqueue("lab", $"Prompt Lab {stage}", async context =>
+        {
+            var result = await Lab.RunAsync(labInput, chosenTemplates, chosenModels, s =>
+            {
+                sessionId = s.Id;
+                context.Log($"{s.Cells.Count(c => c.RunId is not null || c.Error is not null)} из {s.Cells.Count}");
+            });
+            sessionId = result.Id;
+            return new { session = result.Id };
+        });
+        timer?.Dispose();
+        timer = new Timer(_ => InvokeAsync(Poll), null, 500, 1000);
+    }
+
+    void Poll()
+    {
+        if (job is not null)
+            job = Jobs.Store.Load(job.Id);
+        if (sessionId is not null)
+            session = Lab.Load(sessionId);
+        if (job?.Status is not ("queued" or "running"))
+        {
+            timer?.Dispose();
+            timer = null;
+            sessions = Lab.List();
+        }
+        StateHasChanged();
+    }
+
+    void OpenSession(string? id)
+    {
+        if (string.IsNullOrEmpty(id))
+            return;
+        sessionId = id;
+        session = Lab.Load(id);
+        expanded = null;
+    }
+
+    void Expand(string runId) => expanded = expanded == runId ? null : runId;
+
+    RunRecord? TryLoad(string runId)
+    {
+        try
+        {
+            return RunStore.Load(runId);
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+    }
+
+    T? Read<T>(string runId)
+    {
+        try
+        {
+            return RunStore.LoadOutput<T>(runId);
+        }
+        catch (Exception e) when (e is IOException or JsonException or InvalidOperationException)
+        {
+            return default;
+        }
+    }
+
+    string Output(string runId)
+    {
+        var dir = Path.Combine(RunStore.Root, runId);
+        var output = Path.Combine(dir, "output.json");
+        if (File.Exists(output))
+            return File.ReadAllText(output);
+        var last = Directory.GetFiles(dir, "attempt-*.response.txt").OrderBy(f => f).LastOrDefault();
+        return last is null ? "" : File.ReadAllText(last);
+    }
+
+    public void Dispose() => timer?.Dispose();
+}

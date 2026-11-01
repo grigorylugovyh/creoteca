@@ -14,7 +14,7 @@ public sealed partial class Workspace(IConfiguration config)
 
     public string RunsRoot => config["Creoteca:RunsRoot"] ?? Path.Combine(Root, "runs");
 
-    public string PromptsRoot => Path.Combine(Root, "prompts");
+    public string PromptsRoot => config["Creoteca:PromptsRoot"] ?? Path.Combine(Root, "prompts");
 
     public string SitesRoot => Path.Combine(Root, "fixtures", "sites");
 

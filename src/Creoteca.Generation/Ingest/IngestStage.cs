@@ -10,6 +10,9 @@ public sealed partial class IngestStage(StageRunner runner, PromptRegistry promp
 {
     public const string StageName = "Ingest";
     const int MaxPromptText = 12_000;
+    const int MinPageText = 400;
+
+    static string Truncate(string text, int length) => text.Length > length ? text[..length] + "…" : text;
 
     sealed record Draft(
         string PageType,
@@ -31,6 +34,9 @@ public sealed partial class IngestStage(StageRunner runner, PromptRegistry promp
     {
         prompt ??= prompts.Latest("ingest", "default");
         var page = snapshot.Page;
+        if (page.Product is null && page.Headings.Count == 0 && page.Text.Length < MinPageText)
+            return new(null, false, "", 0,
+                [$"Page looks blocked or empty ({page.Text.Length} characters, no headings): \"{Truncate(page.Text, 160)}\". The site may refuse automated browsers; save the page from a regular browser and ingest the saved snapshot."]);
         var facts = new
         {
             url = snapshot.FinalUrl,

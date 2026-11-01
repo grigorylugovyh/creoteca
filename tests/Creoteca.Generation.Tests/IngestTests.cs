@@ -178,6 +178,27 @@ public class IngestTests
     }
 
     [Fact]
+    public async Task BlockedPageFailsWithoutModelCall()
+    {
+        const string html = """
+            <html><head><title>Похоже, нет соединения</title></head>
+            <body><div>Похоже, нет соединения</div><div>Выключите VPN, перезагрузите роутер или подключитесь к другой сети</div>
+            <button>Обновить страницу</button></body></html>
+            """;
+        var chat = new FakeChatClient();
+        var snapshot = Snapshot("sample-landing", "https://shop.example.com/item") with
+        {
+            Page = PageExtractor.Extract(html, new Uri("https://shop.example.com/item")),
+        };
+
+        var result = await Stage(chat).RunAsync(snapshot, Model);
+
+        Assert.False(result.Success);
+        Assert.Empty(chat.Calls);
+        Assert.Contains("blocked", Assert.Single(result.Errors));
+    }
+
+    [Fact]
     public async Task UsesStructuredOutputSchema()
     {
         var chat = new FakeChatClient(LandingDraft);

@@ -1,0 +1,448 @@
+@page "/video-lab"
+@using System.Globalization
+@using System.Text.Json
+@using Creoteca.Generation.Ingest
+@using Creoteca.Generation.Jobs
+@using Creoteca.Generation.Llm
+@using Creoteca.Generation.Models
+@using Creoteca.Generation.Prompts
+@using Creoteca.Generation.Runs
+@using Creoteca.Generation.Stages
+@using Creoteca.Render
+@using Creoteca.Render.Encoding
+@using Creoteca.Render.Model
+@using Creoteca.Render.Platforms
+@inject StageRunner Runner
+@inject PromptRegistry Prompts
+@inject RunStore RunStore
+@inject JobQueue Jobs
+@inject OpenRouterOptions OpenRouter
+@inject StageModels StageModels
+@inject Workspace Workspace
+@implements IDisposable
+
+<PageTitle>Video Lab</PageTitle>
+
+<h1>Video Lab</h1>
+
+<section>
+    <h2>1. Сайт</h2>
+    <div class="toolbar">
+        <input id="url" placeholder="https://…" @bind="url" style="width: 28rem" />
+        <span>или</span>
+        <select id="snapshot" @bind="snapshotDir">
+            <option value="">— сохранённый снимок —</option>
+            @foreach (var dir in snapshots)
+            {
+                <option value="@dir">@Path.GetFileName(dir)</option>
+            }
+        </select>
+        <button id="ingest" @onclick="RunIngest" disabled="@(Busy || (url == "" && snapshotDir == ""))">Разобрать сайт</button>
+    </div>
+    <details>
+        <summary>Модели этапов</summary>
+        <div class="toolbar">
+            @foreach (var stage in modelByStage.Keys.ToList())
+            {
+                <label>@stage
+                    <select data-stage-model="@stage" value="@modelByStage[stage]" @onchange="e => modelByStage[stage] = e.Value!.ToString()!">
+                        @foreach (var model in OpenRouter.Models)
+                        {
+                            <option value="@model.Id">@model.Id</option>
+                        }
+                    </select>
+                </label>
+            }
+        </div>
+    </details>
+    @if (job is not null)
+    {
+        <p id="job" class="message">@job.Title: @job.Status @string.Join(" · ", job.Log.TakeLast(2)) @job.Error</p>
+    }
+</section>
+
+@if (ingestRun is not null)
+{
+    <section>
+        <h2>2. Факты о сайте</h2>
+        <textarea id="facts" class="json short" @bind="factsJson" spellcheck="false"></textarea>
+        <div class="toolbar">
+            <button id="save-facts" @onclick="() => SaveEdit<SiteFacts>(ref ingestRun, factsJson)">Сохранить правку</button>
+            <button id="brief" @onclick="RunBrief" disabled="@Busy">Бриф</button>
+        </div>
+    </section>
+}
+
+@if (briefRun is not null)
+{
+    <section>
+        <h2>3. Бриф</h2>
+        <textarea id="brief-json" class="json short" @bind="briefJson" spellcheck="false"></textarea>
+        <div class="toolbar">
+            <button id="save-brief" @onclick="() => SaveEdit<Brief>(ref briefRun, briefJson)">Сохранить правку</button>
+            <button id="concepts" @onclick="RunConcepts" disabled="@Busy">Концепты</button>
+        </div>
+    </section>
+}
+
+@if (concepts is not null)
+{
+    <section>
+        <h2>4. Концепт</h2>
+        @for (var i = 0; i < concepts.Count; i++)
+        {
+            var index = i + 1;
+            <label class="choice concept">
+                <input type="radio" name="concept" value="@index" checked="@(concept == index)" @onchange="() => concept = index" />
+                <b>@concepts[i].Title</b> — @concepts[i].Approach <i>Хук: @concepts[i].Hook</i>
+            </label>
+        }
+        <div class="toolbar">
+            <label>Длительность сценария <input id="duration" type="number" min="5" max="60" @bind="scriptDuration" /> с</label>
+            <button id="script" @onclick="RunScript" disabled="@Busy">Сценарий</button>
+        </div>
+    </section>
+}
+
+@if (script is not null)
+{
+    <section>
+        <h2>5. Сценарий</h2>
+        <table class="grid" id="script-table">
+            <tr><th>Шаг</th><th>Цель</th><th>Текст в кадре</th><th>Визуальная идея</th><th>Ассеты</th><th>Иллюстрация</th><th>с</th></tr>
+            @foreach (var step in script.Steps)
+            {
+                <tr data-step="@step.Id"><td>@step.Id</td><td>@step.Goal</td><td>@step.ScreenText</td><td>@step.VisualIdea</td><td>@string.Join(", ", step.Assets)</td><td>@step.Illustration</td><td>@step.Duration</td></tr>
+            }
+        </table>
+        <details>
+            <summary>JSON сценария</summary>
+            <textarea id="script-json" class="json short" @bind="scriptJson" spellcheck="false"></textarea>
+            <button id="save-script" @onclick="SaveScript">Сохранить правку</button>
+        </details>
+        <div class="toolbar">
+            @RenderTargetChoice()
+            <button id="plan" @onclick="RunPlan" disabled="@Busy">Сцены и иллюстрации</button>
+        </div>
+    </section>
+}
+
+@if (planRun is not null && documentJson is not null)
+{
+    <section>
+        <h2>6. Превью и рендер</h2>
+        <div class="row">
+            <div class="column">
+                <div class="toolbar">
+                    <label>Превью
+                        <select id="preview-target" @bind="previewTarget">
+                            @foreach (var t in Plan().Targets)
+                            {
+                                <option value="@t.FileName">@t.FileName</option>
+                            }
+                        </select>
+                    </label>
+                    <button id="show" @onclick="ShowPreview">Показать</button>
+                    <a href="scene-lab?source=@planRun" target="_blank">открыть в Scene Lab</a>
+                </div>
+                <Preview @ref="preview" Scope="@planRun" ShowSafeZones="true" />
+            </div>
+            <div class="column">
+                <div class="toolbar">@RenderTargetChoice()</div>
+                <ul id="targets">
+                    @foreach (var t in Plan().Targets)
+                    {
+                        <li data-target="@t.FileName">@t.FileName</li>
+                    }
+                    @foreach (var s in Plan().Skipped)
+                    {
+                        <li class="message" data-skipped="@($"{s.Platform}-{s.Format}-{s.Duration}s")">пропущено @s.Platform @s.Format @s.Duration с: @s.Reason</li>
+                    }
+                </ul>
+                <button id="render" @onclick="Render" disabled="@(Busy || Plan().Targets.Count == 0)">Рендер @Plan().Targets.Count целей</button>
+                <ul id="renders">
+                    @foreach (var r in renders)
+                    {
+                        <li><a href="renders/@planRun/@r.File" download>@r.File</a> · @(r.SizeBytes / 1024) КБ · @r.Seconds.ToString("0.0", CultureInfo.InvariantCulture) с @string.Join("; ", r.Problems)</li>
+                    }
+                </ul>
+            </div>
+        </div>
+    </section>
+
+    <section>
+        <h2>Отчёт</h2>
+        <table class="grid" id="report">
+            <tr><th>Этап</th><th>Запуск</th><th>Модель</th><th>Попыток</th><th>Время, с</th><th>Стоимость, $</th></tr>
+            @foreach (var run in SessionRecords)
+            {
+                <tr><td>@run.Stage</td><td>@run.RunId</td><td>@run.Model</td><td>@run.Attempts.Count</td><td>@((run.Attempts.Sum(a => a.LatencyMs) / 1000.0).ToString("0.0", CultureInfo.InvariantCulture))</td><td>@run.TotalCost.ToString("0.0000", CultureInfo.InvariantCulture)</td></tr>
+            }
+            <tr><th colspan="4">Итого LLM</th><th>@((SessionRecords.Sum(r => r.Attempts.Sum(a => a.LatencyMs)) / 1000.0).ToString("0.0", CultureInfo.InvariantCulture))</th><th id="total-cost">@(SessionRecords.Sum(r => r.TotalCost).ToString("0.0000", CultureInfo.InvariantCulture))</th></tr>
+            @foreach (var r in renders)
+            {
+                <tr><td>Рендер</td><td>@r.File</td><td colspan="2">@(r.SizeBytes / 1024) КБ</td><td>@r.Seconds.ToString("0.0", CultureInfo.InvariantCulture)</td><td></td></tr>
+            }
+        </table>
+    </section>
+}
+
+@if (notice is not null)
+{
+    <p id="notice" class="message">@notice</p>
+}
+
+@code {
+    sealed record RenderResult(string File, long SizeBytes, double Seconds, List<string> Problems);
+
+    readonly string[] allPlatforms = ["yandex-direct", "vk"];
+    readonly string[] allFormats = ["1x1", "9x16"];
+    readonly int[] allDurations = [15, 30, 45];
+
+    string url = "";
+    string snapshotDir = "";
+    List<string> snapshots = [];
+    Dictionary<string, string> modelByStage = [];
+    string? ingestRun, briefRun, conceptsRun, scriptRun, planRun;
+    string factsJson = "", briefJson = "", scriptJson = "";
+    List<Concept>? concepts;
+    VideoScript? script;
+    int concept = 1;
+    int scriptDuration = 15;
+    string? documentJson;
+    readonly HashSet<string> platforms = ["yandex-direct", "vk"];
+    readonly HashSet<string> formats = ["1x1", "9x16"];
+    readonly HashSet<int> durations = [15];
+    string previewTarget = "";
+    readonly List<RenderResult> renders = [];
+    readonly List<string> sessionRuns = [];
+    JobRecord? job;
+    Timer? timer;
+    string? notice;
+    Preview? preview;
+
+    bool Busy => job?.Status is "queued" or "running";
+
+    IEnumerable<RunRecord> SessionRecords => sessionRuns.Select(TryLoad).OfType<RunRecord>();
+
+    protected override void OnInitialized()
+    {
+        snapshots = Directory.Exists(Workspace.SitesRoot)
+            ? Directory.GetDirectories(Workspace.SitesRoot).Where(d => File.Exists(Path.Combine(d, "snapshot.json"))).Order().ToList()
+            : [];
+        modelByStage = new[] { "Ingest", "Brief", "Concepts", "Script", "ScenePlan", "Illustration" }
+            .ToDictionary(s => s, s => StageModels.ByStage[s]);
+    }
+
+    RenderFragment RenderTargetChoice() => __builder =>
+    {
+        foreach (var p in allPlatforms)
+        {
+            <label class="choice"><input type="checkbox" data-platform="@p" checked="@platforms.Contains(p)" @onchange="e => Toggle(platforms, p, (bool)e.Value!)" /> @p</label>
+        }
+        foreach (var f in allFormats)
+        {
+            <label class="choice"><input type="checkbox" data-format="@f" checked="@formats.Contains(f)" @onchange="e => Toggle(formats, f, (bool)e.Value!)" /> @f</label>
+        }
+        foreach (var d in allDurations)
+        {
+            <label class="choice"><input type="checkbox" data-duration="@d" checked="@durations.Contains(d)" @onchange="e => Toggle(durations, d, (bool)e.Value!)" /> @d с</label>
+        }
+    };
+
+    static void Toggle<T>(HashSet<T> set, T value, bool on)
+    {
+        if (on)
+            set.Add(value);
+        else
+            set.Remove(value);
+    }
+
+    Targets SelectedTargets() => new(
+        allPlatforms.Where(platforms.Contains).ToList(),
+        allFormats.Where(formats.Contains).ToList(),
+        allDurations.Where(durations.Contains).ToList());
+
+    RenderPlan Plan()
+    {
+        var plan = RenderTargets.Resolve(SelectedTargets(), PlatformProfiles.Default);
+        if (documentJson is null)
+            return plan;
+        var scenes = SceneDocument.Parse(documentJson).Scenes;
+        var (min, max) = (scenes.Sum(s => s.Duration.Min), scenes.Sum(s => s.Duration.Max));
+        foreach (var target in plan.Targets.Where(t => t.Duration < min || t.Duration > max).ToList())
+        {
+            plan.Targets.Remove(target);
+            plan.Skipped.Add(new(target.Platform, target.Format, target.Duration, $"сцены растягиваются только на {min:0.#}..{max:0.#} с"));
+        }
+        return plan;
+    }
+
+    void Start(string kind, string title, Func<JobContext, Task<object?>> work)
+    {
+        notice = null;
+        job = Jobs.Enqueue(kind, title, work);
+        timer?.Dispose();
+        timer = new Timer(_ => InvokeAsync(Poll), null, 500, 1000);
+    }
+
+    async Task Poll()
+    {
+        if (job is null)
+            return;
+        job = Jobs.Store.Load(job.Id);
+        if (!Busy)
+        {
+            timer?.Dispose();
+            timer = null;
+            if (job.Status == "succeeded" && planRun is not null && documentJson is null)
+                documentJson = File.ReadAllText(Path.Combine(RunStore.Root, planRun, "project", "document.json"));
+        }
+        StateHasChanged();
+        if (!Busy && job.Kind == "plan" && job.Status == "succeeded")
+            await ShowPreview();
+    }
+
+    void Track(string runId) => sessionRuns.Add(runId);
+
+    void RunIngest() => Start("ingest", "Разбор сайта", async context =>
+    {
+        var snapshot = url != ""
+            ? await SiteCapture.CaptureAsync(new Uri(url), Workspace.SitesRoot, UrlGuard.Default)
+            : SiteSnapshot.Load(snapshotDir);
+        context.Log($"снимок {Path.GetFileName(snapshot.Directory)}, ассетов {snapshot.Assets.Count}");
+        var result = await new IngestStage(Runner, Prompts).RunAsync(snapshot, modelByStage["Ingest"]);
+        Fail(result.Success, result.Errors);
+        Track(result.RunId);
+        ingestRun = result.RunId;
+        factsJson = Pretty(result.Value);
+        return new { result.RunId };
+    });
+
+    void RunBrief() => Start("brief", "Бриф", async _ =>
+    {
+        var result = await new BriefStage(Runner, Prompts).RunAsync(RunStore.LoadOutput<SiteFacts>(ingestRun!), ingestRun!, modelByStage["Brief"]);
+        Track(result.RunId);
+        Fail(result.Success, result.Errors);
+        briefRun = result.RunId;
+        briefJson = Pretty(result.Value);
+        return new { result.RunId };
+    });
+
+    void RunConcepts() => Start("concepts", "Концепты", async _ =>
+    {
+        var result = await new ConceptsStage(Runner, Prompts).RunAsync(RunStore.LoadInput<SiteFacts>(briefRun!, "facts"), RunStore.LoadOutput<Brief>(briefRun!), briefRun!, modelByStage["Concepts"]);
+        Track(result.RunId);
+        Fail(result.Success, result.Errors);
+        conceptsRun = result.RunId;
+        concepts = result.Value!.Concepts;
+        return new { result.RunId };
+    });
+
+    void RunScript() => Start("script", "Сценарий", async _ =>
+    {
+        var result = await new ScriptStage(Runner, Prompts).RunAsync(
+            RunStore.LoadInput<SiteFacts>(conceptsRun!, "facts"), RunStore.LoadInput<Brief>(conceptsRun!, "brief"),
+            concepts![concept - 1], scriptDuration, conceptsRun!, modelByStage["Script"]);
+        Track(result.RunId);
+        Fail(result.Success, result.Errors);
+        scriptRun = result.RunId;
+        script = result.Value;
+        scriptJson = Pretty(result.Value);
+        durations.Clear();
+        durations.Add(scriptDuration);
+        return new { result.RunId };
+    });
+
+    void RunPlan() => Start("plan", "Сцены и иллюстрации", async context =>
+    {
+        documentJson = null;
+        renders.Clear();
+        var facts = RunStore.LoadInput<SiteFacts>(scriptRun!, "facts");
+        var result = await new ScenePlanStage(Runner, Prompts).RunAsync(
+            facts, RunStore.LoadInput<Brief>(scriptRun!, "brief"), RunStore.LoadOutput<VideoScript>(scriptRun!), SelectedTargets(), scriptRun!, modelByStage["ScenePlan"]);
+        Track(result.RunId);
+        Fail(result.Success, result.Errors);
+        var used = SceneDocument.Parse(result.Value!.DocumentJson).Assets.Select(a => a.Id).ToHashSet();
+        foreach (var step in script!.Steps.Where(s => s.Illustration is not null && used.Contains($"illustration-{s.Id}")))
+        {
+            context.Log($"иллюстрация {step.Id}");
+            var illustration = await new IllustrationStage(Runner, Prompts).RunAsync(result.Value, step, facts.Colors, result.RunId, modelByStage["Illustration"]);
+            Track(illustration.RunId);
+        }
+        planRun = result.RunId;
+        return new { result.RunId };
+    });
+
+    void Render() => Start("render", "Рендер", async context =>
+    {
+        var project = Path.Combine(RunStore.Root, planRun!, "project");
+        var json = File.ReadAllText(Path.Combine(project, "document.json"));
+        foreach (var target in Plan().Targets)
+        {
+            context.Log($"рендер {target.FileName}");
+            var output = Path.Combine(project, "render", target.FileName);
+            var started = DateTime.UtcNow;
+            await SceneRenderer.RenderAsync(json, project, target, output);
+            var info = await MediaProbe.ProbeAsync(output);
+            renders.Add(new RenderResult(target.FileName, info.SizeBytes, (DateTime.UtcNow - started).TotalSeconds, MediaCheck.Check(info, target, PlatformProfiles.Default.Get(target.Platform))));
+        }
+        return new { files = renders.Count };
+    });
+
+    async Task ShowPreview()
+    {
+        if (documentJson is null || preview is null)
+            return;
+        var plan = Plan();
+        var target = plan.Targets.FirstOrDefault(t => t.FileName == previewTarget) ?? plan.Targets.FirstOrDefault();
+        if (target is null)
+            return;
+        previewTarget = target.FileName;
+        await preview.ShowAsync(documentJson, target);
+    }
+
+    void SaveEdit<T>(ref string? runId, string json)
+    {
+        try
+        {
+            var value = JsonSerializer.Deserialize<T>(json, JsonReply.Options) ?? throw new JsonException("пустой JSON");
+            runId = RunStore.SaveEdited(runId!, value);
+            Track(runId);
+            notice = $"Правка сохранена: {runId}";
+        }
+        catch (JsonException e)
+        {
+            notice = $"JSON не разобран: {e.Message}";
+        }
+    }
+
+    void SaveScript()
+    {
+        SaveEdit<VideoScript>(ref scriptRun, scriptJson);
+        if (scriptRun is not null)
+            script = RunStore.LoadOutput<VideoScript>(scriptRun);
+    }
+
+    static void Fail(bool success, IReadOnlyList<string> errors)
+    {
+        if (!success)
+            throw new InvalidOperationException(string.Join("; ", errors));
+    }
+
+    static string Pretty(object? value) => JsonSerializer.Serialize(value, new JsonSerializerOptions(PromptJson.Options) { WriteIndented = true });
+
+    RunRecord? TryLoad(string runId)
+    {
+        try
+        {
+            return RunStore.Load(runId);
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+    }
+
+    public void Dispose() => timer?.Dispose();
+}

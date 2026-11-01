@@ -59,6 +59,10 @@ app.MapGet("/run-files/{runId}/{file}", (string runId, string file, Workspace wo
     file is "illustration.svg" or "output.json" && PlayerFiles.Resolve(workspace.RunsRoot, $"{runId}/{file}") is { } path && !runId.Contains("..")
         ? Results.File(path, PlayerFiles.ContentTypeOf(path))
         : Results.NotFound());
+app.MapGet("/renders/{runId}/{file}", (string runId, string file, Workspace workspace) =>
+    System.Text.RegularExpressions.Regex.IsMatch(file, @"^[a-z0-9\-]+\.mp4$") && workspace.ProjectRoot(runId) is { } project && PlayerFiles.Resolve(project, $"render/{file}") is { } path
+        ? Results.File(path, "video/mp4", file, enableRangeProcessing: true)
+        : Results.NotFound());
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 

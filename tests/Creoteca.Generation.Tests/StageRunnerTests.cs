@@ -121,6 +121,24 @@ public class StageRunnerTests
     }
 
     [Fact]
+    public async Task EditedOutputBecomesNewRunWithSameInput()
+    {
+        var chat = new FakeChatClient("""{"title":"Бриф","count":2}""");
+        var runs = new RunStore(RunsRoot());
+        var original = await new StageRunner(new LlmClient(chat, Catalog), runs).RunAsync(Call(), Check);
+
+        var edited = runs.SaveEdited(original.RunId, new Answer("Правка", 5));
+
+        var record = runs.Load(edited);
+        Assert.Equal("edited", record.Status);
+        Assert.Equal("Brief", record.Stage);
+        Assert.Equal(original.RunId, record.EditedFrom);
+        Assert.Equal(0, record.TotalCost);
+        Assert.Equal(new Answer("Правка", 5), runs.LoadOutput<Answer>(edited));
+        Assert.Equal("https://example.com", runs.LoadInput<string>(edited, "url"));
+    }
+
+    [Fact]
     public async Task SchemaIsPassedAsResponseFormat()
     {
         var chat = new FakeChatClient("""{"title":"Бриф","count":2}""");

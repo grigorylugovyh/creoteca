@@ -1,0 +1,55 @@
+{
+  "url": "https://green.example.com/",
+  "finalUrl": "https://green.example.com/",
+  "fetchedAt": "2026-11-01T10:00:00+00:00",
+  "page": {
+    "url": "https://green.example.com/",
+    "title": "Зелёный дом — растения с доставкой",
+    "description": "Подбираем комнатные растения под ваш свет и график. Доставка по Москве за 2 часа.",
+    "language": "ru",
+    "themeColor": "#0F2A1F",
+    "pageType": "unknown",
+    "headings": [
+      "Растения, которые не нужно спасать",
+      "Почему мы",
+      "Доставка 490 ₽, бесплатно от 3000 ₽"
+    ],
+    "ctas": [
+      "Подобрать растение",
+      "Заказать звонок"
+    ],
+    "text": "Растения, которые не нужно спасать. Подбираем растение под ваш подоконник и привозим за 2 часа. Гарантия 30 дней. Пересадка в подарок. Доставка 490 ₽, бесплатно от 3000 ₽.",
+    "product": null,
+    "images": [
+      {
+        "url": "https://green.example.com/img/logo.svg",
+        "width": null,
+        "alt": "Зелёный дом",
+        "role": "logo"
+      }
+    ],
+    "icons": [],
+    "videos": []
+  },
+  "colors": {
+    "background": "#0F2A1F",
+    "text": "#F4F7F2",
+    "header": "#0F2A1F",
+    "candidates": [
+      "#7BD389"
+    ]
+  },
+  "assets": [
+    {
+      "id": "image-1",
+      "kind": "svg",
+      "role": "logo",
+      "file": "images/1.svg",
+      "alt": "Зелёный дом",
+      "width": null,
+      "height": null,
+      "duration": null
+    }
+  ],
+  "warnings": []
+}

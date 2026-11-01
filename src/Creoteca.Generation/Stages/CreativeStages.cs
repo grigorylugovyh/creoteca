@@ -138,9 +138,11 @@ public sealed class ConceptsStage(StageRunner runner, PromptRegistry prompts)
             errors.Add($"/concepts: must contain exactly {Count} concepts, got {concepts.Count}");
         for (var i = 0; i < concepts.Count; i++)
         {
+            if (string.IsNullOrWhiteSpace(concepts[i].Title))
+                errors.Add($"/concepts/{i}/title: must not be empty");
             for (var j = 0; j < i; j++)
             {
-                if (string.Equals(concepts[i].Title?.Trim(), concepts[j].Title?.Trim(), StringComparison.OrdinalIgnoreCase))
+                if (!string.IsNullOrWhiteSpace(concepts[i].Title) && string.Equals(concepts[i].Title.Trim(), concepts[j].Title?.Trim(), StringComparison.OrdinalIgnoreCase))
                     errors.Add($"/concepts/{i}/title: repeats concept {j}, concepts must be different ideas");
                 if (concepts[i].Id == concepts[j].Id)
                     errors.Add($"/concepts/{i}/id: repeats concept {j}");

@@ -125,6 +125,20 @@ public class CreativeStagesTests
     }
 
     [Fact]
+    public async Task EmptyConceptTitlesAreReportedAsEmpty()
+    {
+        var chat = new FakeChatClient(Concepts(3).Replace("\"Идея 1\"", "\"\"").Replace("\"Идея 2\"", "\"\""), Concepts(3));
+
+        var result = await new ConceptsStage(Runner(chat), Prompts).RunAsync(Facts, ParsedBrief, "run-brief", Model);
+
+        Assert.True(result.Success);
+        var fix = chat.Calls[1].Messages[2].Text!;
+        Assert.Contains("/concepts/0/title: must not be empty", fix);
+        Assert.Contains("/concepts/1/title: must not be empty", fix);
+        Assert.DoesNotContain("repeats", fix);
+    }
+
+    [Fact]
     public async Task ScriptFollowsConceptAndUsesKnownAssets()
     {
         var chat = new FakeChatClient(Script());

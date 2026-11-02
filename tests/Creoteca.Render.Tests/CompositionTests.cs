@@ -66,6 +66,22 @@ public class CompositionTests
     }
 
     [Fact]
+    public async Task InspectKeepsSpacesBetweenSplitWordsAndLines()
+    {
+        var sample = Sample();
+        var split = sample with
+        {
+            Html = sample.Html.Replace("Листья желтеют?", "Листья в<br>офисе<br>желтеют?"),
+            Js = sample.Js.Replace("type: 'lines', mask: 'lines'", "type: 'lines,words', mask: 'lines'"),
+        };
+        await using var session = await Open(split);
+
+        var hook = (await session.InspectAsync(0)).Single(t => t.Id == "hook");
+
+        Assert.Equal("Листья в офисе желтеют?", hook.Text);
+    }
+
+    [Fact]
     public async Task InspectReportsVisibleTextWithIdsRolesAndEffectiveSize()
     {
         await using var session = await Open(Sample());
@@ -100,7 +116,21 @@ public class CompositionTests
         { "<div class=\"loose\">Без идентификатора</div>", ".loose { left: 200px; top: 600px; font-size: 60px; }", "", "text.id", "html" },
         { "", ".brand { left: 20px; }", "", "safeZone.violation", "#brand" },
         { "", ".cta { font-size: 24px; }", "", "text.small", "#cta" },
+        { "", ".hook { color: #1E4D36; }", "", "text.contrast", "#hook" },
+        { "", ".brand { top: 720px; }", "", "text.overlap", "#brand" },
+        { "", ".price { width: 300px; }", "", "text.wrap", "#price" },
     };
+
+    [Fact]
+    public async Task NestedIdsAreNotOverlaps()
+    {
+        var sample = Sample();
+        var nested = sample with { Html = sample.Html.Replace("<span class=\"num\">", "<span class=\"num\" data-id=\"price-number\">") };
+
+        var errors = await Lint(nested);
+
+        Assert.Empty(errors);
+    }
 
     [Theory]
     [MemberData(nameof(Broken))]

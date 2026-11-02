@@ -76,6 +76,16 @@ public sealed partial class PlayerSession : IAsyncDisposable
         return texts.Deserialize<List<FrameText>>(JsonSerializerOptions.Web)!;
     }
 
+    public async Task<double?[]> BackgroundLuminanceAsync(double seconds, IReadOnlyList<FrameText> texts)
+    {
+        await page.EvaluateAsync("() => window.__creoteca.hideText(true)");
+        var png = await CaptureAsync(seconds);
+        await page.EvaluateAsync("() => window.__creoteca.hideText(false)");
+        var boxes = texts.Select(t => new[] { t.X, t.Y, t.Width, t.Height }).ToArray();
+        var luminance = await page.EvaluateAsync<System.Text.Json.JsonElement>("([png, boxes]) => window.__creoteca.measure(png, boxes)", new object[] { Convert.ToBase64String(png), boxes });
+        return luminance.Deserialize<double?[]>()!;
+    }
+
     public async Task<IReadOnlyList<RuntimeError>> RuntimeErrorsAsync()
     {
         var errors = await page.EvaluateAsync<JsonElement>("() => window.__creoteca.errors()");
@@ -150,6 +160,6 @@ public sealed partial class PlayerSession : IAsyncDisposable
 
 }
 
-public sealed record FrameText(string? Id, string? Role, string Text, double X, double Y, double Width, double Height, double FontSize, double Opacity);
+public sealed record FrameText(string? Id, string? Role, string Text, double X, double Y, double Width, double Height, double FontSize, double Opacity, double? Luminance = null, string[]? Ancestors = null, string[]? Wrapped = null);
 
 public sealed record RuntimeError(string Code, string Message);

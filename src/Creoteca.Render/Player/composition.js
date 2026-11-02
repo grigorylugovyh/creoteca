@@ -106,6 +106,80 @@
     return right - left >= 1 && bottom - top >= 1 ? { left, top, right, bottom } : null;
   }
 
+  function luminanceOf(color) {
+    const parts = color.match(/[\d.]+/g)?.map(Number) ?? [];
+    if (parts.length < 3 || (parts.length > 3 && parts[3] === 0)) return null;
+    return channelsLuminance(parts[0], parts[1], parts[2]);
+  }
+
+  function channelsLuminance(r, g, b) {
+    const linear = v => {
+      const c = v / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    };
+    return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+  }
+
+  function ancestorsOf(owner, stage) {
+    const ids = [];
+    for (let node = owner.parentElement; node && node !== stage; node = node.parentElement)
+      if (node.dataset.id) ids.push(node.dataset.id);
+    return ids;
+  }
+
+  function wrappedNumbers(owner) {
+    const walker = document.createTreeWalker(owner, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    let text = '';
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      nodes.push({ node, start: text.length });
+      text += node.textContent;
+    }
+    const locate = (offset, end) => {
+      const found = nodes.findLast(n => end ? n.start < offset : n.start <= offset);
+      return [found.node, offset - found.start];
+    };
+    const wrapped = [];
+    for (const match of text.matchAll(/\d(?:[\d.,]|[\s ](?=\d))*(?:[\s ]?(?:₽|%|€|\$|руб))?/g)) {
+      if (match[0].length < 2) continue;
+      const range = document.createRange();
+      range.setStart(...locate(match.index, false));
+      range.setEnd(...locate(match.index + match[0].length, true));
+      const tops = new Set([...range.getClientRects()].filter(r => r.width > 0).map(r => Math.round(r.top / 4)));
+      if (tops.size > 1) wrapped.push(match[0].replace(/\s+/g, ' '));
+    }
+    return wrapped;
+  }
+
+  function hideText(hidden) {
+    document.getElementById('hide-text')?.remove();
+    if (!hidden) return;
+    const style = document.createElement('style');
+    style.id = 'hide-text';
+    style.textContent = '#stage, #stage * { color: transparent !important; -webkit-text-fill-color: transparent !important; text-shadow: none !important; -webkit-text-stroke: 0 !important; }';
+    document.head.append(style);
+  }
+
+  async function measure(png, boxes) {
+    const bytes = Uint8Array.from(atob(png), c => c.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    context.drawImage(bitmap, 0, 0);
+    return boxes.map(([x, y, width, height]) => {
+      const left = Math.max(0, Math.floor(x)), top = Math.max(0, Math.floor(y));
+      const w = Math.min(bitmap.width - left, Math.ceil(width)), h = Math.min(bitmap.height - top, Math.ceil(height));
+      if (w < 1 || h < 1) return null;
+      const data = context.getImageData(left, top, w, h).data;
+      let sum = 0, count = 0;
+      for (let i = 0; i < data.length; i += 8) {
+        sum += channelsLuminance(data[i], data[i + 1], data[i + 2]);
+        count++;
+      }
+      return sum / count;
+    });
+  }
+
   async function inspect(seconds) {
     await seek(seconds);
     const stage = document.getElementById('stage');
@@ -131,7 +205,10 @@
       const id = owner.dataset.id;
       const group = groups.get(id);
       if (!group) {
-        groups.set(id, { id, role: owner.dataset.role ?? null, text: owner.textContent.replace(/\s+/g, ' ').trim(), ...entry });
+        groups.set(id, {
+          id, role: owner.dataset.role ?? null, text: owner.innerText.replace(/\s+/g, ' ').trim(), ...entry,
+          luminance: luminanceOf(getComputedStyle(el).color), ancestors: ancestorsOf(owner, stage), wrapped: wrappedNumbers(owner),
+        });
         continue;
       }
       group.left = Math.min(group.left, entry.left); group.top = Math.min(group.top, entry.top);
@@ -142,7 +219,7 @@
     return [...groups.values(), ...loose].map(({ left, top, right, bottom, ...rest }) => ({ ...rest, x: left, y: top, width: right - left, height: bottom - top }));
   }
 
-  window.__creoteca = { load, seek, inspect, errors: () => errors };
+  window.__creoteca = { load, seek, inspect, hideText, measure, errors: () => errors };
 
   window.addEventListener('message', async e => {
     if (e.source !== window.parent || !e.data || !['ping', 'load', 'seek'].includes(e.data.method)) return;

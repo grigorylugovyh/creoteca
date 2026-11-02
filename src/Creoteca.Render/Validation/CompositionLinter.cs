@@ -10,6 +10,11 @@ public static class CompositionLinter
     public const int SustainedFrames = 3;
     const double VisibleOpacity = 0.95;
     const double Tolerance = 2;
+    const double OverlapOpacity = 0.3;
+    const double OverlapTolerance = 4;
+    const double MinContrast = 3;
+    const int ContrastEvery = 2;
+    const int ContrastSustained = 2;
 
     public static double MinFontSize(RenderTarget target) => 40.0 * target.Width / 1080;
 
@@ -25,6 +30,7 @@ public static class CompositionLinter
     {
         var frames = sampled ?? await SampleAsync(session);
         var errors = Lint(session.Target, composition, frames);
+        errors.AddRange(await LintContrastAsync(session, frames));
         errors.InsertRange(0, (await session.RuntimeErrorsAsync()).Select(e => new ValidationError("js", e.Code, e.Message)));
         errors.AddRange(session.BlockedRequests.Distinct().Select(url => new ValidationError("html", "composition.network", $"{url} is outside the composition; use only assets from the catalog")));
         return errors;
@@ -59,9 +65,69 @@ public static class CompositionLinter
                 errors.Add(new($"#{id}", "safeZone.violation", $"from {Seconds(start)} s text is at x {Seconds(text!.X)}–{Seconds(text.X + text.Width)}, y {Seconds(text.Y)}–{Seconds(text.Y + text.Height)}; keep it inside x {Seconds(safe.Left)}–{Seconds(safe.Right)}, y {Seconds(safe.Top)}–{Seconds(safe.Bottom)}"));
                 break;
             }
+
+            if (samples.FirstOrDefault(s => s.Text is { Opacity: >= VisibleOpacity, Wrapped.Length: > 0 }) is { Text: { } wrapped } at)
+                errors.Add(new($"#{id}", "text.wrap", $"at {Seconds(at.Time)} s \"{wrapped.Wrapped![0]}\" is split across lines; keep a number and its currency on one line with &nbsp; or white-space: nowrap, or make the text smaller"));
+        }
+
+        var overlaps = new HashSet<(string, string)>();
+        foreach (var (time, texts) in frames)
+        {
+            var shown = texts.Where(t => t.Id is not null && t.Opacity >= OverlapOpacity).ToList();
+            for (var i = 0; i < shown.Count; i++)
+            for (var j = i + 1; j < shown.Count; j++)
+            {
+                var (a, b) = string.CompareOrdinal(shown[i].Id, shown[j].Id) < 0 ? (shown[i], shown[j]) : (shown[j], shown[i]);
+                if (Related(a, b) || !Intersect(a, b) || !overlaps.Add((a.Id!, b.Id!)))
+                    continue;
+                errors.Add(new($"#{a.Id}", "text.overlap", $"at {Seconds(time)} s text \"{a.Text}\" overlaps #{b.Id} \"{b.Text}\"; move one of them or let the first one leave before the second one enters"));
+            }
         }
         return errors;
     }
+
+    static async Task<List<ValidationError>> LintContrastAsync(PlayerSession session, IReadOnlyList<(double Time, IReadOnlyList<FrameText> Texts)> frames)
+    {
+        var errors = new List<ValidationError>();
+        var runs = new Dictionary<string, int>();
+        for (var i = 0; i < frames.Count; i += ContrastEvery)
+        {
+            var (time, texts) = frames[i];
+            var shown = texts.Where(t => t.Id is not null && t.Opacity >= VisibleOpacity && t.Luminance is not null).ToList();
+            var low = new HashSet<string>();
+            if (shown.Count > 0)
+            {
+                var backgrounds = await session.BackgroundLuminanceAsync(time, shown);
+                for (var k = 0; k < shown.Count; k++)
+                {
+                    if (backgrounds[k] is not { } background || runs.GetValueOrDefault(shown[k].Id!) < 0)
+                        continue;
+                    var ratio = Contrast(shown[k].Luminance!.Value, background);
+                    if (ratio >= MinContrast)
+                        continue;
+                    low.Add(shown[k].Id!);
+                    var run = runs.GetValueOrDefault(shown[k].Id!) + 1;
+                    runs[shown[k].Id!] = run;
+                    if (run < ContrastSustained)
+                        continue;
+                    errors.Add(new($"#{shown[k].Id}", "text.contrast", $"at {Seconds(time)} s text \"{shown[k].Text}\" has contrast {ratio.ToString("0.0", CultureInfo.InvariantCulture)}:1 with what is behind it, it must be at least {Seconds(MinContrast)}:1; change the text color, darken or lighten the background under it, or put the text on a plate"));
+                    runs[shown[k].Id!] = -1;
+                }
+            }
+            foreach (var id in runs.Where(r => r.Value > 0 && !low.Contains(r.Key)).Select(r => r.Key).ToList())
+                runs[id] = 0;
+        }
+        return errors;
+    }
+
+    static double Contrast(double a, double b) => (Math.Max(a, b) + 0.05) / (Math.Min(a, b) + 0.05);
+
+    static bool Related(FrameText a, FrameText b) =>
+        (a.Ancestors ?? []).Contains(b.Id) || (b.Ancestors ?? []).Contains(a.Id);
+
+    static bool Intersect(FrameText a, FrameText b) =>
+        Math.Min(a.X + a.Width, b.X + b.Width) - Math.Max(a.X, b.X) > OverlapTolerance
+        && Math.Min(a.Y + a.Height, b.Y + b.Height) - Math.Max(a.Y, b.Y) > OverlapTolerance;
 
     static bool Outside(FrameText text, (double Left, double Top, double Right, double Bottom) safe, bool horizontal) =>
         text.Y < safe.Top - Tolerance || text.Y + text.Height > safe.Bottom + Tolerance

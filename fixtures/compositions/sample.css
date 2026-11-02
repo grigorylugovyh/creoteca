@@ -1,0 +1,11 @@
+#stage { background: #0F2A1F; color: #F4F7F2; font-family: "Onest", sans-serif; }
+#stage > * { position: absolute; }
+.bg { inset: 0; background: radial-gradient(circle at 30% 30%, #2E6B4A, #0F2A1F 70%); }
+.photo { inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; }
+.shade { inset: 0; background: linear-gradient(180deg, rgba(15, 42, 31, 0.3), rgba(15, 42, 31, 0.9)); opacity: 0; }
+.hook { left: 108px; top: 320px; width: 740px; margin: 0; font: 700 96px/1.1 "Unbounded", sans-serif; }
+.price { left: 108px; top: 700px; font: 700 104px/1 "Unbounded", sans-serif; color: #7BD389; opacity: 0; }
+.brand { left: 108px; top: 900px; width: 740px; font: 700 96px/1.05 "Manrope", sans-serif; opacity: 0; }
+.cta { left: 108px; top: 1150px; padding: 28px 48px; border-radius: 999px; background: #7BD389; color: #0F2A1F; font: 700 56px/1 "Manrope", sans-serif; opacity: 0; }
+.ticker { left: -60px; right: -60px; top: 1310px; height: 110px; background: #F4F7F2; overflow: hidden; }
+.track { display: flex; width: max-content; white-space: nowrap; font: 700 52px/110px "Unbounded", sans-serif; color: #0F2A1F; }

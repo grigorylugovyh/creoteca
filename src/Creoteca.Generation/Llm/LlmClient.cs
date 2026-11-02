@@ -12,12 +12,14 @@ public sealed class LlmClient(IChatClient chat, ModelCatalog catalog)
 {
     public ModelCatalog Catalog { get; } = catalog;
 
-    public async Task<LlmReply> CompleteAsync(IList<ChatMessage> messages, string model, JsonElement? schema, double temperature, bool jsonMode = false)
+    public async Task<LlmReply> CompleteAsync(IList<ChatMessage> messages, string model, JsonElement? schema, double temperature, bool jsonMode = false, int? maxOutputTokens = null, string? reasoningEffort = null)
     {
         var options = new ChatOptions
         {
             ModelId = model,
             Temperature = (float)temperature,
+            MaxOutputTokens = maxOutputTokens,
+            RawRepresentationFactory = reasoningEffort is null ? null : _ => new OpenAI.Chat.ChatCompletionOptions { ReasoningEffortLevel = new OpenAI.Chat.ChatReasoningEffortLevel(reasoningEffort) },
             ResponseFormat = schema is { } s ? ChatResponseFormat.ForJsonSchema(s, "response") : jsonMode ? ChatResponseFormat.Json : null,
         };
 

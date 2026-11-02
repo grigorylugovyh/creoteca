@@ -55,6 +55,8 @@ public sealed partial class Workspace(IConfiguration config)
         string? full = null;
         if (path.StartsWith("doc/") && workspace.ProjectRoot(scope) is { } project)
             full = PlayerFiles.Resolve(project, path["doc/".Length..]);
+        else if (path.StartsWith("assets/") && workspace.ProjectRoot(scope) is { } compositionProject)
+            full = PlayerFiles.Resolve(compositionProject, path);
         else if (path.StartsWith("fonts/") || path.StartsWith("icons/"))
             full = PlayerFiles.Resolve(PlayerFiles.LibraryRoot, path);
         return full is null ? Results.NotFound() : Results.File(full, PlayerFiles.ContentTypeOf(full), enableRangeProcessing: true);

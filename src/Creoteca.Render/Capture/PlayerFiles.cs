@@ -4,7 +4,7 @@ public sealed record PlayerFile(byte[] Bytes, string ContentType);
 
 public static class PlayerFiles
 {
-    static readonly HashSet<string> Names = ["player.html", "player.css", "player.js"];
+    static readonly HashSet<string> Names = ["player.html", "player.css", "player.js", "fonts.js", "composition.html", "composition.js", "vendor/gsap/gsap.min.js", "vendor/gsap/SplitText.min.js"];
 
     static readonly Dictionary<string, string> ContentTypes = new(StringComparer.OrdinalIgnoreCase)
     {

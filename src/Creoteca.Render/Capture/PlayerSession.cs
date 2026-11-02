@@ -1,4 +1,7 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
 using System.Text.RegularExpressions;
+using Creoteca.Render.Model;
 using Microsoft.Playwright;
 
 namespace Creoteca.Render.Capture;
@@ -21,7 +24,23 @@ public sealed partial class PlayerSession : IAsyncDisposable
 
     public RenderTarget Target { get; }
 
+    public ConcurrentQueue<string> BlockedRequests { get; } = new();
+
     public static async Task<PlayerSession> OpenAsync(string documentJson, string assetRoot, RenderTarget target)
+    {
+        var session = await LaunchAsync(assetRoot, target, "player.html");
+        await session.page.EvaluateAsync("([d, t]) => window.__creoteca.load(JSON.parse(d), JSON.parse(t))", new[] { documentJson, target.PlayerJson() });
+        return session;
+    }
+
+    public static async Task<PlayerSession> OpenCompositionAsync(Composition composition, string assetRoot, RenderTarget target)
+    {
+        var session = await LaunchAsync(assetRoot, target, "composition.html");
+        await session.page.EvaluateAsync("([c, t]) => window.__creoteca.load(JSON.parse(c), JSON.parse(t))", new[] { composition.ToJson(), target.PlayerJson() });
+        return session;
+    }
+
+    static async Task<PlayerSession> LaunchAsync(string assetRoot, RenderTarget target, string pageName)
     {
         var playwright = await Playwright.CreateAsync();
         var browser = await playwright.Chromium.LaunchAsync(new()
@@ -36,9 +55,8 @@ public sealed partial class PlayerSession : IAsyncDisposable
         });
         var session = new PlayerSession(playwright, browser, page, target);
 
-        await page.RouteAsync("**/*", route => Serve(route, assetRoot));
-        await page.GotoAsync($"{Origin}/player.html");
-        await page.EvaluateAsync("([d, t]) => window.__creoteca.load(JSON.parse(d), JSON.parse(t))", new[] { documentJson, target.PlayerJson() });
+        await page.RouteAsync("**/*", route => Serve(route, assetRoot, session.BlockedRequests));
+        await page.GotoAsync($"{Origin}/{pageName}");
         return session;
     }
 
@@ -52,6 +70,18 @@ public sealed partial class PlayerSession : IAsyncDisposable
 
     public Task<T> EvaluateAsync<T>(string expression, object? arg = null) => page.EvaluateAsync<T>(expression, arg);
 
+    public async Task<IReadOnlyList<FrameText>> InspectAsync(double seconds)
+    {
+        var texts = await page.EvaluateAsync<JsonElement>("s => window.__creoteca.inspect(s)", seconds);
+        return texts.Deserialize<List<FrameText>>(JsonSerializerOptions.Web)!;
+    }
+
+    public async Task<IReadOnlyList<RuntimeError>> RuntimeErrorsAsync()
+    {
+        var errors = await page.EvaluateAsync<JsonElement>("() => window.__creoteca.errors()");
+        return errors.Deserialize<List<RuntimeError>>(JsonSerializerOptions.Web)!;
+    }
+
     public async Task RenderFramesAsync(int startFrame, int endFrame, Func<byte[], Task> sink)
     {
         for (var i = startFrame; i < endFrame; i++)
@@ -64,15 +94,21 @@ public sealed partial class PlayerSession : IAsyncDisposable
         playwright.Dispose();
     }
 
-    static Task Serve(IRoute route, string assetRoot)
+    static Task Serve(IRoute route, string assetRoot, ConcurrentQueue<string> blocked)
     {
         var uri = new Uri(route.Request.Url);
         if (!route.Request.Url.StartsWith(Origin + "/"))
+        {
+            if (!route.Request.Url.StartsWith("data:"))
+                blocked.Enqueue(route.Request.Url);
             return route.AbortAsync();
+        }
 
         var path = Uri.UnescapeDataString(uri.AbsolutePath).TrimStart('/');
         if (path.StartsWith("doc/"))
             return ServeFile(route, PlayerFiles.Resolve(assetRoot, path["doc/".Length..]));
+        if (path.StartsWith("assets/"))
+            return ServeFile(route, PlayerFiles.Resolve(assetRoot, path));
         if (path.StartsWith("fonts/") || path.StartsWith("icons/"))
             return ServeFile(route, PlayerFiles.Resolve(PlayerFiles.LibraryRoot, path));
 
@@ -113,3 +149,7 @@ public sealed partial class PlayerSession : IAsyncDisposable
     private static partial Regex RangePattern();
 
 }
+
+public sealed record FrameText(string? Id, string? Role, string Text, double X, double Y, double Width, double Height, double FontSize, double Opacity);
+
+public sealed record RuntimeError(string Code, string Message);

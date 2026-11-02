@@ -8,6 +8,6 @@ namespace Creoteca.Generation.Llm;
 public static class OpenRouterChat
 {
     public static IChatClient Create(OpenRouterOptions options, string apiKey) =>
-        new OpenAI.Chat.ChatClient(options.Models.First().Id, new ApiKeyCredential(apiKey), new OpenAIClientOptions { Endpoint = new Uri(options.BaseUrl) })
+        new OpenAI.Chat.ChatClient(options.Models.First().Id, new ApiKeyCredential(apiKey), new OpenAIClientOptions { Endpoint = new Uri(options.BaseUrl), NetworkTimeout = TimeSpan.FromMinutes(5) })
             .AsIChatClient();
 }

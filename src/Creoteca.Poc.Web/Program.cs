@@ -54,7 +54,11 @@ app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages:
 app.UseAntiforgery();
 
 app.MapStaticAssets();
-app.MapGet("/preview/{scope}/{**path}", (string scope, string path, Workspace workspace) => Workspace.Preview(scope, path, workspace));
+app.MapGet("/preview/{scope}/{**path}", (string scope, string path, Workspace workspace, HttpResponse response) =>
+{
+    response.Headers.AccessControlAllowOrigin = "*";
+    return Workspace.Preview(scope, path, workspace);
+});
 app.MapGet("/run-files/{runId}/{file}", (string runId, string file, Workspace workspace) =>
     file is "illustration.svg" or "output.json" && PlayerFiles.Resolve(workspace.RunsRoot, $"{runId}/{file}") is { } path && !runId.Contains("..")
         ? Results.File(path, PlayerFiles.ContentTypeOf(path))

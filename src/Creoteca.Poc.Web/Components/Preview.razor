@@ -4,7 +4,7 @@
 @implements IAsyncDisposable
 
 <div class="preview-box" style="width: @Px(Width * scale)px; height: @Px(Height * scale)px">
-    <iframe id="@FrameId" @ref="frame" src="/preview/@Scope/player.html" title="preview"
+    <iframe id="@FrameId" @ref="frame" src="/preview/@Scope/@Page" title="preview" sandbox="@(Page == "composition.html" ? "allow-scripts" : null)"
             style="width: @(Width)px; height: @(Height)px; transform: scale(@Px(scale))"></iframe>
     @if (ShowSafeZones && target is not null)
     {
@@ -21,6 +21,7 @@
 @code {
     [Parameter, EditorRequired] public string Scope { get; set; } = "fixtures";
     [Parameter] public bool ShowSafeZones { get; set; }
+    [Parameter] public string Page { get; set; } = "player.html";
     [Parameter] public string FrameId { get; set; } = "preview-frame";
     [Parameter] public double MaxHeight { get; set; } = 640;
 

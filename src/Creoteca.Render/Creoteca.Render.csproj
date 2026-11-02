@@ -16,6 +16,11 @@
     <EmbeddedResource Include="Player\player.html" LogicalName="Creoteca.Render.Player.player.html" />
     <EmbeddedResource Include="Player\player.css" LogicalName="Creoteca.Render.Player.player.css" />
     <EmbeddedResource Include="Player\player.js" LogicalName="Creoteca.Render.Player.player.js" />
+    <EmbeddedResource Include="Player\fonts.js" LogicalName="Creoteca.Render.Player.fonts.js" />
+    <EmbeddedResource Include="Player\composition.html" LogicalName="Creoteca.Render.Player.composition.html" />
+    <EmbeddedResource Include="Player\composition.js" LogicalName="Creoteca.Render.Player.composition.js" />
+    <EmbeddedResource Include="Player\vendor\gsap\gsap.min.js" LogicalName="Creoteca.Render.Player.vendor/gsap/gsap.min.js" />
+    <EmbeddedResource Include="Player\vendor\gsap\SplitText.min.js" LogicalName="Creoteca.Render.Player.vendor/gsap/SplitText.min.js" />
   </ItemGroup>
 
   <ItemGroup>

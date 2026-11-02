@@ -16,7 +16,9 @@ public sealed record StageCall(
     double Temperature = 0.7,
     int MaxFixAttempts = 2,
     JsonElement? Schema = null,
-    bool JsonMode = false);
+    bool JsonMode = false,
+    int? MaxOutputTokens = null,
+    string? ReasoningEffort = null);
 
 public sealed record StageCheck<T>(T? Value, IReadOnlyList<string> Errors);
 
@@ -39,7 +41,7 @@ public sealed class StageRunner(LlmClient llm, RunStore runs)
 
         for (var attempt = 0; attempt <= call.MaxFixAttempts; attempt++)
         {
-            var reply = await llm.CompleteAsync(messages, call.Model, call.Schema, call.Temperature, call.JsonMode);
+            var reply = await llm.CompleteAsync(messages, call.Model, call.Schema, call.Temperature, call.JsonMode, call.MaxOutputTokens, call.ReasoningEffort);
             StageCheck<T> result;
             try
             {

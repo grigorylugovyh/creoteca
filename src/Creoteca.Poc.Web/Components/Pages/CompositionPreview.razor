@@ -1,0 +1,38 @@
+@page "/composition-preview"
+@using Creoteca.Render.Model
+@using Creoteca.Render.Platforms
+@inject Workspace Workspace
+
+<PageTitle>Композиция</PageTitle>
+
+<h1>Композиция @Source</h1>
+
+@if (error is not null)
+{
+    <p class="error">@error</p>
+}
+<Preview @ref="preview" Scope="@(Source ?? "missing")" Page="composition.html" ShowSafeZones="true" />
+
+@code {
+    [SupplyParameterFromQuery(Name = "source")] public string? Source { get; set; }
+
+    Preview? preview;
+    string? error;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || preview is null)
+            return;
+        var file = Source is null ? null : Workspace.ProjectRoot(Source) is { } project ? Path.Combine(project, "composition.json") : null;
+        if (file is null || !File.Exists(file))
+        {
+            error = "Композиция не найдена";
+            StateHasChanged();
+            return;
+        }
+        var json = File.ReadAllText(file);
+        var composition = Composition.Parse(json);
+        var target = RenderTargets.Resolve(new Targets(["vk"], [composition.Format], [composition.Duration]), PlatformProfiles.Default).Targets.Single();
+        await preview.ShowAsync(json, target);
+    }
+}

@@ -11,6 +11,7 @@ public sealed class FakeLlm(string repliesRoot) : IChatClient
         ("стратег", "brief"),
         ("креативный директор", "concepts"),
         ("сценарист", "script"),
+        ("фронтенд-разработчик", "composition"),
         ("моушн-дизайнер", "scene-plan"),
         ("иллюстратор", "illustration"),
     ];

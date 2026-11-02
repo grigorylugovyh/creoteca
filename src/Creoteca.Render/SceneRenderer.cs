@@ -28,6 +28,19 @@ public static class SceneRenderer
         await encoder.CompleteAsync();
     }
 
+    public static async Task RenderCompositionAsync(string compositionJson, string assetRoot, RenderTarget target, string outputPath)
+    {
+        var composition = Composition.Parse(compositionJson);
+        await using var session = await PlayerSession.OpenCompositionAsync(composition, assetRoot, target);
+        var errors = await CompositionLinter.LintAsync(session, composition);
+        if (errors.Count > 0)
+            throw new InvalidDocumentException(errors);
+
+        await using var encoder = Mp4Encoder.Start(outputPath, target, null);
+        await session.RenderFramesAsync(0, target.FrameCount, encoder.WriteFrameAsync);
+        await encoder.CompleteAsync();
+    }
+
     static string? FindTrack(string? directory, string id) =>
         directory is not null && Directory.Exists(directory)
             ? Directory.GetFiles(directory, $"{id}.*").FirstOrDefault(f => TrackExtensions.Contains(Path.GetExtension(f).ToLowerInvariant()))

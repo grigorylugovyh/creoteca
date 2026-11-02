@@ -23,7 +23,7 @@ return args.FirstOrDefault() switch
     "models" => await Models(config),
     "ingest" when args.Length >= 2 => await Ingest(config, args[1], Option(args, "--model"), Materials(args)),
     "generate" when args.Length >= 2 => await Generate(config, args),
-    "brief" or "concepts" or "script" or "review" or "scene-plan" or "illustrate" when args.Length >= 2 => await Creative(config, args, args[0], args[1], Option(args, "--model"), Option(args, "--concept"), Option(args, "--duration")),
+    "brief" or "concepts" or "script" or "review" or "scene-plan" or "illustrate" or "compose" when args.Length >= 2 => await Creative(config, args, args[0], args[1], Option(args, "--model"), Option(args, "--concept"), Option(args, "--duration")),
     _ => Usage(),
 };
 
@@ -96,6 +96,15 @@ static async Task<int> Creative(IConfiguration config, string[] args, string sta
             var r = await new ScenePlanStage(runner, prompts).RunAsync(
                 runs.LoadInput<SiteFacts>(sourceRun, "facts"), runs.LoadInput<Brief>(sourceRun, "brief"), script, targets, sourceRun, model ?? stageModels[ScenePlanStage.StageName]);
             result = (r.Success, r.RunId, r.Cost, r.Errors, r.Value is null ? null : new { r.Value.ProjectDirectory, r.Value.FreeformNotes });
+            break;
+        }
+        case "compose":
+        {
+            var duration = int.Parse(durationArg ?? runs.LoadInput<int>(sourceRun, "targetDuration").ToString());
+            var target = RenderTargets.Resolve(new Creoteca.Render.Model.Targets([Option(args, "--platform") ?? "vk"], [Option(args, "--format") ?? "9x16"], [duration]), PlatformProfiles.Default).Targets.Single();
+            var r = await new CompositionStage(runner, prompts).RunAsync(
+                runs.LoadInput<SiteFacts>(sourceRun, "facts"), runs.LoadInput<Brief>(sourceRun, "brief"), runs.LoadOutput<VideoScript>(sourceRun), target, sourceRun, model ?? stageModels[CompositionStage.StageName]);
+            result = (r.Success, r.RunId, r.Cost, r.Errors, r.Value is null ? null : new { r.Value.ProjectDirectory });
             break;
         }
         case "illustrate":
@@ -202,6 +211,7 @@ static int Usage()
 {
     Console.Error.WriteLine("Usage:");
     Console.Error.WriteLine("  creoteca render <document.json> <output-dir> [music-dir]");
+    Console.Error.WriteLine("  creoteca render <composition.json> <output-dir> [platform]");
     Console.Error.WriteLine("  creoteca models");
     Console.Error.WriteLine("  creoteca ingest <url | snapshot-dir> [--materials file] [--model id]");
     Console.Error.WriteLine("  creoteca brief <ingest-run> [--model id]");
@@ -210,12 +220,15 @@ static int Usage()
     Console.Error.WriteLine("  creoteca scene-plan <script-run> [--platforms yandex-direct,vk] [--formats 1x1,9x16] [--duration 15,30] [--model id]");
     Console.Error.WriteLine("  creoteca review <script-run> [--model id]");
     Console.Error.WriteLine("  creoteca illustrate <scene-plan-run> [--model id]");
+    Console.Error.WriteLine("  creoteca compose <script-run> [--platform vk] [--format 9x16] [--duration 15] [--model id]");
     Console.Error.WriteLine("  creoteca generate <url | snapshot-dir> [--concept 1..3] [--platforms ...] [--formats ...] [--duration 15,30] [--materials file] [--models Stage=id,...] [--render]");
     return 1;
 }
 
 static async Task<int> Render(string documentArg, string outputArg, string? musicArg)
 {
+    if (Path.GetFileName(documentArg) == "composition.json")
+        return await RenderComposition(documentArg, outputArg, musicArg ?? "vk");
     var documentPath = Path.GetFullPath(documentArg);
     var outputDir = Path.GetFullPath(outputArg);
     var musicDir = musicArg is null ? null : Path.GetFullPath(musicArg);
@@ -242,6 +255,32 @@ static async Task<int> Render(string documentArg, string outputArg, string? musi
             failed |= problems.Count > 0;
         }
         return failed ? 3 : 0;
+    }
+    catch (InvalidDocumentException e)
+    {
+        Console.Error.WriteLine(e.Message);
+        return 2;
+    }
+}
+
+static async Task<int> RenderComposition(string compositionArg, string outputArg, string platform)
+{
+    var compositionPath = Path.GetFullPath(compositionArg);
+    var json = File.ReadAllText(compositionPath);
+    var composition = Composition.Parse(json);
+    var profiles = PlatformProfiles.Default;
+    var target = RenderTargets.Resolve(new Creoteca.Render.Model.Targets([platform], [composition.Format], [composition.Duration]), profiles).Targets.Single();
+    var output = Path.Combine(Path.GetFullPath(outputArg), target.FileName);
+    try
+    {
+        var started = DateTime.UtcNow;
+        await SceneRenderer.RenderCompositionAsync(json, Path.GetDirectoryName(compositionPath)!, target, output);
+        var info = await MediaProbe.ProbeAsync(output);
+        var problems = MediaCheck.Check(info, target, profiles.Get(target.Platform));
+        Console.WriteLine($"{output}: {info.VideoCodec} {info.PixelFormat} {info.Width}x{info.Height} {info.Fps} fps {info.Duration:0.00} s, audio {info.AudioCodec}, {info.SizeBytes / 1024} KB, rendered in {(DateTime.UtcNow - started).TotalSeconds:0.0} s");
+        foreach (var problem in problems)
+            Console.WriteLine($"  profile check failed: {problem}");
+        return problems.Count > 0 ? 3 : 0;
     }
     catch (InvalidDocumentException e)
     {

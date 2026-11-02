@@ -53,6 +53,19 @@ public class StageRunnerTests
     }
 
     [Fact]
+    public async Task ReasoningEffortAndOutputLimitReachTheModel()
+    {
+        var chat = new FakeChatClient("""{"title":"Бриф","count":3}""");
+
+        await new StageRunner(new LlmClient(chat, Catalog), new RunStore(RunsRoot())).RunAsync(Call() with { ReasoningEffort = "low", MaxOutputTokens = 24000 }, Check);
+
+        var options = chat.Calls[0].Options!;
+        Assert.Equal(24000, options.MaxOutputTokens);
+        var raw = Assert.IsType<OpenAI.Chat.ChatCompletionOptions>(options.RawRepresentationFactory!(chat));
+        Assert.Equal(OpenAI.Chat.ChatReasoningEffortLevel.Low, raw.ReasoningEffortLevel);
+    }
+
+    [Fact]
     public async Task ParseErrorIsRecordedAndFixed()
     {
         var chat = new FakeChatClient("это не JSON", "```json\n{\"title\":\"Бриф\",\"count\":1}\n```");

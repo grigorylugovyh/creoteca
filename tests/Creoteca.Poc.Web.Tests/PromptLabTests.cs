@@ -30,6 +30,56 @@ public class PromptLabTests(WebApp app)
         }));
     }
 
+    const string ScriptRun = "20260102-100000-script-b00002";
+
+    void SeedScriptRun()
+    {
+        SeedIngestRun();
+        var dir = Path.Combine(app.RunsRoot, ScriptRun);
+        if (Directory.Exists(dir))
+            return;
+        Directory.CreateDirectory(dir);
+        var fake = Repo.Path("fixtures/fake-llm");
+        File.WriteAllText(Path.Combine(dir, "run.json"), JsonSerializer.Serialize(new
+        {
+            schemaVersion = 1, runId = ScriptRun, stage = "Script", promptName = "default", promptVersion = 3,
+            model = "anthropic/claude-haiku-5.5", temperature = 0.7, startedAt = DateTimeOffset.Parse("2026-01-02T10:00:00Z"),
+            status = "succeeded", totalCost = 0.002m, attempts = Array.Empty<object>(),
+        }));
+        File.WriteAllText(Path.Combine(dir, "input.json"),
+            $"{{\"facts\": {File.ReadAllText(Path.Combine(app.RunsRoot, IngestRun, "output.json"))}, \"brief\": {File.ReadAllText(Path.Combine(fake, "brief.txt"))}, \"targetDuration\": 15}}");
+        File.WriteAllText(Path.Combine(dir, "output.json"), File.ReadAllText(Path.Combine(fake, "script.txt")));
+    }
+
+    [Fact]
+    public async Task ComposesFromScriptAndPreviewsInSandbox()
+    {
+        SeedScriptRun();
+        var page = await app.OpenAsync("/prompt-lab");
+
+        await page.SelectOptionAsync("#stage", "Composition");
+        await page.WaitForSelectorAsync($"#input option[value='{ScriptRun}']", new() { State = Microsoft.Playwright.WaitForSelectorState.Attached });
+        await page.SelectOptionAsync("#input", ScriptRun);
+        await page.CheckAsync("input[data-prompt='default.v1']");
+        await page.CheckAsync("input[data-model='anthropic/claude-haiku-5.5']");
+        await page.ClickAsync("#run");
+        await page.WaitForSelectorAsync("#results tr[data-status=ok] a.preview", new() { Timeout = 60_000 });
+        var href = await page.Locator("#results tr[data-status=ok] a.preview").GetAttributeAsync("href");
+
+        var preview = await app.OpenAsync("/" + href);
+        await preview.WaitForFunctionAsync("() => document.querySelector('#time').max === '15'", null, new() { Timeout = 30_000 });
+        var frame = preview.Frames.Single(f => f.Url.EndsWith("/composition.html"));
+        var headline = await frame.EvaluateAsync<string>("() => document.querySelector('[data-role=headline]').textContent");
+        var parent = await frame.EvaluateAsync<string>("() => { try { return String(window.parent.document.title); } catch (e) { return 'blocked'; } }");
+        await preview.EvalOnSelectorAsync("#time", "e => { e.value = '14'; e.dispatchEvent(new Event('input', { bubbles: true })); }");
+        await preview.WaitForFunctionAsync("() => document.querySelector('#time-label').textContent.startsWith('13.99')");
+        await frame.WaitForFunctionAsync("() => getComputedStyle(document.querySelector('[data-role=brand]')).opacity === '1'");
+
+        Assert.Equal("Растения снова засыхают?", headline);
+        Assert.Equal("blocked", parent);
+        Assert.Equal("allow-scripts", await preview.Locator("#preview-frame").GetAttributeAsync("sandbox"));
+    }
+
     [Fact]
     public async Task ComparesTwoPromptsOnTwoModels()
     {

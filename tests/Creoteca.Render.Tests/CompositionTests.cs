@@ -1,0 +1,152 @@
+using Creoteca.Render.Capture;
+using Creoteca.Render.Encoding;
+using Creoteca.Render.Model;
+using Creoteca.Render.Platforms;
+using Creoteca.Render.Validation;
+
+namespace Creoteca.Render.Tests;
+
+public class CompositionTests
+{
+    static Composition Sample(string format = "9x16", int duration = 15) => new(
+        format,
+        duration,
+        File.ReadAllText(Repo.Path("fixtures/compositions/sample.html")),
+        File.ReadAllText(Repo.Path("fixtures/compositions/sample.css")),
+        File.ReadAllText(Repo.Path("fixtures/compositions/sample.js")));
+
+    static Task<PlayerSession> Open(Composition composition, int duration = 15) =>
+        PlayerSession.OpenCompositionAsync(composition, Repo.Path("fixtures/scenes"), TestTargets.Get("vk", "9x16", duration));
+
+    static async Task<List<ValidationError>> Lint(Composition composition)
+    {
+        await using var session = await Open(composition);
+        return await CompositionLinter.LintAsync(session, composition);
+    }
+
+    [Fact]
+    public void RoundTripsThroughJson()
+    {
+        var sample = Sample();
+
+        Assert.Equal(sample, Composition.Parse(sample.ToJson()));
+    }
+
+    [Fact]
+    public async Task SameTimeGivesSameFrameWhateverTheSeekHistory()
+    {
+        await using var session = await Open(Sample());
+        double[] times = [6.0, 0, 4.5, 12, 4.5, 6.0, 0];
+        var frames = new Dictionary<double, byte[]>();
+
+        foreach (var t in times)
+        {
+            var frame = await session.CaptureAsync(t);
+            if (frames.TryGetValue(t, out var first))
+                Assert.Equal(0, FrameAssert.DifferentPixelRatio(first, frame));
+            else
+                frames[t] = frame;
+        }
+    }
+
+    [Fact]
+    public async Task RandomIsSeeded()
+    {
+        var composition = new Composition("9x16", 15, "<div class=\"r\" data-id=\"r\"></div>", ".r { position: absolute; left: 200px; top: 600px; font-size: 60px; color: #fff; }",
+            "Creative.timeline(() => { document.querySelector('.r').textContent = String(Math.random()) + Date.now(); });");
+
+        var texts = new List<string>();
+        foreach (var _ in new[] { 1, 2 })
+        {
+            await using var session = await Open(composition);
+            texts.Add((await session.InspectAsync(0)).Single(t => t.Id == "r").Text);
+        }
+
+        Assert.Equal(texts[0], texts[1]);
+    }
+
+    [Fact]
+    public async Task InspectReportsVisibleTextWithIdsRolesAndEffectiveSize()
+    {
+        await using var session = await Open(Sample());
+
+        var start = await session.InspectAsync(0);
+        var offer = await session.InspectAsync(6.5);
+        var end = await session.InspectAsync(14);
+
+        var hook = start.Single(t => t.Id == "hook");
+        Assert.Equal("headline", hook.Role);
+        Assert.Equal("Листья желтеют?", hook.Text);
+        Assert.Equal(1, hook.Opacity, 2);
+        Assert.InRange(hook.FontSize, 94, 98);
+        Assert.DoesNotContain(start, t => t.Id == "price");
+        Assert.DoesNotContain(offer, t => t.Id == "hook");
+        Assert.Equal("от 490 ₽", offer.Single(t => t.Id == "price").Text);
+        Assert.Contains(end, t => t.Id == "brand" && t.Role == "brand");
+        Assert.Contains(end, t => t.Id == "cta" && t.Role == "cta");
+    }
+
+    [Fact]
+    public async Task SampleCompositionPassesLinter()
+    {
+        Assert.Empty(await Lint(Sample()));
+    }
+
+    public static TheoryData<string, string, string, string, string> Broken => new()
+    {
+        { "", "", "throw new Error('boom');", "composition.error", "js" },
+        { "", "", "gsap.to('.hook', { x: 50, duration: 1 });", "composition.stray", "js" },
+        { "<img src=\"https://example.com/a.png\" alt=\"\">", "", "", "composition.network", "html" },
+        { "<div class=\"loose\">Без идентификатора</div>", ".loose { left: 200px; top: 600px; font-size: 60px; }", "", "text.id", "html" },
+        { "", ".brand { left: 20px; }", "", "safeZone.violation", "#brand" },
+        { "", ".cta { font-size: 24px; }", "", "text.small", "#cta" },
+    };
+
+    [Theory]
+    [MemberData(nameof(Broken))]
+    public async Task LinterReportsBrokenComposition(string html, string css, string js, string code, string path)
+    {
+        var sample = Sample();
+        var broken = sample with { Html = sample.Html + html, Css = sample.Css + css, Js = sample.Js + js };
+
+        var errors = await Lint(broken);
+
+        Assert.Contains(errors, e => e.Code == code && e.Path == path);
+    }
+
+    [Fact]
+    public async Task LinterReportsWrongFormat()
+    {
+        var composition = Sample(format: "1x1");
+
+        var errors = await Lint(composition);
+
+        Assert.Contains(errors, e => e.Code == "composition.format");
+    }
+
+    [Fact]
+    public async Task RendersCompositionToMp4MatchingProfile()
+    {
+        var target = TestTargets.Get("vk", "9x16", 5);
+        var output = Path.Combine(Path.GetTempPath(), $"creoteca-{Guid.NewGuid():N}", target.FileName);
+
+        await SceneRenderer.RenderCompositionAsync(Sample(duration: 5).ToJson(), Repo.Path("fixtures/scenes"), target, output);
+
+        var info = await MediaProbe.ProbeAsync(output);
+        Assert.Equal(5, info.Duration, 1);
+        Assert.Empty(MediaCheck.Check(info, target, TestTargets.Profiles.Get("vk")));
+    }
+
+    [Fact]
+    public async Task BrokenCompositionIsNotRendered()
+    {
+        var target = TestTargets.Get("vk", "9x16", 5);
+        var output = Path.Combine(Path.GetTempPath(), $"creoteca-{Guid.NewGuid():N}", "broken.mp4");
+        var sample = Sample(duration: 5);
+
+        var error = await Assert.ThrowsAsync<InvalidDocumentException>(() => SceneRenderer.RenderCompositionAsync((sample with { Js = sample.Js + "throw new Error('boom');" }).ToJson(), Repo.Path("fixtures/scenes"), target, output));
+
+        Assert.Contains(error.Errors, e => e.Code == "composition.error");
+        Assert.False(File.Exists(output));
+    }
+}

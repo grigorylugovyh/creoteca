@@ -4,6 +4,7 @@ using Creoteca.Generation.Llm;
 using Creoteca.Generation.Prompts;
 using Creoteca.Generation.Stages;
 using Creoteca.Render.Model;
+using Creoteca.Render.Platforms;
 
 namespace Creoteca.Generation.Labs;
 
@@ -15,7 +16,7 @@ public sealed record LabSession(string Id, DateTimeOffset CreatedAt, LabInput In
 
 public sealed class PromptLab(StageRunner runner, PromptRegistry prompts, string root)
 {
-    public static readonly string[] Stages = ["Ingest", "Brief", "Concepts", "Script", "Review", "ScenePlan", "Illustration"];
+    public static readonly string[] Stages = ["Ingest", "Brief", "Concepts", "Script", "Review", "ScenePlan", "Illustration", "Composition"];
 
     static readonly JsonSerializerOptions Json = new(PromptJson.Options) { WriteIndented = true };
 
@@ -35,6 +36,7 @@ public sealed class PromptLab(StageRunner runner, PromptRegistry prompts, string
         "Review" => "Script",
         "ScenePlan" => "Script",
         "Illustration" => "ScenePlan",
+        "Composition" => "Script",
         _ => null,
     };
 
@@ -136,6 +138,14 @@ public sealed class PromptLab(StageRunner runner, PromptRegistry prompts, string
                     ?? throw new InvalidOperationException("The script has no steps with illustrations");
                 var scratch = Path.Combine(Root, "scratch", Guid.NewGuid().ToString("N"));
                 var r = await new IllustrationStage(runner, prompts).RunAsync(plan with { ProjectDirectory = scratch }, step, runs.LoadInput<SiteFacts>(source!, "facts").Colors, source!, model, template);
+                return (r.RunId, r.Success, r.Errors);
+            }
+            case "Composition":
+            {
+                var targets = input.Targets ?? new Targets(["vk"], ["9x16"], [runs.LoadInput<int>(source!, "targetDuration")]);
+                var target = RenderTargets.Resolve(new Targets([targets.Platforms[0]], [targets.Formats[0]], [targets.Durations[0]]), PlatformProfiles.Default).Targets.Single();
+                var r = await new CompositionStage(runner, prompts).RunAsync(
+                    runs.LoadInput<SiteFacts>(source!, "facts"), runs.LoadInput<Brief>(source!, "brief"), runs.LoadOutput<VideoScript>(source!), target, source!, model, template);
                 return (r.RunId, r.Success, r.Errors);
             }
             default:

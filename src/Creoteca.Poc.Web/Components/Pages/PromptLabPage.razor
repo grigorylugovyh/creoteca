@@ -116,6 +116,10 @@
                             {
                                 <a href="scene-lab?source=@cell.RunId" target="_blank">превью</a>
                             }
+                            @if (session.Input.Stage == "Composition" && cell.Success)
+                            {
+                                <a class="preview" href="composition-preview?source=@cell.RunId" target="_blank">превью</a>
+                            }
                         }
                     </td>
                 </tr>

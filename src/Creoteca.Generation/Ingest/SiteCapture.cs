@@ -220,6 +220,11 @@ public static class SiteCapture
                 break;
             if (candidate.Role == "content" && candidate.Url.Split('?')[0].EndsWith(".svg", StringComparison.OrdinalIgnoreCase) && areas.GetValueOrDefault(candidate.Url) < minArea)
                 continue;
+            if (AssetScreen.IsPlaceholder(candidate.Url))
+            {
+                warnings.Add($"skipped {candidate.Url}: placeholder");
+                continue;
+            }
             try
             {
                 var bytes = await http.DownloadAsync(new Uri(candidate.Url), options.MaxImageBytes);

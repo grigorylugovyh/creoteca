@@ -126,4 +126,22 @@ public class PageExtractorTests
     {
         Assert.Equal(expected, PageExtractor.ParsePrice(text));
     }
+
+    [Fact]
+    public void FindsImagesLinkingToOtherPages()
+    {
+        const string html = """
+            <html><body>
+              <a href="/tovar/geto-v2/zoom.jpg"><img src="/a.jpg" alt="Футболка / GETO v2"></a>
+              <a href="https://shop.example.com/tovar/geto-v2/#reviews"><img src="/b.jpg" alt="Отзыв"></a>
+              <a href="/tovar/itadori/"><picture><img src="/c.jpg" alt="Футболка / ITADORI"></picture></a>
+              <a href="https://other.example.com/x/"><img src="/d.jpg" alt="Партнёр"></a>
+              <img src="/e.png" alt="Схема размеров">
+            </body></html>
+            """;
+
+        var alts = PageExtractor.LinkedImageAlts(html, new Uri("https://shop.example.com/tovar/geto-v2/"));
+
+        Assert.Equal(["Футболка / ITADORI"], alts);
+    }
 }

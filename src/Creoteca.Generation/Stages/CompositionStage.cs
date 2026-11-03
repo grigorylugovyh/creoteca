@@ -48,7 +48,7 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
             {
                 ["brief"] = JsonSerializer.Serialize(brief, PromptJson.Options),
                 ["script"] = JsonSerializer.Serialize(script, PromptJson.Options),
-                ["assets"] = JsonSerializer.Serialize(images.Select(a => new { a.Id, Src = AssetPath(a), a.Role, a.Alt, a.Width, a.Height }), PromptJson.Options),
+                ["assets"] = JsonSerializer.Serialize(images.Select(a => new { a.Id, Src = AssetPath(a), a.Role, a.Alt, a.Description, a.Risk, a.Width, a.Height }), PromptJson.Options),
                 ["palette"] = $"фон {facts.Colors.Background}, текст {facts.Colors.Text}, акцент {facts.Colors.Accent}",
                 ["brand"] = facts.BrandName,
                 ["format"] = target.Format,

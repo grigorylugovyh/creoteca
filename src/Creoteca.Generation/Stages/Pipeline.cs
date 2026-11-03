@@ -31,7 +31,11 @@ public sealed class Pipeline(StageRunner runner, PromptRegistry prompts, IReadOn
 
         PipelineResult Fail(IReadOnlyList<string> errors) => new(false, stages, stages.Sum(s => s.Cost), null, errors);
 
-        var ingest = await new IngestStage(runner, prompts).RunAsync(snapshot, Model(IngestStage.StageName), materials: request.Materials);
+        var assets = await new AssetReviewStage(runner, prompts).RunAsync(snapshot, Model(AssetReviewStage.StageName));
+        if (!Record(AssetReviewStage.StageName, assets))
+            return Fail(assets.Errors);
+
+        var ingest = await new IngestStage(runner, prompts).RunAsync(assets.Value!, Model(IngestStage.StageName), materials: request.Materials);
         if (!Record(IngestStage.StageName, ingest))
             return Fail(ingest.Errors);
         var facts = ingest.Value!;

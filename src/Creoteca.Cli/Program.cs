@@ -232,7 +232,22 @@ static async Task<int> Ingest(IConfiguration config, string source, string? mode
         Console.WriteLine($"  {warning}");
 
     var runner = new StageRunner(llm, new RunStore(Path.Combine(root, "runs")));
-    var result = await new IngestStage(runner, new PromptRegistry(Path.Combine(root, "prompts"))).RunAsync(snapshot, model ?? stageModels["Ingest"], materials: materials);
+    var prompts = new PromptRegistry(Path.Combine(root, "prompts"));
+    var review = await new AssetReviewStage(runner, prompts).RunAsync(snapshot, stageModels[AssetReviewStage.StageName]);
+    Console.WriteLine($"assets {(review.RunId.Length > 0 ? $"run {review.RunId}" : "screened")}: {(review.Success ? "ok" : "failed")}, ${review.Cost:0.######}");
+    foreach (var error in review.Errors)
+        Console.WriteLine($"  {error}");
+    if (review.Value is not { } reviewed)
+        return 4;
+    reviewed.Save();
+    Console.WriteLine($"  kept {reviewed.Assets.Count}, rejected {reviewed.Rejected.Count}");
+    foreach (var asset in reviewed.Assets.Where(a => a.Description is not null))
+        Console.WriteLine($"  + {asset.Id}{(asset.Risk is null ? "" : $" [{asset.Risk}]")}: {asset.Description}");
+    foreach (var rejected in reviewed.Rejected)
+        Console.WriteLine($"  - {rejected.Id}: {rejected.Reason}");
+    snapshot = reviewed;
+
+    var result = await new IngestStage(runner, prompts).RunAsync(snapshot, model ?? stageModels["Ingest"], materials: materials);
     Console.WriteLine($"run {result.RunId}: {(result.Success ? "ok" : "failed")}, ${result.Cost:0.######}");
     if (result.Value is { } facts)
         Console.WriteLine($"  {facts.PageType} \"{facts.BrandName}\", {facts.Offers.Count} offers, {facts.Benefits.Count} benefits, product: {facts.Product?.Name ?? "-"} {facts.Product?.Price}, logo: {facts.LogoAssetId ?? "-"}, palette {facts.Colors.Background}/{facts.Colors.Text}/{facts.Colors.Accent}");

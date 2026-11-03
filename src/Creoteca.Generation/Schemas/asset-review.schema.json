@@ -1,0 +1,22 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["assets"],
+  "properties": {
+    "assets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "description", "verdict", "reason", "risk"],
+        "properties": {
+          "id": { "type": "string" },
+          "description": { "type": "string" },
+          "verdict": { "type": "string", "enum": ["keep", "reject"] },
+          "reason": { "type": ["string", "null"] },
+          "risk": { "type": ["string", "null"] }
+        }
+      }
+    }
+  }
+}

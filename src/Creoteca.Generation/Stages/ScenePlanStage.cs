@@ -112,7 +112,7 @@ public sealed class ScenePlanStage(StageRunner runner, PromptRegistry prompts)
                 ["blocks"] = BlockGuide.Describe(),
                 ["script"] = JsonSerializer.Serialize(script, PromptJson.Options),
                 ["brief"] = JsonSerializer.Serialize(brief, PromptJson.Options),
-                ["assets"] = JsonSerializer.Serialize(catalog.Select(a => new { a.Id, a.Kind, a.Role, a.Alt, a.Width, a.Height, a.Duration }), PromptJson.Options),
+                ["assets"] = JsonSerializer.Serialize(catalog.Select(a => new { a.Id, a.Kind, a.Role, a.Alt, a.Description, a.Risk, a.Width, a.Height, a.Duration }), PromptJson.Options),
                 ["formats"] = string.Join(", ", targets.Formats),
                 ["durations"] = string.Join(", ", targets.Durations),
             },

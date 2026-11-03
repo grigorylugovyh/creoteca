@@ -48,7 +48,7 @@ public sealed partial class IngestStage(StageRunner runner, PromptRegistry promp
             productMarkup = page.Product,
             colorCandidates = new[] { snapshot.Colors.Background, snapshot.Colors.Text, snapshot.Colors.Header, page.ThemeColor }
                 .Concat(snapshot.Colors.Candidates).OfType<string>().Distinct(),
-            images = snapshot.Assets.Where(a => a.Kind != "video").Select(a => new { a.Id, a.Role, a.Alt, a.Width, a.Height }),
+            images = snapshot.Assets.Where(a => a.Kind != "video").Select(a => new { a.Id, a.Role, a.Alt, a.Description, a.Width, a.Height }),
             videos = snapshot.Assets.Where(a => a.Kind == "video").Select(a => new { a.Id, a.Duration }),
         };
         var text = page.Text.Length > MaxPromptText ? page.Text[..MaxPromptText] : page.Text;

@@ -285,7 +285,7 @@ public sealed partial class ScriptStage(StageRunner runner, PromptRegistry promp
     {
         prompt ??= prompts.Latest("script", "default");
         var factsText = FactCheck.FactsText(facts);
-        var assets = facts.Assets.Select(a => new { a.Id, a.Kind, a.Role, a.Alt, a.Width, a.Height, a.Duration });
+        var assets = facts.Assets.Select(a => new { a.Id, a.Kind, a.Role, a.Alt, a.Description, a.Risk, a.Width, a.Height, a.Duration });
         var call = new StageCall(
             StageName,
             prompt,

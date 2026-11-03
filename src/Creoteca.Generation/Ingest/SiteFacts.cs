@@ -4,7 +4,9 @@ using Creoteca.Generation.Llm;
 
 namespace Creoteca.Generation.Ingest;
 
-public sealed record SiteAsset(string Id, string Kind, string Role, string File, string? Alt, int? Width, int? Height, double? Duration);
+public sealed record SiteAsset(string Id, string Kind, string Role, string File, string? Alt, int? Width, int? Height, double? Duration, string? Description = null, string? Risk = null);
+
+public sealed record RejectedAsset(string Id, string File, string Reason);
 
 public sealed record PageColors(string? Background, string? Text, string? Header, IReadOnlyList<string> Candidates);
 
@@ -20,6 +22,8 @@ public sealed record SiteSnapshot(string Url, string FinalUrl, DateTimeOffset Fe
     public string Directory { get; init; } = "";
 
     public List<string> Warnings { get; init; } = [];
+
+    public List<RejectedAsset> Rejected { get; init; } = [];
 
     public void Save()
     {

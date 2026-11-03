@@ -241,7 +241,7 @@
         snapshots = Directory.Exists(Workspace.SitesRoot)
             ? Directory.GetDirectories(Workspace.SitesRoot).Where(d => File.Exists(Path.Combine(d, "snapshot.json"))).Order().ToList()
             : [];
-        modelByStage = new[] { "Ingest", "Brief", "Concepts", "Script", "Review", "ScenePlan", "Illustration" }
+        modelByStage = new[] { "AssetReview", "Ingest", "Brief", "Concepts", "Script", "Review", "ScenePlan", "Illustration" }
             .ToDictionary(s => s, s => StageModels.ByStage[s]);
     }
 
@@ -322,6 +322,13 @@
             ? await SiteCapture.CaptureAsync(new Uri(url), Workspace.SitesRoot, UrlGuard.Default)
             : SiteSnapshot.Load(snapshotDir);
         context.Log($"снимок {Path.GetFileName(snapshot.Directory)}, ассетов {snapshot.Assets.Count}");
+        var review = await new AssetReviewStage(Runner, Prompts).RunAsync(snapshot, modelByStage["AssetReview"]);
+        Fail(review.Success, review.Errors);
+        if (review.RunId.Length > 0)
+            Track(review.RunId);
+        snapshot = review.Value!;
+        snapshot.Save();
+        context.Log($"картинок оставлено {snapshot.Assets.Count}, отклонено {snapshot.Rejected.Count}: {string.Join("; ", snapshot.Rejected.Select(r => $"{r.Id} — {r.Reason}"))}");
         var result = await new IngestStage(Runner, Prompts).RunAsync(snapshot, modelByStage["Ingest"], materials: materials);
         Fail(result.Success, result.Errors);
         Track(result.RunId);

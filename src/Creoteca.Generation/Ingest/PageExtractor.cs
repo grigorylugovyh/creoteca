@@ -105,6 +105,18 @@ public static partial class PageExtractor
             videos);
     }
 
+    public static IReadOnlyList<string> LinkedImageAlts(string html, Uri pageUrl) =>
+        new HtmlParser().ParseDocument(html).QuerySelectorAll("a[href] img[alt]")
+            .Where(img => img.Closest("a[href]") is { } a
+                && Uri.TryCreate(pageUrl, a.GetAttribute("href")!.Trim(), out var target)
+                && target.Host == pageUrl.Host
+                && target.AbsolutePath.TrimEnd('/') != pageUrl.AbsolutePath.TrimEnd('/')
+                && !ImageFile().IsMatch(target.AbsolutePath))
+            .Select(img => img.GetAttribute("alt")!.Trim())
+            .Where(alt => alt.Length > 0)
+            .Distinct()
+            .ToList();
+
     public static decimal? ParsePrice(string? text)
     {
         if (text is null)
@@ -323,4 +335,7 @@ public static partial class PageExtractor
 
     [GeneratedRegex(@"(old|was|crossed|line-through)", RegexOptions.IgnoreCase)]
     private static partial Regex OldPriceClass();
+
+    [GeneratedRegex(@"\.(jpe?g|png|webp|gif|avif|svg)$", RegexOptions.IgnoreCase)]
+    private static partial Regex ImageFile();
 }

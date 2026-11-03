@@ -45,8 +45,19 @@ public static class CompositionLinter
         var frames = sampled ?? await SampleAsync(session);
         var errors = Lint(session.Target, composition, frames);
         errors.AddRange(await LintPixelsAsync(session, frames));
+        errors.AddRange(Shapes(await session.ShapesAsync()));
         errors.InsertRange(0, (await session.RuntimeErrorsAsync()).Select(e => new ValidationError("js", e.Code, e.Message)));
         errors.AddRange(session.BlockedRequests.Distinct().Select(url => new ValidationError("html", "composition.network", $"{url} is outside the composition; use only assets from the catalog")));
+        return errors;
+    }
+
+    public static List<ValidationError> Shapes(IReadOnlyList<ShapeChange> shapes)
+    {
+        var errors = new List<ValidationError>();
+        foreach (var shape in shapes.Where(s => s is { Method: "attr", Compatible: false }))
+            errors.Add(new(shape.Target, "shape.attr", $"at {Seconds(shape.Start)} s the path outline is tweened through attr.d between shapes with different points, so the in-between frames are crooked; use morphSVG: tl.to(path, {{ morphSVG: newPath, duration }}, start)"));
+        foreach (var group in shapes.GroupBy(s => s.Target).Where(g => g.Count() > 1))
+            errors.Add(new(group.Key, "shape.repeat", $"the shape changes {group.Count()} times (at {string.Join(", ", group.Select(s => Seconds(s.Start)))} s); an element changes its shape once, then it stays or leaves; for a new meaning bring a new element"));
         return errors;
     }
 
@@ -191,12 +202,19 @@ public static class CompositionLinter
             var low = new HashSet<string>();
             if (shown.Count > 0)
             {
-                var backgrounds = await session.BackgroundLuminanceAsync(await session.CaptureWithoutTextAsync(time), shown);
+                var parts = shown.Select(t => t.Parts is { Count: > 0 } p ? p : [new TextPart(t.Text, t.X, t.Y, t.Width, t.Height, t.Luminance)]).ToList();
+                var backgrounds = await session.BackgroundLuminanceAsync(await session.CaptureWithoutTextAsync(time), [.. parts.SelectMany(p => p)]);
+                var offset = 0;
                 for (var k = 0; k < shown.Count; k++)
                 {
-                    if (backgrounds[k] is not { } background || runs.GetValueOrDefault(shown[k].Id!) < 0)
+                    var measured = parts[k].Select((p, j) => (Part: p, Background: backgrounds[offset + j])).ToList();
+                    offset += parts[k].Count;
+                    var worst = measured.Where(m => m.Background is not null && m.Part.Luminance is not null)
+                        .Select(m => (m.Part, Ratio: Contrast(m.Part.Luminance!.Value, m.Background!.Value)))
+                        .OrderBy(m => m.Ratio).FirstOrDefault();
+                    if (worst.Part is null || runs.GetValueOrDefault(shown[k].Id!) < 0)
                         continue;
-                    var ratio = Contrast(shown[k].Luminance!.Value, background);
+                    var ratio = worst.Ratio;
                     if (ratio >= MinContrast)
                         continue;
                     low.Add(shown[k].Id!);
@@ -204,7 +222,7 @@ public static class CompositionLinter
                     runs[shown[k].Id!] = run;
                     if (run < ContrastSustained)
                         continue;
-                    errors.Add(new($"#{shown[k].Id}", "text.contrast", $"at {Seconds(time)} s text \"{shown[k].Text}\" has contrast {ratio.ToString("0.0", CultureInfo.InvariantCulture)}:1 with what is behind it, it must be at least {Seconds(MinContrast)}:1; change the text color, darken or lighten the background under it, or put the text on a plate"));
+                    errors.Add(new($"#{shown[k].Id}", "text.contrast", $"at {Seconds(time)} s text \"{worst.Part.Text}\" has contrast {ratio.ToString("0.0", CultureInfo.InvariantCulture)}:1 with what is behind it, it must be at least {Seconds(MinContrast)}:1; change the text color, darken or lighten the background under it, or put the text on a plate"));
                     runs[shown[k].Id!] = -1;
                 }
             }

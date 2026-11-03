@@ -86,9 +86,9 @@ public sealed partial class PlayerSession : IAsyncDisposable
         return png;
     }
 
-    public async Task<double?[]> BackgroundLuminanceAsync(byte[] png, IReadOnlyList<FrameText> texts)
+    public async Task<double?[]> BackgroundLuminanceAsync(byte[] png, IReadOnlyList<TextPart> parts)
     {
-        var boxes = texts.Select(t => new[] { t.X, t.Y, t.Width, t.Height }).ToArray();
+        var boxes = parts.Select(t => new[] { t.X, t.Y, t.Width, t.Height }).ToArray();
         var luminance = await page.EvaluateAsync<System.Text.Json.JsonElement>("([png, boxes]) => window.__creoteca.measure(png, boxes)", new object[] { Convert.ToBase64String(png), boxes });
         return luminance.Deserialize<double?[]>()!;
     }
@@ -107,6 +107,12 @@ public sealed partial class PlayerSession : IAsyncDisposable
     {
         var motion = await page.EvaluateAsync<JsonElement>("s => window.__creoteca.motion(s)", step);
         return motion.Deserialize<MotionReport>(JsonSerializerOptions.Web)!;
+    }
+
+    public async Task<IReadOnlyList<ShapeChange>> ShapesAsync()
+    {
+        var shapes = await page.EvaluateAsync<JsonElement>("() => window.__creoteca.shapes()");
+        return shapes.Deserialize<List<ShapeChange>>(JsonSerializerOptions.Web)!;
     }
 
     public async Task<IReadOnlyList<RuntimeError>> RuntimeErrorsAsync()
@@ -183,12 +189,16 @@ public sealed partial class PlayerSession : IAsyncDisposable
 
 }
 
-public sealed record FrameText(string? Id, string? Role, string Text, double X, double Y, double Width, double Height, double FontSize, double Opacity, double? Luminance = null, string[]? Ancestors = null, string[]? Wrapped = null, string? Position = null, string? CoveredBy = null, bool Partial = false);
+public sealed record FrameText(string? Id, string? Role, string Text, double X, double Y, double Width, double Height, double FontSize, double Opacity, double? Luminance = null, string[]? Ancestors = null, string[]? Wrapped = null, string? Position = null, string? CoveredBy = null, bool Partial = false, IReadOnlyList<TextPart>? Parts = null);
+
+public sealed record TextPart(string Text, double X, double Y, double Width, double Height, double? Luminance);
 
 public sealed record RuntimeError(string Code, string Message);
 
 public sealed record MotionTween(string Target, double Start, double Duration, string Ease, string[] Properties);
 
 public sealed record MotionSample(double Time, int Elements);
+
+public sealed record ShapeChange(string Target, double Start, string Method, bool Compatible);
 
 public sealed record MotionReport(IReadOnlyList<MotionTween> Tweens, IReadOnlyList<MotionSample> Density);

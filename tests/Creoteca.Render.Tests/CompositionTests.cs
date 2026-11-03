@@ -108,6 +108,23 @@ public class CompositionTests
         Assert.Empty(await Lint(Sample()));
     }
 
+    const string Mark = "<svg class=\"mark\" viewBox=\"0 0 100 100\" aria-hidden=\"true\"><path class=\"q\" d=\"M10 40 C10 0 90 0 90 40 C90 60 50 60 50 80\" fill=\"none\" stroke=\"#C9A227\" stroke-width=\"8\"/></svg>";
+
+    const string MarkCss = ".mark { left: 880px; top: 120px; width: 100px; height: 100px; }";
+
+    [Theory]
+    [InlineData("tl.to('.q', { morphSVG: 'M10 90 L90 10', duration: 0.8 }, 3);")]
+    [InlineData("tl.to('.q', { attr: { d: 'M10 40 C10 10 90 10 90 40 C90 70 50 70 50 90' }, duration: 0.8 }, 3);")]
+    public async Task SingleShapeChangeIsAllowed(string tween)
+    {
+        var sample = Sample();
+        var morph = sample with { Html = sample.Html + Mark, Css = sample.Css + MarkCss, Js = sample.Js + $"Creative.timeline((tl) => {{ {tween} }});" };
+
+        var errors = await Lint(morph);
+
+        Assert.Empty(errors);
+    }
+
     public static TheoryData<string, string, string, string, string> Broken => new()
     {
         { "", "", "throw new Error('boom');", "composition.error", "js" },
@@ -128,6 +145,8 @@ public class CompositionTests
           ".line { left: 108px; top: 1180px; font: 700 60px/1 \"Manrope\", sans-serif; opacity: 0; }",
           "Creative.timeline((tl) => { [5, 7, 9].forEach((t, i) => tl.to('.l' + (i + 1), { opacity: 1, duration: 0.2 }, t).to('.l' + (i + 1), { opacity: 0, duration: 0.2 }, t + 1.3)); });",
           "layout.repeat", "timeline" },
+        { Mark, MarkCss, "Creative.timeline((tl) => { tl.to('.q', { attr: { d: 'M10 90 L90 10' }, duration: 0.8 }, 3); });", "shape.attr", "path.q" },
+        { Mark, MarkCss, "Creative.timeline((tl) => { tl.to('.q', { morphSVG: 'M10 90 L90 10', duration: 0.8 }, 3).to('.q', { morphSVG: 'M10 10 L90 90', duration: 0.8 }, 6); });", "shape.repeat", "path.q" },
         { "<div class=\"half\" data-id=\"half\"><span>Первая часть</span> <span class=\"gone\">вторая часть</span></div>", ".half { left: 200px; top: 1050px; font-size: 60px; }", "Creative.timeline((tl) => { tl.to('.gone', { opacity: 0, duration: 0.3 }, 3); });", "text.partial", "#half" },
     };
 
@@ -160,6 +179,36 @@ public class CompositionTests
         var errors = await Lint(ghost);
 
         Assert.Empty(errors);
+    }
+
+    [Fact]
+    public async Task ContrastIsMeasuredPerLineInsideOneBlock()
+    {
+        var sample = Sample();
+        var mixed = sample with
+        {
+            Html = sample.Html.Replace("<div class=\"brand\" data-id=\"brand\" data-role=\"brand\">Зелёный дом</div>",
+                "<div class=\"brand\" data-id=\"brand\" data-role=\"brand\"><div class=\"hi\">Зелёный дом</div><div class=\"lo\">Доставка по городу</div></div>"),
+            Css = sample.Css + ".brand .hi { background: #CC0908; color: #FFFFFF; } .brand .lo { background: #FFFFFF; color: #111111; font-size: 56px; }",
+        };
+
+        Assert.Empty(await Lint(mixed));
+    }
+
+    [Fact]
+    public async Task LowContrastLineInsideBlockIsNamed()
+    {
+        var sample = Sample();
+        var mixed = sample with
+        {
+            Html = sample.Html.Replace("<div class=\"brand\" data-id=\"brand\" data-role=\"brand\">Зелёный дом</div>",
+                "<div class=\"brand\" data-id=\"brand\" data-role=\"brand\"><div class=\"hi\">Зелёный дом</div><div class=\"lo\">Доставка по городу</div></div>"),
+            Css = sample.Css + ".brand .hi { background: #CC0908; color: #FFFFFF; } .brand .lo { background: #FFFFFF; color: #DDDDDD; font-size: 56px; }",
+        };
+
+        var error = Assert.Single(await Lint(mixed), e => e.Code == "text.contrast");
+        Assert.Equal("#brand", error.Path);
+        Assert.Contains("\"Доставка по городу\"", error.Message);
     }
 
     [Fact]

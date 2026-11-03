@@ -21,6 +21,7 @@
     <EmbeddedResource Include="Player\composition.js" LogicalName="Creoteca.Render.Player.composition.js" />
     <EmbeddedResource Include="Player\vendor\gsap\gsap.min.js" LogicalName="Creoteca.Render.Player.vendor/gsap/gsap.min.js" />
     <EmbeddedResource Include="Player\vendor\gsap\SplitText.min.js" LogicalName="Creoteca.Render.Player.vendor/gsap/SplitText.min.js" />
+    <EmbeddedResource Include="Player\vendor\gsap\MorphSVGPlugin.min.js" LogicalName="Creoteca.Render.Player.vendor/gsap/MorphSVGPlugin.min.js" />
   </ItemGroup>
 
   <ItemGroup>

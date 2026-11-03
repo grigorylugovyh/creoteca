@@ -23,7 +23,7 @@
     Math.random = seeded(1);
     const frozen = Date.UTC(2026, 0, 1);
     Date.now = () => frozen;
-    gsap.registerPlugin(SplitText);
+    gsap.registerPlugin(SplitText, MorphSVGPlugin);
     gsap.globalTimeline.pause();
 
     const safe = {
@@ -300,6 +300,27 @@
     return { tweens, density };
   }
 
+  const skeleton = d => String(d ?? '').replace(/[-+]?(\d*\.\d+|\d+\.?)(e[-+]?\d+)?/gi, '#').replace(/[\s,]+/g, '');
+
+  async function shapes() {
+    const zero = master.globalTime(0);
+    const list = [];
+    for (const t of master.getChildren(true, true, false)) {
+      const el = t.targets()[0];
+      const morph = t.vars.morphSVG !== undefined;
+      const to = t.vars.attr?.d;
+      if (!(el instanceof Element) || t.totalDuration() <= 0 || (!morph && to === undefined)) continue;
+      const start = t.globalTime(0) - zero;
+      let compatible = true;
+      if (!morph) {
+        await seek(start);
+        compatible = skeleton(t.vars.startAt?.attr?.d ?? el.getAttribute('d')) === skeleton(to);
+      }
+      list.push({ target: describe(el), start, method: morph ? 'morph' : 'attr', compatible });
+    }
+    return list;
+  }
+
   async function inspect(seconds) {
     await seek(seconds);
     const stage = document.getElementById('stage');
@@ -325,12 +346,13 @@
       const id = owner.dataset.id;
       const shown = opacity >= 0.3 ? text.replace(/\s+/g, '').length : 0;
       const covered = opacity >= 0.3 ? coveredBy(el, stage) : null;
+      const part = { text, x: entry.left, y: entry.top, width: entry.right - entry.left, height: entry.bottom - entry.top, luminance: luminanceOf(getComputedStyle(el).color) };
       const group = groups.get(id);
       if (!group) {
         groups.set(id, {
           id, role: owner.dataset.role ?? null, text: owner.innerText.replace(/\s+/g, ' ').trim(), ...entry,
           luminance: luminanceOf(getComputedStyle(el).color), ancestors: ancestorsOf(owner, stage), wrapped: wrappedNumbers(owner),
-          position: getComputedStyle(owner).position, coveredBy: covered, shown, total: owner.innerText.replace(/\s+/g, '').length,
+          position: getComputedStyle(owner).position, coveredBy: covered, shown, total: owner.innerText.replace(/\s+/g, '').length, parts: [part],
         });
         continue;
       }
@@ -340,12 +362,13 @@
       group.opacity = Math.max(group.opacity, opacity);
       group.coveredBy ??= covered;
       group.shown += shown;
+      group.parts.push(part);
     }
     return [...groups.values(), ...loose].map(({ left, top, right, bottom, shown, total, ...rest }) =>
       ({ ...rest, x: left, y: top, width: right - left, height: bottom - top, partial: total > 0 && shown < total * 0.9 }));
   }
 
-  window.__creoteca = { load, seek, inspect, motion, roles, hideText, measure, signature, sheet, errors: () => errors };
+  window.__creoteca = { load, seek, inspect, motion, shapes, roles, hideText, measure, signature, sheet, errors: () => errors };
 
   window.addEventListener('message', async e => {
     if (e.source !== window.parent || !e.data || !['ping', 'load', 'seek'].includes(e.data.method)) return;

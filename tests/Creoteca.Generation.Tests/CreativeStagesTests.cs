@@ -353,6 +353,43 @@ public class CreativeStagesTests
     }
 
     [Fact]
+    public async Task ScriptTextMustFitDurationWithTransitions()
+    {
+        const string dense = """
+            {
+              "conceptId": "concept-2",
+              "steps": [
+                { "id": "step-1", "goal": "hook", "screenText": "Ваши растения желтеют и сохнут на подоконнике каждую весну?", "visualIdea": "Фикус", "assets": [], "illustration": "Фикус", "duration": 3.5, "emotion": "тревога" },
+                { "id": "step-2", "goal": "solution", "screenText": "Мы подберём растение под свет вашей комнаты и характер", "visualIdea": "Монстера", "assets": [], "illustration": null, "duration": 3.5, "emotion": "облегчение" },
+                { "id": "step-3", "goal": "proof", "screenText": "Каждое растение приезжает здоровым и уже привыкшим к квартире", "visualIdea": "Оранжерея", "assets": [], "illustration": null, "duration": 3.5, "emotion": "доверие" },
+                { "id": "step-4", "goal": "cta", "screenText": "Оставьте заявку и получите подборку растений для своей квартиры", "visualIdea": "Кнопка", "assets": [], "illustration": null, "duration": 3.5, "emotion": "решимость" }
+              ]
+            }
+            """;
+        var chat = new FakeChatClient(dense, Script());
+
+        var result = await new ScriptStage(Runner(chat), Prompts).RunAsync(Facts, ParsedBrief, ParsedConcept, 12, "run-concepts", Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Equal(2, chat.Calls.Count);
+        var fix = chat.Calls[1].Messages.Last().Text;
+        Assert.Contains("/steps: on-screen text needs at least 14.0 s", fix);
+        Assert.Contains("12 s", fix);
+        Assert.Contains("4 шагов — до 30 слов", chat.Calls[0].Messages[0].Text);
+    }
+
+    [Fact]
+    public async Task ScriptStepLeavesTimeForTransition()
+    {
+        var chat = new FakeChatClient(Script().Replace("\"duration\": 3,", "\"duration\": 1,"), Script());
+
+        var result = await new ScriptStage(Runner(chat), Prompts).RunAsync(Facts, ParsedBrief, ParsedConcept, 15, "run-concepts", Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Contains("/steps/0/duration: 2 words of screenText need at least 0.7 s to read plus 0.5 s for the transition", chat.Calls[1].Messages.Last().Text);
+    }
+
+    [Fact]
     public async Task ScriptDurationMustFitTarget()
     {
         var chat = new FakeChatClient(Script(lastDuration: 20), Script());

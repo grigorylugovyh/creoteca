@@ -6,16 +6,22 @@ public static class QualityRules
 {
     public const double WordsPerSecond = 3;
     public const double MinSceneSeconds = 1.5;
+    public const double TransitionSeconds = 0.5;
+    public const double MinBeatSeconds = 1;
     public const double MinTextContrast = 4.5;
     public const double MinAccentContrast = 3;
     public const double MinFullFrameAspect = 0.5;
 
     public static int Words(string? text) =>
-        string.IsNullOrWhiteSpace(text) ? 0 : text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
+        string.IsNullOrWhiteSpace(text) ? 0 : text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Count(w => w.Any(char.IsLetterOrDigit));
 
     public const double Tolerance = 0.1;
 
     public static double ReadingSeconds(string? text) => Words(text) / WordsPerSecond;
+
+    public static double BeatSeconds(string? text) => BeatSeconds(Words(text));
+
+    public static double BeatSeconds(int words) => Math.Ceiling(Math.Round(Math.Max(MinBeatSeconds, words / WordsPerSecond + TransitionSeconds) * 10, 6)) / 10;
 
     public static double NeededSeconds(string? text, double minimum) => Math.Max(minimum, ReadingSeconds(text));
 

@@ -5,6 +5,13 @@ namespace Creoteca.Generation.Tests;
 public class QualityRulesTests
 {
     [Theory]
+    [InlineData("Хочешь Гето на груди?", 1.9)]
+    [InlineData("Гарантия 30 дней", 1.5)]
+    [InlineData("3590 ₽", 1.0)]
+    public void BeatTimeRoundsUpToTenthSoShownMinimumIsEnough(string text, double seconds) =>
+        Assert.Equal(seconds, QualityRules.BeatSeconds(text));
+
+    [Theory]
     [InlineData("Гарантия 30 дней", 1.0)]
     [InlineData("ANBU WEAR. Доставка по России и миру. Купить футболку", 3.0)]
     [InlineData("", 0)]

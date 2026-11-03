@@ -68,9 +68,6 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
     const double MinTextContrast = 4.5;
     const int MinElements = 3;
     const double MinAccentSaturation = 0.25;
-    const double MinBeat = 1;
-    const double WordsPerSecond = 3;
-    const double TransitionSeconds = 0.5;
     const double TimeTolerance = 0.05;
 
     public static readonly string[] Transitions = ["cut", "crossfade", "push", "whip", "zoom-through", "blur", "iris", "wipe", "blinds", "color-dip", "light-leak", "morph", "carry", "hold"];
@@ -79,6 +76,9 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
 
     public async Task<StageResult<CreativeDirection>> RunAsync(SiteFacts facts, Brief brief, VideoScript script, string format, string sourceRunId, string model, PromptTemplate? prompt = null, int duration = 15)
     {
+        var needed = script.Steps.Sum(s => QualityRules.BeatSeconds(s.ScreenText));
+        if (needed > duration)
+            return new(null, false, "", 0, [$"script: on-screen text needs at least {Seconds(needed)} s with reading time and transitions, the video lasts {duration} s; rerun the Script stage with shorter texts"]);
         prompt ??= prompts.Latest("direction", "default");
         var devices = prompts.Latest("shared", "devices").Body;
         var catalog = DeviceCatalog.Parse(devices);
@@ -171,7 +171,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
                 errors.Add($"/storyboard/{i}/start: must be {(i == 0 ? "0" : "the end of the previous beat")}, got {beat.Start}");
             if (beat.End is not { } e || i == beats.Count - 1 && Math.Abs(e - duration) > TimeTolerance)
                 errors.Add($"/storyboard/{i}/end: {(i == beats.Count - 1 ? $"the last beat must end at {duration}" : "must be set")}, got {beat.End}");
-            else if (beat.Start is { } begin && e - begin < Needed(Words(script, beat.StepId)))
+            else if (beat.Start is { } begin && e - begin < Needed(Words(script, beat.StepId)) - TimeTolerance)
                 errors.Add($"/storyboard/{i}/end: a beat with {Words(script, beat.StepId)} words on screen lasts at least {Seconds(Needed(Words(script, beat.StepId)))} s to be read with a calm transition, got {Seconds(e - begin)} s; take time from a longer beat");
             if (string.IsNullOrWhiteSpace(beat.Subject))
                 errors.Add($"/storyboard/{i}/subject: name the primary visual subject of this beat");
@@ -193,8 +193,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
             errors.Add($"/storyboard: every transition is {handoffs[0]}; vary transitions by meaning");
     }
 
-    static int Words(VideoScript script, string stepId) =>
-        script.Steps.FirstOrDefault(s => s.Id == stepId)?.ScreenText?.Split(' ', StringSplitOptions.RemoveEmptyEntries).Count(w => w.Any(char.IsLetterOrDigit)) ?? 0;
+    static int Words(VideoScript script, string stepId) => QualityRules.Words(script.Steps.FirstOrDefault(s => s.Id == stepId)?.ScreenText);
 
     static string Seconds(double value) => value.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
 
@@ -205,7 +204,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
         _ => "слов",
     };
 
-    static double Needed(int words) => Math.Max(MinBeat, words / WordsPerSecond + TransitionSeconds);
+    static double Needed(int words) => QualityRules.BeatSeconds(words);
 
     static double Saturation(string hex)
     {

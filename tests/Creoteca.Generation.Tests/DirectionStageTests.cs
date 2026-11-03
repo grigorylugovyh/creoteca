@@ -187,6 +187,35 @@ public class DirectionStageTests
     }
 
     [Fact]
+    public async Task BeatOfShownMinimumPasses()
+    {
+        var script = Script with { Steps = [Script.Steps[0] with { ScreenText = "Хочешь Гето на груди?" }, .. Script.Steps.Skip(1)] };
+        var direction = Valid();
+        direction["storyboard"]![0]!["end"] = 1.9;
+        direction["storyboard"]![1]!["start"] = 1.9;
+        var chat = new FakeChatClient(direction.ToJsonString());
+        var (stage, _) = Create(chat);
+
+        var result = await stage.RunAsync(Facts, Brief, script, "9x16", "run-script", Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Contains("step-1: 4 слова, не меньше 1.9 с", chat.Calls[0].Messages[0].Text);
+    }
+
+    [Fact]
+    public async Task ScriptThatCannotFitDurationFailsWithoutModelCall()
+    {
+        var chat = new FakeChatClient();
+        var stage = new DirectionStage(new StageRunner(new LlmClient(chat, Catalog), new RunStore(Path.Combine(Path.GetTempPath(), $"creoteca-runs-{Guid.NewGuid():N}"))), Prompts);
+
+        var result = await stage.RunAsync(Facts, Brief, Script, "9x16", "run-script", Model, duration: 3);
+
+        Assert.False(result.Success);
+        Assert.Empty(chat.Calls);
+        Assert.Contains("needs at least 3.6 s", Assert.Single(result.Errors));
+    }
+
+    [Fact]
     public async Task BeatSheetPromptGetsDuration()
     {
         var chat = new FakeChatClient(Valid().ToJsonString());

@@ -292,6 +292,7 @@ public sealed partial class ScriptStage(StageRunner runner, PromptRegistry promp
             new Dictionary<string, string>
             {
                 ["duration"] = targetDuration.ToString(),
+                ["budget"] = string.Join("; ", Enumerable.Range(4, 5).Select(n => $"{n} шагов — до {(int)Math.Floor(QualityRules.WordsPerSecond * (targetDuration - QualityRules.TransitionSeconds * n))} слов")),
                 ["concept"] = JsonSerializer.Serialize(concept, PromptJson.Options),
                 ["brief"] = JsonSerializer.Serialize(brief, PromptJson.Options),
                 ["assets"] = JsonSerializer.Serialize(assets, PromptJson.Options),
@@ -369,6 +370,9 @@ public sealed partial class ScriptStage(StageRunner runner, PromptRegistry promp
         var total = steps.Sum(s => s.Duration);
         if (total < target * 0.7 || total > target * 1.3)
             errors.Add($"/steps: total duration {total:0.#} s does not fit the target {target} s, allowed {target * 0.7:0.#}..{target * 1.3:0.#} s");
+        var needed = steps.Sum(s => QualityRules.BeatSeconds(s.ScreenText));
+        if (needed > target)
+            errors.Add($"/steps: on-screen text needs at least {QualityRules.Seconds(needed)} s ({steps.Sum(s => QualityRules.Words(s.ScreenText))} words at {QualityRules.WordsPerSecond} words per second plus {QualityRules.Seconds(QualityRules.TransitionSeconds)} s per step for the transition), the video lasts {target} s; shorten the texts or merge steps");
 
         var ids = new HashSet<string>();
         for (var i = 0; i < steps.Count; i++)
@@ -386,8 +390,8 @@ public sealed partial class ScriptStage(StageRunner runner, PromptRegistry promp
             FactCheck.Check(step.ScreenText, $"{path}/screenText", factsText, errors);
             if (step.Duration is < 1 or > 10)
                 errors.Add($"{path}/duration: must be 1..10 s");
-            else if (QualityRules.TooShort(step.Duration, step.ScreenText, 0))
-                errors.Add($"{path}/duration: {QualityRules.Words(step.ScreenText)} words of screenText need at least {QualityRules.Seconds(QualityRules.ReadingSeconds(step.ScreenText))} s to read, got {QualityRules.Seconds(step.Duration)} s; make the text shorter or the step longer");
+            else if (step.Duration < QualityRules.BeatSeconds(step.ScreenText) - QualityRules.Tolerance)
+                errors.Add($"{path}/duration: {QualityRules.Words(step.ScreenText)} words of screenText need at least {QualityRules.Seconds(QualityRules.ReadingSeconds(step.ScreenText))} s to read plus {QualityRules.Seconds(QualityRules.TransitionSeconds)} s for the transition, got {QualityRules.Seconds(step.Duration)} s; make the text shorter or the step longer");
             for (var k = 0; k < (step.Assets?.Count ?? 0); k++)
                 if (!assetIds.Contains(step.Assets![k]))
                     errors.Add($"{path}/assets/{k}: unknown asset '{step.Assets[k]}', use ids from the asset list");

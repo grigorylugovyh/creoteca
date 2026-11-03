@@ -1,0 +1,58 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["metaphor", "motif", "mood", "palette", "fonts", "motion", "signature", "devices", "storyboard"],
+  "properties": {
+    "metaphor": { "type": "string" },
+    "motif": { "type": "string" },
+    "mood": { "type": "string" },
+    "palette": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["background", "text", "accent", "extra"],
+      "properties": {
+        "background": { "type": "string" },
+        "text": { "type": "string" },
+        "accent": { "type": "string" },
+        "extra": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "fonts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["heading", "body"],
+      "properties": {
+        "heading": { "type": "string" },
+        "body": { "type": "string" }
+      }
+    },
+    "motion": { "type": "string" },
+    "signature": { "type": "string" },
+    "devices": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "purpose", "step"],
+        "properties": {
+          "id": { "type": "string" },
+          "purpose": { "type": "string" },
+          "step": { "type": "string" }
+        }
+      }
+    },
+    "storyboard": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["stepId", "frame", "transition"],
+        "properties": {
+          "stepId": { "type": "string" },
+          "frame": { "type": "string" },
+          "transition": { "type": "string" }
+        }
+      }
+    }
+  }
+}

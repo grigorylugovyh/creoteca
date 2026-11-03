@@ -23,9 +23,14 @@ return args.FirstOrDefault() switch
     "models" => await Models(config),
     "ingest" when args.Length >= 2 => await Ingest(config, args[1], Option(args, "--model"), Materials(args)),
     "generate" when args.Length >= 2 => await Generate(config, args),
-    "brief" or "concepts" or "script" or "review" or "scene-plan" or "illustrate" or "compose" when args.Length >= 2 => await Creative(config, args, args[0], args[1], Option(args, "--model"), Option(args, "--concept"), Option(args, "--duration")),
+    "brief" or "concepts" or "script" or "review" or "scene-plan" or "illustrate" or "compose" or "direct" when args.Length >= 2 => await Creative(config, args, args[0], args[1], Option(args, "--model"), Option(args, "--concept"), Option(args, "--duration")),
     _ => Usage(),
 };
+
+static string Scores(string name, string runId, ArtReview? review) =>
+    review is null
+        ? $"{name} {runId}: failed"
+        : $"{name} {runId}: {review.Overall:0.0} (harmony {review.Harmony.Score}, flow {review.Flow.Score}, devices {review.Devices.Score}, composition {review.Composition.Score}, readability {review.Readability.Score})" + string.Concat(review.Fixes.Select(f => $"\n  {f.Target}: {f.Problem} → {f.Fix}"));
 
 static string? Option(string[] args, string name)
 {
@@ -98,13 +103,53 @@ static async Task<int> Creative(IConfiguration config, string[] args, string sta
             result = (r.Success, r.RunId, r.Cost, r.Errors, r.Value is null ? null : new { r.Value.ProjectDirectory, r.Value.FreeformNotes });
             break;
         }
+        case "direct":
+        {
+            var r = await new DirectionStage(runner, prompts).RunAsync(
+                runs.LoadInput<SiteFacts>(sourceRun, "facts"), runs.LoadInput<Brief>(sourceRun, "brief"), runs.LoadOutput<VideoScript>(sourceRun), Option(args, "--format") ?? "9x16", sourceRun, model ?? stageModels[DirectionStage.StageName]);
+            result = (r.Success, r.RunId, r.Cost, r.Errors, r.Value);
+            break;
+        }
         case "compose":
         {
-            var duration = int.Parse(durationArg ?? runs.LoadInput<int>(sourceRun, "targetDuration").ToString());
-            var target = RenderTargets.Resolve(new Creoteca.Render.Model.Targets([Option(args, "--platform") ?? "vk"], [Option(args, "--format") ?? "9x16"], [duration]), PlatformProfiles.Default).Targets.Single();
-            var r = await new CompositionStage(runner, prompts).RunAsync(
-                runs.LoadInput<SiteFacts>(sourceRun, "facts"), runs.LoadInput<Brief>(sourceRun, "brief"), runs.LoadOutput<VideoScript>(sourceRun), target, sourceRun, model ?? stageModels[CompositionStage.StageName]);
-            result = (r.Success, r.RunId, r.Cost, r.Errors, r.Value is null ? null : new { r.Value.ProjectDirectory });
+            var fromDirection = runs.Load(sourceRun).Stage == DirectionStage.StageName;
+            var scriptRun = fromDirection ? runs.LoadInput<string>(sourceRun, "sourceRun") : sourceRun;
+            var script = fromDirection ? runs.LoadInput<VideoScript>(sourceRun, "script") : runs.LoadOutput<VideoScript>(sourceRun);
+            var direction = fromDirection ? runs.LoadOutput<CreativeDirection>(sourceRun) : null;
+            var facts = runs.LoadInput<SiteFacts>(sourceRun, "facts");
+            var brief = runs.LoadInput<Brief>(sourceRun, "brief");
+            var duration = int.Parse(durationArg ?? runs.LoadInput<int>(scriptRun, "targetDuration").ToString());
+            var format = fromDirection ? runs.LoadInput<string>(sourceRun, "format") : Option(args, "--format") ?? "9x16";
+            var target = RenderTargets.Resolve(new Creoteca.Render.Model.Targets([Option(args, "--platform") ?? "vk"], [format], [duration]), PlatformProfiles.Default).Targets.Single();
+            var composer = new CompositionStage(runner, prompts);
+            var composeModel = model ?? stageModels[CompositionStage.StageName];
+            var reasoning = Option(args, "--reasoning") ?? "none";
+            var r = await composer.RunAsync(facts, brief, script, target, sourceRun, composeModel, direction: direction, reasoningEffort: reasoning == "default" ? null : reasoning);
+            var cost = r.Cost;
+            var lastRun = r.RunId;
+            var reviewModel = Option(args, "--review-model") ?? stageModels[ArtReviewStage.StageName];
+            if (r.Success && !args.Contains("--no-review"))
+            {
+                var reviewer = new ArtReviewStage(runner, prompts);
+                var review = await reviewer.RunAsync(r.Value!.Composition, r.Value.ProjectDirectory, target, script, direction, r.RunId, reviewModel);
+                cost += review.Cost;
+                Console.WriteLine(Scores("review", review.RunId, review.Value));
+                if (review.Value is { } critique && critique.Overall < ArtReviewStage.PassScore)
+                {
+                    var revised = await composer.ReviseAsync(r.Value.Composition, critique, facts, brief, script, target, review.RunId, composeModel, direction, reasoningEffort: reasoning == "default" ? null : reasoning);
+                    cost += revised.Cost;
+                    Console.WriteLine($"revision {revised.RunId}: {(revised.Success ? "ok" : "failed")}, ${revised.Cost:0.######}");
+                    if (revised.Success)
+                    {
+                        r = revised;
+                        lastRun = revised.RunId;
+                        var second = await reviewer.RunAsync(revised.Value!.Composition, revised.Value.ProjectDirectory, target, script, direction, revised.RunId, reviewModel);
+                        cost += second.Cost;
+                        Console.WriteLine(Scores("review", second.RunId, second.Value));
+                    }
+                }
+            }
+            result = (r.Success, lastRun, cost, r.Errors, r.Value is null ? null : new { r.Value.ProjectDirectory });
             break;
         }
         case "illustrate":
@@ -220,7 +265,8 @@ static int Usage()
     Console.Error.WriteLine("  creoteca scene-plan <script-run> [--platforms yandex-direct,vk] [--formats 1x1,9x16] [--duration 15,30] [--model id]");
     Console.Error.WriteLine("  creoteca review <script-run> [--model id]");
     Console.Error.WriteLine("  creoteca illustrate <scene-plan-run> [--model id]");
-    Console.Error.WriteLine("  creoteca compose <script-run> [--platform vk] [--format 9x16] [--duration 15] [--model id]");
+    Console.Error.WriteLine("  creoteca direct <script-run> [--format 9x16] [--model id]");
+    Console.Error.WriteLine("  creoteca compose <direction-run | script-run> [--platform vk] [--duration 15] [--model id] [--review-model id] [--reasoning none|low|medium|default] [--no-review]");
     Console.Error.WriteLine("  creoteca generate <url | snapshot-dir> [--concept 1..3] [--platforms ...] [--formats ...] [--duration 15,30] [--materials file] [--models Stage=id,...] [--render]");
     return 1;
 }

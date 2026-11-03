@@ -76,14 +76,31 @@ public sealed partial class PlayerSession : IAsyncDisposable
         return texts.Deserialize<List<FrameText>>(JsonSerializerOptions.Web)!;
     }
 
-    public async Task<double?[]> BackgroundLuminanceAsync(double seconds, IReadOnlyList<FrameText> texts)
+    public Task<string[]> VisibleRolesAsync(double seconds) => page.EvaluateAsync<string[]>("s => window.__creoteca.roles(s)", seconds);
+
+    public async Task<byte[]> CaptureWithoutTextAsync(double seconds)
     {
         await page.EvaluateAsync("() => window.__creoteca.hideText(true)");
         var png = await CaptureAsync(seconds);
         await page.EvaluateAsync("() => window.__creoteca.hideText(false)");
+        return png;
+    }
+
+    public async Task<double?[]> BackgroundLuminanceAsync(byte[] png, IReadOnlyList<FrameText> texts)
+    {
         var boxes = texts.Select(t => new[] { t.X, t.Y, t.Width, t.Height }).ToArray();
         var luminance = await page.EvaluateAsync<System.Text.Json.JsonElement>("([png, boxes]) => window.__creoteca.measure(png, boxes)", new object[] { Convert.ToBase64String(png), boxes });
         return luminance.Deserialize<double?[]>()!;
+    }
+
+    public async Task<byte[]> ContactSheetAsync(IReadOnlyList<double> times, int columns, int cellWidth)
+    {
+        var frames = new List<string>();
+        foreach (var time in times)
+            frames.Add(Convert.ToBase64String(await CaptureAsync(time)));
+        var labels = times.Select(t => $"{t.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)} s").ToArray();
+        var sheet = await page.EvaluateAsync<string>("([frames, labels, columns, width]) => window.__creoteca.sheet(frames, labels, columns, width)", new object[] { frames, labels, columns, cellWidth });
+        return Convert.FromBase64String(sheet);
     }
 
     public async Task<IReadOnlyList<RuntimeError>> RuntimeErrorsAsync()
@@ -160,6 +177,6 @@ public sealed partial class PlayerSession : IAsyncDisposable
 
 }
 
-public sealed record FrameText(string? Id, string? Role, string Text, double X, double Y, double Width, double Height, double FontSize, double Opacity, double? Luminance = null, string[]? Ancestors = null, string[]? Wrapped = null);
+public sealed record FrameText(string? Id, string? Role, string Text, double X, double Y, double Width, double Height, double FontSize, double Opacity, double? Luminance = null, string[]? Ancestors = null, string[]? Wrapped = null, string? Position = null);
 
 public sealed record RuntimeError(string Code, string Message);

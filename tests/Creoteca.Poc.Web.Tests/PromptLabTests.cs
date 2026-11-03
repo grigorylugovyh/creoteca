@@ -51,16 +51,37 @@ public class PromptLabTests(WebApp app)
         File.WriteAllText(Path.Combine(dir, "output.json"), File.ReadAllText(Path.Combine(fake, "script.txt")));
     }
 
-    [Fact]
-    public async Task ComposesFromScriptAndPreviewsInSandbox()
+    const string DirectionRun = "20260102-100000-direction-b00003";
+
+    void SeedDirectionRun()
     {
         SeedScriptRun();
+        var dir = Path.Combine(app.RunsRoot, DirectionRun);
+        if (Directory.Exists(dir))
+            return;
+        Directory.CreateDirectory(dir);
+        var fake = Repo.Path("fixtures/fake-llm");
+        File.WriteAllText(Path.Combine(dir, "run.json"), JsonSerializer.Serialize(new
+        {
+            schemaVersion = 1, runId = DirectionRun, stage = "Direction", promptName = "default", promptVersion = 1,
+            model = "anthropic/claude-haiku-5.5", temperature = 0.9, startedAt = DateTimeOffset.Parse("2026-01-02T10:00:00Z"),
+            status = "succeeded", totalCost = 0.002m, attempts = Array.Empty<object>(),
+        }));
+        File.WriteAllText(Path.Combine(dir, "input.json"),
+            $"{{\"sourceRun\": \"{ScriptRun}\", \"format\": \"9x16\", \"script\": {File.ReadAllText(Path.Combine(fake, "script.txt"))}, \"facts\": {File.ReadAllText(Path.Combine(app.RunsRoot, IngestRun, "output.json"))}, \"brief\": {File.ReadAllText(Path.Combine(fake, "brief.txt"))}}}");
+        File.WriteAllText(Path.Combine(dir, "output.json"), File.ReadAllText(Path.Combine(fake, "direction.txt")));
+    }
+
+    [Fact]
+    public async Task ComposesFromDirectionAndPreviewsInSandbox()
+    {
+        SeedDirectionRun();
         var page = await app.OpenAsync("/prompt-lab");
 
         await page.SelectOptionAsync("#stage", "Composition");
-        await page.WaitForSelectorAsync($"#input option[value='{ScriptRun}']", new() { State = Microsoft.Playwright.WaitForSelectorState.Attached });
-        await page.SelectOptionAsync("#input", ScriptRun);
-        await page.CheckAsync("input[data-prompt='default.v1']");
+        await page.WaitForSelectorAsync($"#input option[value='{DirectionRun}']", new() { State = Microsoft.Playwright.WaitForSelectorState.Attached });
+        await page.SelectOptionAsync("#input", DirectionRun);
+        await page.CheckAsync("input[data-prompt='default.v3']");
         await page.CheckAsync("input[data-model='anthropic/claude-haiku-5.5']");
         await page.ClickAsync("#run");
         await page.WaitForSelectorAsync("#results tr[data-status=ok] a.preview", new() { Timeout = 60_000 });

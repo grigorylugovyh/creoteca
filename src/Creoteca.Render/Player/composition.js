@@ -151,6 +151,28 @@
     return wrapped;
   }
 
+  function signature() {
+    const stage = document.getElementById('stage');
+    let hash = 2166136261;
+    const add = text => {
+      for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
+    };
+    for (const el of stage.querySelectorAll('*')) {
+      if (opacityOf(el, stage) < 0.01) continue;
+      for (const attribute of el.attributes) add(attribute.value);
+      for (const node of el.childNodes) if (node.nodeType === Node.TEXT_NODE) add(node.textContent);
+    }
+    return (hash >>> 0).toString(16);
+  }
+
+  async function roles(seconds) {
+    await seek(seconds);
+    const stage = document.getElementById('stage');
+    return [...stage.querySelectorAll('[data-role]')]
+      .filter(el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && opacityOf(el, stage) >= 0.95; })
+      .map(el => el.dataset.role);
+  }
+
   function hideText(hidden) {
     document.getElementById('hide-text')?.remove();
     if (!hidden) return;
@@ -178,6 +200,30 @@
       }
       return sum / count;
     });
+  }
+
+  async function sheet(frames, labels, columns, width) {
+    const bitmaps = await Promise.all(frames.map(png => createImageBitmap(new Blob([Uint8Array.from(atob(png), c => c.charCodeAt(0))], { type: 'image/png' }))));
+    const height = Math.round(width * bitmaps[0].height / bitmaps[0].width);
+    const rows = Math.ceil(bitmaps.length / columns);
+    const canvas = new OffscreenCanvas(width * columns, height * rows);
+    const context = canvas.getContext('2d');
+    context.fillStyle = '#000';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.font = '700 20px Inter, sans-serif';
+    bitmaps.forEach((bitmap, i) => {
+      const x = (i % columns) * width, y = Math.floor(i / columns) * height;
+      context.drawImage(bitmap, x, y, width, height);
+      context.fillStyle = 'rgba(0, 0, 0, 0.7)';
+      context.fillRect(x, y, 72, 30);
+      context.fillStyle = '#fff';
+      context.fillText(labels[i], x + 8, y + 22);
+    });
+    const blob = await canvas.convertToBlob({ type: 'image/png' });
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return btoa(binary);
   }
 
   async function inspect(seconds) {
@@ -208,6 +254,7 @@
         groups.set(id, {
           id, role: owner.dataset.role ?? null, text: owner.innerText.replace(/\s+/g, ' ').trim(), ...entry,
           luminance: luminanceOf(getComputedStyle(el).color), ancestors: ancestorsOf(owner, stage), wrapped: wrappedNumbers(owner),
+          position: getComputedStyle(owner).position,
         });
         continue;
       }
@@ -219,7 +266,7 @@
     return [...groups.values(), ...loose].map(({ left, top, right, bottom, ...rest }) => ({ ...rest, x: left, y: top, width: right - left, height: bottom - top }));
   }
 
-  window.__creoteca = { load, seek, inspect, hideText, measure, errors: () => errors };
+  window.__creoteca = { load, seek, inspect, roles, hideText, measure, signature, sheet, errors: () => errors };
 
   window.addEventListener('message', async e => {
     if (e.source !== window.parent || !e.data || !['ping', 'load', 'seek'].includes(e.data.method)) return;

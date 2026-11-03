@@ -18,7 +18,9 @@ public sealed record StageCall(
     JsonElement? Schema = null,
     bool JsonMode = false,
     int? MaxOutputTokens = null,
-    string? ReasoningEffort = null);
+    string? ReasoningEffort = null,
+    IReadOnlyList<DataContent>? Images = null,
+    IReadOnlyList<ChatMessage>? FollowUp = null);
 
 public sealed record StageCheck<T>(T? Value, IReadOnlyList<string> Errors);
 
@@ -35,8 +37,9 @@ public sealed class StageRunner(LlmClient llm, RunStore runs)
     {
         var run = Runs.Start(call.Stage, call.Prompt.Name, call.Prompt.Version, call.Model, call.Temperature, call.Input);
         var prompt = call.Prompt.Render(call.Variables);
-        var messages = new List<ChatMessage> { new(ChatRole.User, prompt) };
-        var nextPrompt = prompt;
+        var messages = new List<ChatMessage> { new(ChatRole.User, [new TextContent(prompt), .. call.Images ?? []]) };
+        messages.AddRange(call.FollowUp ?? []);
+        var nextPrompt = messages[^1].Text;
         IReadOnlyList<string> errors = [];
 
         for (var attempt = 0; attempt <= call.MaxFixAttempts; attempt++)

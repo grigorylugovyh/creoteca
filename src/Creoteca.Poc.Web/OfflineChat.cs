@@ -7,11 +7,13 @@ public sealed class FakeLlm(string repliesRoot) : IChatClient
     static readonly (string Marker, string Stage)[] Markers =
     [
         ("эксперт по оценке рекламы", "review"),
+        ("ревьюер моушн-дизайна", "art-review"),
         ("аналитик рекламного агентства", "ingest"),
         ("стратег", "brief"),
         ("креативный директор", "concepts"),
         ("сценарист", "script"),
         ("фронтенд-разработчик", "composition"),
+        ("арт-директор", "direction"),
         ("моушн-дизайнер", "scene-plan"),
         ("иллюстратор", "illustration"),
     ];

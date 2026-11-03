@@ -119,7 +119,24 @@ public class CompositionTests
         { "", ".hook { color: #1E4D36; }", "", "text.contrast", "#hook" },
         { "", ".brand { top: 720px; }", "", "text.overlap", "#brand" },
         { "", ".price { width: 300px; }", "", "text.wrap", "#price" },
+        { "", ".ticker { display: none; }", "", "composition.frozen", "timeline" },
     };
+
+    [Fact]
+    public async Task SafeZoneErrorExplainsIgnoredPosition()
+    {
+        var sample = Sample();
+        var nested = sample with
+        {
+            Html = sample.Html + "<div class=\"wrap\"><div class=\"far\" data-id=\"far\">Текст в обёртке</div></div>",
+            Css = sample.Css + ".far { left: 200px; top: 600px; font-size: 60px; }",
+        };
+
+        var errors = await Lint(nested);
+
+        var error = Assert.Single(errors, e => e.Path == "#far" && e.Code == "safeZone.violation");
+        Assert.Contains("position: static", error.Message);
+    }
 
     [Fact]
     public async Task NestedIdsAreNotOverlaps()
@@ -152,6 +169,18 @@ public class CompositionTests
         var errors = await Lint(composition);
 
         Assert.Contains(errors, e => e.Code == "composition.format");
+    }
+
+    [Fact]
+    public async Task ContactSheetPutsFramesInGrid()
+    {
+        await using var session = await Open(Sample());
+
+        var png = await session.ContactSheetAsync([0, 2, 4, 6, 8, 10, 12, 14], columns: 4, cellWidth: 270);
+
+        using var sheet = SkiaSharp.SKBitmap.Decode(png);
+        Assert.Equal(1080, sheet.Width);
+        Assert.Equal(960, sheet.Height);
     }
 
     [Fact]

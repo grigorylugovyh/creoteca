@@ -1,0 +1,36 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["harmony", "flow", "devices", "composition", "readability", "fixes"],
+  "properties": {
+    "harmony": { "$ref": "#/$defs/score" },
+    "flow": { "$ref": "#/$defs/score" },
+    "devices": { "$ref": "#/$defs/score" },
+    "composition": { "$ref": "#/$defs/score" },
+    "readability": { "$ref": "#/$defs/score" },
+    "fixes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["target", "problem", "fix"],
+        "properties": {
+          "target": { "type": "string" },
+          "problem": { "type": "string" },
+          "fix": { "type": "string" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "score": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["score", "comment"],
+      "properties": {
+        "score": { "type": "integer" },
+        "comment": { "type": "string" }
+      }
+    }
+  }
+}

@@ -15,6 +15,7 @@ public static class CompositionLinter
     const double MinContrast = 3;
     const int ContrastEvery = 2;
     const int ContrastSustained = 2;
+    const double MaxFrozenSeconds = 1.5;
 
     public static double MinFontSize(RenderTarget target) => 40.0 * target.Width / 1080;
 
@@ -30,7 +31,7 @@ public static class CompositionLinter
     {
         var frames = sampled ?? await SampleAsync(session);
         var errors = Lint(session.Target, composition, frames);
-        errors.AddRange(await LintContrastAsync(session, frames));
+        errors.AddRange(await LintPixelsAsync(session, frames));
         errors.InsertRange(0, (await session.RuntimeErrorsAsync()).Select(e => new ValidationError("js", e.Code, e.Message)));
         errors.AddRange(session.BlockedRequests.Distinct().Select(url => new ValidationError("html", "composition.network", $"{url} is outside the composition; use only assets from the catalog")));
         return errors;
@@ -62,7 +63,7 @@ public static class CompositionLinter
                 if (run != SustainedFrames)
                     continue;
                 var start = time - (SustainedFrames - 1) * Step;
-                errors.Add(new($"#{id}", "safeZone.violation", $"from {Seconds(start)} s text is at x {Seconds(text!.X)}–{Seconds(text.X + text.Width)}, y {Seconds(text.Y)}–{Seconds(text.Y + text.Height)}; keep it inside x {Seconds(safe.Left)}–{Seconds(safe.Right)}, y {Seconds(safe.Top)}–{Seconds(safe.Bottom)}"));
+                errors.Add(new($"#{id}", "safeZone.violation", $"from {Seconds(start)} s text is at x {Seconds(text!.X)}–{Seconds(text.X + text.Width)}, y {Seconds(text.Y)}–{Seconds(text.Y + text.Height)}; keep it inside x {Seconds(safe.Left)}–{Seconds(safe.Right)}, y {Seconds(safe.Top)}–{Seconds(safe.Bottom)}{(text.Position == "static" ? $"; #{id} has position: static, so its left and top are ignored: set position: absolute on it or on its wrapper" : "")}"));
                 break;
             }
 
@@ -86,18 +87,37 @@ public static class CompositionLinter
         return errors;
     }
 
-    static async Task<List<ValidationError>> LintContrastAsync(PlayerSession session, IReadOnlyList<(double Time, IReadOnlyList<FrameText> Texts)> frames)
+    static async Task<List<ValidationError>> LintPixelsAsync(PlayerSession session, IReadOnlyList<(double Time, IReadOnlyList<FrameText> Texts)> frames)
     {
         var errors = new List<ValidationError>();
         var runs = new Dictionary<string, int>();
-        for (var i = 0; i < frames.Count; i += ContrastEvery)
+        string? previous = null;
+        var frozenSince = 0.0;
+        var frozenReported = false;
+        for (var i = 0; i < frames.Count; i++)
         {
             var (time, texts) = frames[i];
+            await session.SeekAsync(time);
+            var signature = await session.EvaluateAsync<string>("() => window.__creoteca.signature()");
+            if (signature != previous)
+            {
+                frozenSince = time;
+                frozenReported = false;
+            }
+            else if (!frozenReported && time - frozenSince >= MaxFrozenSeconds - 1e-6)
+            {
+                errors.Add(new("timeline", "composition.frozen", $"from {Seconds(frozenSince)} s to {Seconds(time)} s nothing moves; keep the frame alive with a slow drift, a zoom on the photo or a small motion of the motif"));
+                frozenReported = true;
+            }
+            previous = signature;
+            if (i % ContrastEvery != 0)
+                continue;
+
             var shown = texts.Where(t => t.Id is not null && t.Opacity >= VisibleOpacity && t.Luminance is not null).ToList();
             var low = new HashSet<string>();
             if (shown.Count > 0)
             {
-                var backgrounds = await session.BackgroundLuminanceAsync(time, shown);
+                var backgrounds = await session.BackgroundLuminanceAsync(await session.CaptureWithoutTextAsync(time), shown);
                 for (var k = 0; k < shown.Count; k++)
                 {
                     if (backgrounds[k] is not { } background || runs.GetValueOrDefault(shown[k].Id!) < 0)

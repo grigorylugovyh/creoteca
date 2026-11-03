@@ -8,6 +8,7 @@ using Creoteca.Generation.Runs;
 using Creoteca.Render.Capture;
 using Creoteca.Render.Model;
 using Creoteca.Render.Validation;
+using Microsoft.Extensions.AI;
 
 namespace Creoteca.Generation.Stages;
 
@@ -19,11 +20,28 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
     const double FinaleSeconds = 2;
     const double VisibleOpacity = 0.95;
 
-    public async Task<StageResult<CompositionResult>> RunAsync(SiteFacts facts, Brief brief, VideoScript script, RenderTarget target, string sourceRunId, string model, PromptTemplate? prompt = null)
+    public Task<StageResult<CompositionResult>> RunAsync(SiteFacts facts, Brief brief, VideoScript script, RenderTarget target, string sourceRunId, string model, PromptTemplate? prompt = null, CreativeDirection? direction = null, string? reasoningEffort = "none") =>
+        RunCallAsync(Call(facts, brief, script, target, sourceRunId, model, prompt, direction, reasoningEffort), facts, brief, script, target, direction);
+
+    public Task<StageResult<CompositionResult>> ReviseAsync(Composition previous, ArtReview review, SiteFacts facts, Brief brief, VideoScript script, RenderTarget target, string sourceRunId, string model, CreativeDirection? direction = null, PromptTemplate? prompt = null, string? reasoningEffort = "none")
+    {
+        var critique = prompts.Latest("shared", "revise-composition").Render(new Dictionary<string, string>
+        {
+            ["fixes"] = string.Join("\n", review.Fixes.Select(f => $"- {f.Target}: {f.Problem} → {f.Fix}")),
+        });
+        var code = $"```html\n{previous.Html}\n```\n\n```css\n{previous.Css}\n```\n\n```js\n{previous.Js}\n```";
+        var call = Call(facts, brief, script, target, sourceRunId, model, prompt, direction, reasoningEffort) with
+        {
+            FollowUp = [new ChatMessage(ChatRole.Assistant, code), new ChatMessage(ChatRole.User, critique)],
+        };
+        return RunCallAsync(call, facts, brief, script, target, direction);
+    }
+
+    StageCall Call(SiteFacts facts, Brief brief, VideoScript script, RenderTarget target, string sourceRunId, string model, PromptTemplate? prompt, CreativeDirection? direction, string? reasoningEffort)
     {
         var images = facts.Assets.Where(a => a.Kind is "image" or "svg").ToList();
         var safe = (Left: target.Width * target.SafeInsets.Left, Top: target.Height * target.SafeInsets.Top, Right: target.Width * (1 - target.SafeInsets.Right), Bottom: target.Height * (1 - target.SafeInsets.Bottom));
-        var call = new StageCall(
+        return new StageCall(
             StageName,
             prompt ?? prompts.Latest("composition", "default"),
             new Dictionary<string, string>
@@ -39,17 +57,23 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
                 ["duration"] = Number(target.Duration),
                 ["safe"] = $"x {Number(safe.Left)}–{Number(safe.Right)}, y {Number(safe.Top)}–{Number(safe.Bottom)}",
                 ["minFont"] = Number(CompositionLinter.MinFontSize(target)),
+                ["direction"] = direction is null ? "" : JsonSerializer.Serialize(direction, PromptJson.Options),
+                ["devices"] = direction is null ? "" : DeviceCatalog.Sections(prompts.Latest("shared", "devices").Body, direction.Devices.Select(d => d.Id)),
             },
             model,
-            new { sourceRun = sourceRunId, target, script, brief, facts },
+            new { sourceRun = sourceRunId, target, script, brief, facts, direction },
             prompts.Latest("shared", "fix-code"),
             Temperature: 0.7,
             MaxOutputTokens: 24000,
-            ReasoningEffort: "low");
+            ReasoningEffort: reasoningEffort);
+    }
 
+    async Task<StageResult<CompositionResult>> RunCallAsync(StageCall call, SiteFacts facts, Brief brief, VideoScript script, RenderTarget target, CreativeDirection? direction)
+    {
+        var images = facts.Assets.Where(a => a.Kind is "image" or "svg").ToList();
         return await runner.RunAsync(
             call,
-            (run, reply) => CheckAsync(run, reply, facts, brief, script, target, images),
+            (run, reply) => CheckAsync(run, reply, facts, brief, script, target, images, direction),
             (run, result) =>
             {
                 var json = result.Composition.ToJson();
@@ -58,7 +82,7 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
             });
     }
 
-    static async Task<StageCheck<CompositionResult>> CheckAsync(RunStore.RunWriter run, string reply, SiteFacts facts, Brief brief, VideoScript script, RenderTarget target, List<SiteAsset> images)
+    static async Task<StageCheck<CompositionResult>> CheckAsync(RunStore.RunWriter run, string reply, SiteFacts facts, Brief brief, VideoScript script, RenderTarget target, List<SiteAsset> images, CreativeDirection? direction)
     {
         var blocks = CodeBlock().Matches(reply)
             .GroupBy(m => m.Groups[1].Value.ToLowerInvariant() == "javascript" ? "js" : m.Groups[1].Value.ToLowerInvariant())
@@ -81,11 +105,16 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
         await using var session = await PlayerSession.OpenCompositionAsync(composition, project, target);
         var frames = await CompositionLinter.SampleAsync(session);
         var errors = (await CompositionLinter.LintAsync(session, composition, frames)).Select(e => $"{e.Path}: {e.Code} {e.Message}").ToList();
-        errors.AddRange(ContentErrors(facts, brief, script, target, frames));
+        var finaleRoles = new HashSet<string>(await session.VisibleRolesAsync(target.Duration - FinaleSeconds));
+        foreach (var time in frames.Select(f => f.Time).Where(t => t > target.Duration - FinaleSeconds))
+            finaleRoles.IntersectWith(await session.VisibleRolesAsync(time));
+        errors.AddRange(ContentErrors(facts, brief, script, target, frames, finaleRoles));
+        if (direction?.Fonts?.Heading is { } heading && !composition.Css.Contains(heading, StringComparison.OrdinalIgnoreCase))
+            errors.Add($"css: use the heading font \"{heading}\" chosen by the art director");
         return new(new CompositionResult(project, composition), errors);
     }
 
-    static IEnumerable<string> ContentErrors(SiteFacts facts, Brief brief, VideoScript script, RenderTarget target, IReadOnlyList<(double Time, IReadOnlyList<FrameText> Texts)> frames)
+    static IEnumerable<string> ContentErrors(SiteFacts facts, Brief brief, VideoScript script, RenderTarget target, IReadOnlyList<(double Time, IReadOnlyList<FrameText> Texts)> frames, IReadOnlySet<string> finaleRoles)
     {
         var visible = frames.Select(f => (f.Time, Texts: f.Texts.Where(t => t.Opacity >= VisibleOpacity).ToList())).ToList();
         if (script.FirstFrame is { } firstFrame && visible.Count > 0)
@@ -104,7 +133,7 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
         if (brief.ButtonText is { Length: > 0 } button)
             required.Add(("button", button));
         foreach (var (what, text) in required)
-            if (!Squeeze(finaleText).Contains(Squeeze(Verbatim.Normalize(text))))
+            if (!Squeeze(finaleText).Contains(Squeeze(Verbatim.Normalize(text))) && !(what == "brand" && finaleRoles.Contains("brand")))
                 yield return $"finale: the {what} \"{text}\" must stay visible during the last {Number(FinaleSeconds)} s together with the brand, the offer price and the button";
 
         var factsText = FactCheck.FactsText(facts);

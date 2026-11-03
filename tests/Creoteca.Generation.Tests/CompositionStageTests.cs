@@ -71,6 +71,8 @@ public class CompositionStageTests
         Assert.Contains("assets/photo-greenhouse.jpg", prompt);
         Assert.Contains("x 108–864", prompt);
         Assert.NotNull(chat.Calls[0].Options!.MaxOutputTokens);
+        var raw = Assert.IsType<OpenAI.Chat.ChatCompletionOptions>(chat.Calls[0].Options!.RawRepresentationFactory!(chat));
+        Assert.Equal(new OpenAI.Chat.ChatReasoningEffortLevel("none"), raw.ReasoningEffortLevel);
         Assert.True(File.Exists(Path.Combine(runs.Root, result.RunId, "composition.json")));
     }
 
@@ -124,6 +126,33 @@ public class CompositionStageTests
     }
 
     [Fact]
+    public async Task ReasoningEffortCanBeChosenPerRun()
+    {
+        var chat = new FakeChatClient(Reply());
+        var (stage, _) = Create(chat);
+
+        await stage.RunAsync(Facts, Brief, Script, Target, "run-script", Model, reasoningEffort: "low");
+
+        var raw = Assert.IsType<OpenAI.Chat.ChatCompletionOptions>(chat.Calls[0].Options!.RawRepresentationFactory!(chat));
+        Assert.Equal(OpenAI.Chat.ChatReasoningEffortLevel.Low, raw.ReasoningEffortLevel);
+    }
+
+    [Fact]
+    public async Task BrandLogoCountsAsBrandInFinale()
+    {
+        var logo = Reply().Replace(
+            "<div class=\"brand\" data-id=\"brand\" data-role=\"brand\">Зелёный дом</div>",
+            "<svg class=\"brand\" data-id=\"brand\" data-role=\"brand\" viewBox=\"0 0 10 2\"><rect width=\"10\" height=\"2\" fill=\"#7BD389\"/></svg>");
+        Assert.DoesNotContain(">Зелёный дом<", logo);
+        var chat = new FakeChatClient(logo);
+        var (stage, _) = Create(chat);
+
+        var result = await stage.RunAsync(Facts, Brief, Script, Target, "run-script", Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+    }
+
+    [Fact]
     public async Task NumbersMissingFromFactsAreSentBack()
     {
         var chat = new FakeChatClient(Reply(), Reply(), Reply());
@@ -135,5 +164,56 @@ public class CompositionStageTests
         Assert.Contains("#ticker", fix);
         Assert.Contains("30", fix);
         Assert.DoesNotContain("990", fix);
+    }
+
+    static CreativeDirection Direction(string heading = "Unbounded") => new(
+        "Жёлтый лист снова зеленеет", "лист", "спокойная забота",
+        new("#0F2A1F", "#F4F7F2", "#7BD389"), new(heading, "Manrope"),
+        "мягкие вплывания", "лист превращается в цену",
+        [new("carry", "лист связывает боль и решение", "step-1"), new("counter", "цена как аргумент", "step-2")],
+        [new("step-1", "вопрос и лист", "лист уезжает"), new("step-2", "цена", "заливка"), new("step-3", "бренд", "финал")]);
+
+    [Fact]
+    public async Task DirectionAndOnlyChosenDevicesReachThePrompt()
+    {
+        var chat = new FakeChatClient(Reply());
+        var (stage, _) = Create(chat);
+
+        var result = await stage.RunAsync(Facts, Brief, Script, Target, "run-direction", Model, direction: Direction());
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        var prompt = chat.Calls[0].Messages[0].Text!;
+        Assert.Contains("Жёлтый лист снова зеленеет", prompt);
+        Assert.Contains("### carry", prompt);
+        Assert.Contains("### counter", prompt);
+        Assert.DoesNotContain("### tape", prompt);
+    }
+
+    [Fact]
+    public async Task ReviseSendsPreviousCodeAndCritique()
+    {
+        var chat = new FakeChatClient(Reply());
+        var (stage, _) = Create(chat);
+        var previous = new Composition("9x16", 15, Part("html"), Part("css"), Part("js"));
+        var review = new ArtReview(new(4, "ок"), new(2, "резко"), new(4, "ок"), new(4, "ок"), new(5, "ок"), [new("#price", "цена появляется скачком", "вводи цену из-под маски")]);
+
+        var result = await stage.ReviseAsync(previous, review, Facts, Brief, Script, Target, "run-review", Model, Direction());
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        var messages = chat.Calls[0].Messages;
+        Assert.Equal(3, messages.Count);
+        Assert.Contains("```html", messages[1].Text);
+        Assert.Contains("вводи цену из-под маски", messages[2].Text);
+    }
+
+    [Fact]
+    public async Task CompositionUsesDirectionFonts()
+    {
+        var chat = new FakeChatClient(Reply(), Reply(), Reply());
+        var (stage, _) = Create(chat);
+
+        await stage.RunAsync(Facts, Brief, Script, Target, "run-direction", Model, direction: Direction("Oswald"));
+
+        Assert.Contains("Oswald", chat.Calls[1].Messages[2].Text);
     }
 }

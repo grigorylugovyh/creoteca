@@ -1,0 +1,20 @@
+{
+  "metaphor": "Засохший лист на подоконнике снова зеленеет",
+  "motif": "лист",
+  "mood": "спокойная забота",
+  "palette": { "background": "#0F2A1F", "text": "#F4F7F2", "accent": "#7BD389", "extra": ["#C9A227"] },
+  "fonts": { "heading": "Unbounded", "body": "Manrope" },
+  "motion": "мягкие вплывания на expo.out, лист покачивается и переходит между шагами",
+  "signature": "жёлтый лист улетает вверх и уступает место гарантии",
+  "devices": [
+    { "id": "carry", "purpose": "лист связывает боль и решение", "step": "step-1" },
+    { "id": "counter", "purpose": "срок гарантии как аргумент", "step": "step-4" }
+  ],
+  "storyboard": [
+    { "stepId": "step-1", "frame": "вопрос и жёлтый лист", "transition": "лист улетает вверх" },
+    { "stepId": "step-2", "frame": "подбор под свет", "transition": "фон светлеет" },
+    { "stepId": "step-3", "frame": "доставка", "transition": "строки уходят маской" },
+    { "stepId": "step-4", "frame": "гарантия 30 дней считается", "transition": "бренд вплывает" },
+    { "stepId": "step-5", "frame": "бренд и кнопка", "transition": "финал держится до конца" }
+  ]
+}

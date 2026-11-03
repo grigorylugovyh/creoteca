@@ -53,6 +53,36 @@ public class StageRunnerTests
     }
 
     [Fact]
+    public async Task ImagesGoWithThePrompt()
+    {
+        var chat = new FakeChatClient("""{"title":"Бриф","count":3}""");
+        var image = new Microsoft.Extensions.AI.DataContent(new byte[] { 1, 2, 3 }, "image/png");
+
+        await new StageRunner(new LlmClient(chat, Catalog), new RunStore(RunsRoot())).RunAsync(Call() with { Images = [image] }, Check);
+
+        var message = chat.Calls[0].Messages.Single();
+        Assert.Equal("Опиши сайт", message.Text);
+        Assert.Contains(message.Contents, c => c is Microsoft.Extensions.AI.DataContent { MediaType: "image/png" });
+    }
+
+    [Fact]
+    public async Task FollowUpContinuesTheConversation()
+    {
+        var chat = new FakeChatClient("""{"title":"Бриф","count":3}""");
+        var followUp = new List<Microsoft.Extensions.AI.ChatMessage>
+        {
+            new(Microsoft.Extensions.AI.ChatRole.Assistant, "прошлый ответ"),
+            new(Microsoft.Extensions.AI.ChatRole.User, "исправь по замечаниям"),
+        };
+        var runs = new RunStore(RunsRoot());
+
+        var result = await new StageRunner(new LlmClient(chat, Catalog), runs).RunAsync(Call() with { FollowUp = followUp }, Check);
+
+        Assert.Equal(["Опиши сайт", "прошлый ответ", "исправь по замечаниям"], chat.Calls[0].Messages.Select(m => m.Text));
+        Assert.Equal("исправь по замечаниям", File.ReadAllText(Path.Combine(runs.Root, result.RunId, "attempt-1.prompt.md")));
+    }
+
+    [Fact]
     public async Task ReasoningEffortAndOutputLimitReachTheModel()
     {
         var chat = new FakeChatClient("""{"title":"Бриф","count":3}""");

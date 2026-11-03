@@ -1,0 +1,147 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Creoteca.Generation.Ingest;
+using Creoteca.Generation.Llm;
+using Creoteca.Generation.Models;
+using Creoteca.Generation.Prompts;
+using Creoteca.Generation.Runs;
+using Creoteca.Generation.Stages;
+
+namespace Creoteca.Generation.Tests;
+
+public class DirectionStageTests
+{
+    const string Model = "anthropic/claude-haiku-5.5";
+    static readonly ModelCatalog Catalog = ModelCatalog.Parse(File.ReadAllText(Repo.Path("fixtures/openrouter/models.json")));
+    static readonly PromptRegistry Prompts = new(Repo.Path("prompts"));
+
+    static readonly SiteFacts Facts = new(
+        "https://green.example.com/", "landing", "Зелёный дом", "ru", "Растения, которые не нужно спасать",
+        [], ["Гарантия 30 дней"], [], "дружелюбный", [new SitePrice("Доставка", 490, "RUB", null)], null,
+        ["Подобрать растение"], [], new SitePalette("#0F2A1F", "#F4F7F2", "#7BD389"), null, [], "");
+
+    static readonly Brief Brief = new(Product: new("Зелёный дом", "Растения с доставкой"), MainOffer: new("Доставка 490 ₽", 490, "RUB"), CallToAction: new("подобрать растение", "Подобрать растение"));
+
+    static readonly VideoScript Script = new("concept-1",
+    [
+        new("step-1", "hook", "Листья желтеют?", "Жёлтый лист", [], null, 3, "тревога"),
+        new("step-2", "offer", "Доставка 490 ₽", "Цена", [], null, 6, "облегчение"),
+        new("step-3", "cta", "Подобрать растение", "Бренд и кнопка", [], null, 4, "решимость"),
+    ]);
+
+    static JsonObject Valid() => JsonNode.Parse("""
+        {
+          "metaphor": "Жёлтый лист на рабочем столе снова становится зелёным",
+          "motif": "лист",
+          "mood": "спокойная забота",
+          "palette": { "background": "#F4F7F2", "text": "#0F2A1F", "accent": "#3E8E5A", "extra": ["#E7B923"] },
+          "fonts": { "heading": "Manrope", "body": "Inter" },
+          "motion": "мягкие вплывания на expo.out, лист переносится между шагами",
+          "signature": "жёлтый лист перелетает к цене и зеленеет",
+          "devices": [
+            { "id": "carry", "purpose": "лист связывает боль и решение", "step": "step-1" },
+            { "id": "counter", "purpose": "цена доставки как аргумент", "step": "step-2" }
+          ],
+          "storyboard": [
+            { "stepId": "step-1", "frame": "жёлтый лист и вопрос", "transition": "лист уезжает вправо и зеленеет" },
+            { "stepId": "step-2", "frame": "цена считается", "transition": "фон заливается зелёным" },
+            { "stepId": "step-3", "frame": "бренд и кнопка", "transition": "финал держится до конца" }
+          ]
+        }
+        """)!.AsObject();
+
+    static (DirectionStage Stage, RunStore Runs) Create(FakeChatClient chat)
+    {
+        var runs = new RunStore(Path.Combine(Path.GetTempPath(), $"creoteca-runs-{Guid.NewGuid():N}"));
+        return (new DirectionStage(new StageRunner(new LlmClient(chat, Catalog), runs), Prompts), runs);
+    }
+
+    static async Task<string> FixAfter(Action<JsonObject> breakIt)
+    {
+        var broken = Valid();
+        breakIt(broken);
+        var chat = new FakeChatClient(broken.ToJsonString(), Valid().ToJsonString());
+        var (stage, _) = Create(chat);
+        var result = await stage.RunAsync(Facts, Brief, Script, "9x16", "run-script", Model);
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        return chat.Calls[1].Messages[2].Text!;
+    }
+
+    [Fact]
+    public void CatalogListsDevicesWithSections()
+    {
+        var catalog = DeviceCatalog.Parse(Prompts.Latest("shared", "devices").Body);
+
+        Assert.Contains("tape", catalog.Keys);
+        Assert.Contains("carry", catalog.Keys);
+        Assert.StartsWith("### tape", catalog["tape"]);
+        Assert.DoesNotContain("### carry", catalog["tape"]);
+    }
+
+    [Fact]
+    public async Task AcceptsDirectionWithCatalogDevices()
+    {
+        var chat = new FakeChatClient(Valid().ToJsonString());
+        var (stage, _) = Create(chat);
+
+        var result = await stage.RunAsync(Facts, Brief, Script, "9x16", "run-script", Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Equal("лист", result.Value!.Motif);
+        Assert.Equal(["carry", "counter"], result.Value.Devices.Select(d => d.Id));
+        var prompt = chat.Calls[0].Messages[0].Text!;
+        Assert.Contains("### tape", prompt);
+        Assert.Contains("step-2", prompt);
+        Assert.Contains("#7BD389", prompt);
+        Assert.NotNull(chat.Calls[0].Options!.ResponseFormat);
+    }
+
+    [Fact]
+    public async Task UnknownDeviceIsSentBack() =>
+        Assert.Contains("/devices/1/id", await FixAfter(d => d["devices"]![1]!["id"] = "confetti"));
+
+    [Fact]
+    public async Task TooManyDevicesAreSentBack() =>
+        Assert.Contains("/devices: ", await FixAfter(d =>
+        {
+            foreach (var id in new[] { "tape", "stamp", "steps" })
+                d["devices"]!.AsArray().Add(new JsonObject { ["id"] = id, ["purpose"] = "акцент", ["step"] = "step-2" });
+        }));
+
+    [Fact]
+    public async Task DeviceNeedsPurposeAndKnownStep()
+    {
+        var fix = await FixAfter(d =>
+        {
+            d["devices"]![0]!["purpose"] = " ";
+            d["devices"]![1]!["step"] = "step-9";
+        });
+
+        Assert.Contains("/devices/0/purpose", fix);
+        Assert.Contains("/devices/1/step", fix);
+    }
+
+    [Fact]
+    public async Task StoryboardCoversEveryStepInOrder() =>
+        Assert.Contains("/storyboard", await FixAfter(d => d["storyboard"]!.AsArray().RemoveAt(1)));
+
+    [Fact]
+    public async Task FontsMustBeAvailable() =>
+        Assert.Contains("/fonts/heading", await FixAfter(d => d["fonts"]!["heading"] = "Arial"));
+
+    [Fact]
+    public async Task TextMustContrastWithBackground() =>
+        Assert.Contains("/palette/text", await FixAfter(d => d["palette"]!["text"] = "#DDE5D9"));
+
+    [Fact]
+    public void SectionsReturnOnlyChosenDevices()
+    {
+        var direction = JsonSerializer.Deserialize<CreativeDirection>(Valid().ToJsonString(), JsonReply.Options)!;
+
+        var sections = DeviceCatalog.Sections(Prompts.Latest("shared", "devices").Body, direction.Devices.Select(d => d.Id));
+
+        Assert.Contains("### carry", sections);
+        Assert.Contains("### counter", sections);
+        Assert.DoesNotContain("### tape", sections);
+    }
+}

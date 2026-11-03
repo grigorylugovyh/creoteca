@@ -16,7 +16,7 @@ public sealed record LabSession(string Id, DateTimeOffset CreatedAt, LabInput In
 
 public sealed class PromptLab(StageRunner runner, PromptRegistry prompts, string root)
 {
-    public static readonly string[] Stages = ["Ingest", "Brief", "Concepts", "Script", "Review", "ScenePlan", "Illustration", "Composition"];
+    public static readonly string[] Stages = ["Ingest", "Brief", "Concepts", "Script", "Review", "ScenePlan", "Illustration", "Direction", "Composition", "ArtReview"];
 
     static readonly JsonSerializerOptions Json = new(PromptJson.Options) { WriteIndented = true };
 
@@ -25,6 +25,7 @@ public sealed class PromptLab(StageRunner runner, PromptRegistry prompts, string
     public static string PromptStage(string stage) => stage switch
     {
         "ScenePlan" => "scene-plan",
+        "ArtReview" => "art-review",
         _ => stage.ToLowerInvariant(),
     };
 
@@ -36,7 +37,9 @@ public sealed class PromptLab(StageRunner runner, PromptRegistry prompts, string
         "Review" => "Script",
         "ScenePlan" => "Script",
         "Illustration" => "ScenePlan",
-        "Composition" => "Script",
+        "Direction" => "Script",
+        "Composition" => "Direction",
+        "ArtReview" => "Composition",
         _ => null,
     };
 
@@ -140,12 +143,32 @@ public sealed class PromptLab(StageRunner runner, PromptRegistry prompts, string
                 var r = await new IllustrationStage(runner, prompts).RunAsync(plan with { ProjectDirectory = scratch }, step, runs.LoadInput<SiteFacts>(source!, "facts").Colors, source!, model, template);
                 return (r.RunId, r.Success, r.Errors);
             }
+            case "Direction":
+            {
+                var format = input.Targets?.Formats[0] ?? "9x16";
+                var r = await new DirectionStage(runner, prompts).RunAsync(
+                    runs.LoadInput<SiteFacts>(source!, "facts"), runs.LoadInput<Brief>(source!, "brief"), runs.LoadOutput<VideoScript>(source!), format, source!, model, template);
+                return (r.RunId, r.Success, r.Errors);
+            }
             case "Composition":
             {
-                var targets = input.Targets ?? new Targets(["vk"], ["9x16"], [runs.LoadInput<int>(source!, "targetDuration")]);
-                var target = RenderTargets.Resolve(new Targets([targets.Platforms[0]], [targets.Formats[0]], [targets.Durations[0]]), PlatformProfiles.Default).Targets.Single();
+                var fromDirection = runs.Load(source!).Stage == DirectionStage.StageName;
+                var scriptRun = fromDirection ? runs.LoadInput<string>(source!, "sourceRun") : source!;
+                var script = fromDirection ? runs.LoadInput<VideoScript>(source!, "script") : runs.LoadOutput<VideoScript>(source!);
+                var direction = fromDirection ? runs.LoadOutput<CreativeDirection>(source!) : null;
+                var format = fromDirection ? runs.LoadInput<string>(source!, "format") : "9x16";
+                var target = RenderTargets.Resolve(new Targets([input.Targets?.Platforms[0] ?? "vk"], [format], [runs.LoadInput<int>(scriptRun, "targetDuration")]), PlatformProfiles.Default).Targets.Single();
                 var r = await new CompositionStage(runner, prompts).RunAsync(
-                    runs.LoadInput<SiteFacts>(source!, "facts"), runs.LoadInput<Brief>(source!, "brief"), runs.LoadOutput<VideoScript>(source!), target, source!, model, template);
+                    runs.LoadInput<SiteFacts>(source!, "facts"), runs.LoadInput<Brief>(source!, "brief"), script, target, source!, model, template, direction);
+                return (r.RunId, r.Success, r.Errors);
+            }
+            case "ArtReview":
+            {
+                var project = Path.Combine(runs.Root, source!, "project");
+                var composition = Composition.Parse(File.ReadAllText(Path.Combine(project, "composition.json")));
+                var target = RenderTargets.Resolve(new Targets([input.Targets?.Platforms[0] ?? "vk"], [composition.Format], [composition.Duration]), PlatformProfiles.Default).Targets.Single();
+                var r = await new ArtReviewStage(runner, prompts).RunAsync(
+                    composition, project, target, runs.LoadInput<VideoScript>(source!, "script"), runs.LoadInput<CreativeDirection?>(source!, "direction"), source!, model, template);
                 return (r.RunId, r.Success, r.Errors);
             }
             default:

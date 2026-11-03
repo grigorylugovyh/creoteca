@@ -226,6 +226,27 @@
     return btoa(binary);
   }
 
+  function describe(node) {
+    const owner = node.closest('[data-id]');
+    return owner ? `#${owner.dataset.id}` : `${node.tagName.toLowerCase()}${node.classList.length ? '.' + [...node.classList].join('.') : ''}`;
+  }
+
+  function coveredBy(el, stage) {
+    for (const text of [...el.childNodes].filter(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim())) {
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      for (const r of range.getClientRects()) {
+        if (r.width < 1 || r.height < 1) continue;
+        for (const node of document.elementsFromPoint(r.left + r.width / 2, r.top + r.height / 2)) {
+          if (node === el || el.contains(node) || node.contains(el) || !stage.contains(node)) break;
+          const graphic = ['IMG', 'CANVAS', 'VIDEO'].includes(node.tagName) || node instanceof SVGElement;
+          if (graphic && opacityOf(node, stage) >= 0.3) return describe(node);
+        }
+      }
+    }
+    return null;
+  }
+
   async function inspect(seconds) {
     await seek(seconds);
     const stage = document.getElementById('stage');
@@ -249,12 +270,14 @@
         continue;
       }
       const id = owner.dataset.id;
+      const shown = opacity >= 0.3 ? text.replace(/\s+/g, '').length : 0;
+      const covered = opacity >= 0.3 ? coveredBy(el, stage) : null;
       const group = groups.get(id);
       if (!group) {
         groups.set(id, {
           id, role: owner.dataset.role ?? null, text: owner.innerText.replace(/\s+/g, ' ').trim(), ...entry,
           luminance: luminanceOf(getComputedStyle(el).color), ancestors: ancestorsOf(owner, stage), wrapped: wrappedNumbers(owner),
-          position: getComputedStyle(owner).position,
+          position: getComputedStyle(owner).position, coveredBy: covered, shown, total: owner.innerText.replace(/\s+/g, '').length,
         });
         continue;
       }
@@ -262,8 +285,11 @@
       group.right = Math.max(group.right, entry.right); group.bottom = Math.max(group.bottom, entry.bottom);
       group.fontSize = Math.max(group.fontSize, fontSize);
       group.opacity = Math.max(group.opacity, opacity);
+      group.coveredBy ??= covered;
+      group.shown += shown;
     }
-    return [...groups.values(), ...loose].map(({ left, top, right, bottom, ...rest }) => ({ ...rest, x: left, y: top, width: right - left, height: bottom - top }));
+    return [...groups.values(), ...loose].map(({ left, top, right, bottom, shown, total, ...rest }) =>
+      ({ ...rest, x: left, y: top, width: right - left, height: bottom - top, partial: total > 0 && shown < total * 0.9 }));
   }
 
   window.__creoteca = { load, seek, inspect, roles, hideText, measure, signature, sheet, errors: () => errors };

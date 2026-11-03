@@ -123,7 +123,7 @@ static async Task<int> Creative(IConfiguration config, string[] args, string sta
             var target = RenderTargets.Resolve(new Creoteca.Render.Model.Targets([Option(args, "--platform") ?? "vk"], [format], [duration]), PlatformProfiles.Default).Targets.Single();
             var composer = new CompositionStage(runner, prompts);
             var composeModel = model ?? stageModels[CompositionStage.StageName];
-            var reasoning = Option(args, "--reasoning") ?? "none";
+            var reasoning = Option(args, "--reasoning") ?? "low";
             var r = await composer.RunAsync(facts, brief, script, target, sourceRun, composeModel, direction: direction, reasoningEffort: reasoning == "default" ? null : reasoning);
             var cost = r.Cost;
             var lastRun = r.RunId;

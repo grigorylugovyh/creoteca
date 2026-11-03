@@ -20,10 +20,10 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
     const double FinaleSeconds = 2;
     const double VisibleOpacity = 0.95;
 
-    public Task<StageResult<CompositionResult>> RunAsync(SiteFacts facts, Brief brief, VideoScript script, RenderTarget target, string sourceRunId, string model, PromptTemplate? prompt = null, CreativeDirection? direction = null, string? reasoningEffort = "none") =>
+    public Task<StageResult<CompositionResult>> RunAsync(SiteFacts facts, Brief brief, VideoScript script, RenderTarget target, string sourceRunId, string model, PromptTemplate? prompt = null, CreativeDirection? direction = null, string? reasoningEffort = "low") =>
         RunCallAsync(Call(facts, brief, script, target, sourceRunId, model, prompt, direction, reasoningEffort), facts, brief, script, target, direction);
 
-    public Task<StageResult<CompositionResult>> ReviseAsync(Composition previous, ArtReview review, SiteFacts facts, Brief brief, VideoScript script, RenderTarget target, string sourceRunId, string model, CreativeDirection? direction = null, PromptTemplate? prompt = null, string? reasoningEffort = "none")
+    public Task<StageResult<CompositionResult>> ReviseAsync(Composition previous, ArtReview review, SiteFacts facts, Brief brief, VideoScript script, RenderTarget target, string sourceRunId, string model, CreativeDirection? direction = null, PromptTemplate? prompt = null, string? reasoningEffort = "low")
     {
         var critique = prompts.Latest("shared", "revise-composition").Render(new Dictionary<string, string>
         {

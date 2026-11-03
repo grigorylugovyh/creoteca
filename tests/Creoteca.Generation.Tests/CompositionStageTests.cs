@@ -72,7 +72,7 @@ public class CompositionStageTests
         Assert.Contains("x 108–864", prompt);
         Assert.NotNull(chat.Calls[0].Options!.MaxOutputTokens);
         var raw = Assert.IsType<OpenAI.Chat.ChatCompletionOptions>(chat.Calls[0].Options!.RawRepresentationFactory!(chat));
-        Assert.Equal(new OpenAI.Chat.ChatReasoningEffortLevel("none"), raw.ReasoningEffortLevel);
+        Assert.Equal(OpenAI.Chat.ChatReasoningEffortLevel.Low, raw.ReasoningEffortLevel);
         Assert.True(File.Exists(Path.Combine(runs.Root, result.RunId, "composition.json")));
     }
 

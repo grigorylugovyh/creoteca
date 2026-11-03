@@ -16,6 +16,7 @@ public static class CompositionLinter
     const int ContrastEvery = 2;
     const int ContrastSustained = 2;
     const double MaxFrozenSeconds = 1.5;
+    const double PartialOpacity = 0.3;
 
     public static double MinFontSize(RenderTarget target) => 40.0 * target.Width / 1080;
 
@@ -64,6 +65,28 @@ public static class CompositionLinter
                     continue;
                 var start = time - (SustainedFrames - 1) * Step;
                 errors.Add(new($"#{id}", "safeZone.violation", $"from {Seconds(start)} s text is at x {Seconds(text!.X)}–{Seconds(text.X + text.Width)}, y {Seconds(text.Y)}–{Seconds(text.Y + text.Height)}; keep it inside x {Seconds(safe.Left)}–{Seconds(safe.Right)}, y {Seconds(safe.Top)}–{Seconds(safe.Bottom)}{(text.Position == "static" ? $"; #{id} has position: static, so its left and top are ignored: set position: absolute on it or on its wrapper" : "")}"));
+                break;
+            }
+
+            var covered = 0;
+            foreach (var (time, text) in samples)
+            {
+                covered = text is { Opacity: >= VisibleOpacity, CoveredBy: not null } ? covered + 1 : 0;
+                if (covered != SustainedFrames)
+                    continue;
+                errors.Add(new($"#{id}", "text.covered", $"from {Seconds(time - (SustainedFrames - 1) * Step)} s text \"{text!.Text}\" is covered by {text.CoveredBy}; move the graphic away from the text or put it behind the text"));
+                break;
+            }
+
+            var seenWhole = false;
+            var partial = 0;
+            foreach (var (time, text) in samples)
+            {
+                seenWhole |= text is { Opacity: >= VisibleOpacity, Partial: false };
+                partial = seenWhole && text is { Opacity: >= PartialOpacity, Partial: true } ? partial + 1 : 0;
+                if (partial != SustainedFrames)
+                    continue;
+                errors.Add(new($"#{id}", "text.partial", $"from {Seconds(time - (SustainedFrames - 1) * Step)} s only part of \"{text!.Text}\" is left on screen after the whole phrase was shown; let the phrase leave together"));
                 break;
             }
 

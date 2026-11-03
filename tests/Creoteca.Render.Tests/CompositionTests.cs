@@ -120,6 +120,8 @@ public class CompositionTests
         { "", ".brand { top: 720px; }", "", "text.overlap", "#brand" },
         { "", ".price { width: 300px; }", "", "text.wrap", "#price" },
         { "", ".ticker { display: none; }", "", "composition.frozen", "timeline" },
+        { "<svg class=\"blob\" data-id=\"blob\" viewBox=\"0 0 10 10\"><circle cx=\"5\" cy=\"5\" r=\"5\" fill=\"#C9A227\"/></svg>", ".blob { left: 108px; top: 690px; width: 300px; height: 140px; }", "", "text.covered", "#price" },
+        { "<div class=\"half\" data-id=\"half\"><span>Первая часть</span> <span class=\"gone\">вторая часть</span></div>", ".half { left: 200px; top: 1050px; font-size: 60px; }", "Creative.timeline((tl) => { tl.to('.gone', { opacity: 0, duration: 0.3 }, 3); });", "text.partial", "#half" },
     };
 
     [Fact]

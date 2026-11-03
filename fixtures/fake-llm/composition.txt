@@ -15,6 +15,7 @@
 .leaf { left: 560px; top: 760px; width: 300px; height: 300px; }
 .hook { left: 108px; top: 320px; width: 740px; margin: 0; font: 700 88px/1.1 "Unbounded", sans-serif; }
 .offer { left: 108px; top: 600px; width: 740px; font: 700 80px/1.1 "Unbounded", sans-serif; color: #7BD389; opacity: 0; }
+.offer .num { font-size: 170px; }
 .brand { left: 108px; top: 900px; width: 740px; font: 700 96px/1.05 "Manrope", sans-serif; opacity: 0; }
 .cta { left: 108px; top: 1150px; padding: 28px 48px; border-radius: 999px; background: #7BD389; color: #0F2A1F; font: 700 56px/1 "Manrope", sans-serif; opacity: 0; }
 .ticker { left: -60px; right: -60px; top: 1310px; height: 110px; background: #F4F7F2; overflow: hidden; }

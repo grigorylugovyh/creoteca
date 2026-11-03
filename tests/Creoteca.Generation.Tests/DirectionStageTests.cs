@@ -42,10 +42,20 @@ public class DirectionStageTests
             { "id": "carry", "purpose": "лист связывает боль и решение", "step": "step-1" },
             { "id": "counter", "purpose": "цена доставки как аргумент", "step": "step-2" }
           ],
+          "rhythm": "тихо — удар — пауза на цене — финал",
           "storyboard": [
-            { "stepId": "step-1", "frame": "жёлтый лист и вопрос", "transition": "лист уезжает вправо и зеленеет" },
-            { "stepId": "step-2", "frame": "цена считается", "transition": "фон заливается зелёным" },
-            { "stepId": "step-3", "frame": "бренд и кнопка", "transition": "финал держится до конца" }
+            { "stepId": "step-1", "frame": "жёлтый лист и вопрос", "transition": "лист уезжает вправо и зеленеет",
+              "start": 0, "end": 4, "subject": "жёлтый лист крупно", "layers": "фон: стол с зерном; основное: лист; акценты: линия и подпись",
+              "elements": [ { "what": "вопрос", "verb": "стоит с первого кадра" }, { "what": "лист", "verb": "качается" }, { "what": "линия стола", "verb": "прорисовывается" } ],
+              "transitionType": "carry" },
+            { "stepId": "step-2", "frame": "цена считается", "transition": "фон заливается зелёным",
+              "start": 4, "end": 10, "subject": "цена доставки", "layers": "фон: зелёная заливка; основное: цена; акценты: штамп",
+              "elements": [ { "what": "цена", "verb": "считается" }, { "what": "штамп", "verb": "врезается" }, { "what": "фон", "verb": "заливается" } ],
+              "transitionType": "color-dip" },
+            { "stepId": "step-3", "frame": "бренд и кнопка", "transition": "финал держится до конца",
+              "start": 10, "end": 15, "subject": "кнопка", "layers": "фон: светлый; основное: бренд и кнопка; акценты: свечение",
+              "elements": [ { "what": "бренд", "verb": "выезжает" }, { "what": "кнопка", "verb": "выпрыгивает" }, { "what": "свечение", "verb": "дышит" } ],
+              "transitionType": "hold" }
           ]
         }
         """)!.AsObject();
@@ -104,7 +114,7 @@ public class DirectionStageTests
     public async Task TooManyDevicesAreSentBack() =>
         Assert.Contains("/devices: ", await FixAfter(d =>
         {
-            foreach (var id in new[] { "tape", "stamp", "steps" })
+            foreach (var id in new[] { "tape", "stamp", "steps", "timer", "line-draw", "price-strike" })
                 d["devices"]!.AsArray().Add(new JsonObject { ["id"] = id, ["purpose"] = "акцент", ["step"] = "step-2" });
         }));
 
@@ -126,8 +136,60 @@ public class DirectionStageTests
         Assert.Contains("/storyboard", await FixAfter(d => d["storyboard"]!.AsArray().RemoveAt(1)));
 
     [Fact]
+    public async Task BeatsMustCoverDurationWithoutGaps()
+    {
+        var fix = await FixAfter(d =>
+        {
+            d["storyboard"]![1]!["start"] = 5;
+            d["storyboard"]![2]!["end"] = 14;
+        });
+
+        Assert.Contains("/storyboard/1/start", fix);
+        Assert.Contains("/storyboard/2/end", fix);
+    }
+
+    [Fact]
+    public async Task NeighbourBeatsNeedDifferentSubjects() =>
+        Assert.Contains("/storyboard/1/subject", await FixAfter(d => d["storyboard"]![1]!["subject"] = "Жёлтый лист крупно"));
+
+    [Fact]
+    public async Task EveryElementNeedsVerb()
+    {
+        var fix = await FixAfter(d =>
+        {
+            d["storyboard"]![0]!["elements"]![1]!["verb"] = "";
+            d["storyboard"]![2]!["elements"]!.AsArray().RemoveAt(0);
+        });
+
+        Assert.Contains("/storyboard/0/elements/1/verb", fix);
+        Assert.Contains("/storyboard/2/elements", fix);
+    }
+
+    [Fact]
+    public async Task TransitionsComeFromListAndVary()
+    {
+        Assert.Contains("/storyboard/0/transitionType", await FixAfter(d => d["storyboard"]![0]!["transitionType"] = "magic"));
+        Assert.Contains("/storyboard: ", await FixAfter(d => d["storyboard"]![1]!["transitionType"] = "carry"));
+    }
+
+    [Fact]
+    public async Task BeatSheetPromptGetsDuration()
+    {
+        var chat = new FakeChatClient(Valid().ToJsonString());
+        var (stage, _) = Create(chat);
+
+        await stage.RunAsync(Facts, Brief, Script, "9x16", "run-script", Model, duration: 15);
+
+        Assert.Contains("15 с", chat.Calls[0].Messages[0].Text!);
+    }
+
+    [Fact]
     public async Task FontsMustBeAvailable() =>
         Assert.Contains("/fonts/heading", await FixAfter(d => d["fonts"]!["heading"] = "Arial"));
+
+    [Fact]
+    public async Task GreyAccentIsSentBack() =>
+        Assert.Contains("/palette/accent", await FixAfter(d => d["palette"]!["accent"] = "#333333"));
 
     [Fact]
     public async Task TextMustContrastWithBackground() =>

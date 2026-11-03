@@ -1,3 +1,4 @@
+using Microsoft.Extensions.AI;
 using Creoteca.Generation.Ingest;
 using Creoteca.Generation.Llm;
 using Creoteca.Generation.Models;
@@ -171,7 +172,7 @@ public class CompositionStageTests
         new("#0F2A1F", "#F4F7F2", "#7BD389"), new(heading, "Manrope"),
         "мягкие вплывания", "лист превращается в цену",
         [new("carry", "лист связывает боль и решение", "step-1"), new("counter", "цена как аргумент", "step-2")],
-        [new("step-1", "вопрос и лист", "лист уезжает"), new("step-2", "цена", "заливка"), new("step-3", "бренд", "финал")]);
+        [new("step-1", "вопрос и лист", "лист уезжает", TransitionType: "carry"), new("step-2", "цена", "заливка", TransitionType: "color-dip"), new("step-3", "бренд", "финал", TransitionType: "hold")]);
 
     [Fact]
     public async Task DirectionAndOnlyChosenDevicesReachThePrompt()
@@ -187,6 +188,8 @@ public class CompositionStageTests
         Assert.Contains("### carry", prompt);
         Assert.Contains("### counter", prompt);
         Assert.DoesNotContain("### tape", prompt);
+        Assert.Contains("### color-dip", prompt);
+        Assert.DoesNotContain("### blinds", prompt);
     }
 
     [Fact]
@@ -195,7 +198,11 @@ public class CompositionStageTests
         var chat = new FakeChatClient(Reply());
         var (stage, _) = Create(chat);
         var previous = new Composition("9x16", 15, Part("html"), Part("css"), Part("js"));
-        var review = new ArtReview(new(4, "ок"), new(2, "резко"), new(4, "ок"), new(4, "ок"), new(5, "ок"), [new("#price", "цена появляется скачком", "вводи цену из-под маски")]);
+        var review = new ArtReview(new(4, "ок"), new(2, "резко"), new(4, "ок"), new(4, "ок"), new(5, "ок"), [new("#price", "цена появляется скачком", "вводи цену из-под маски")])
+        {
+            Notes = ["from 2 s to 4 s the frame has fewer than 5 visible elements"],
+            Sheet = [1, 2, 3],
+        };
 
         var result = await stage.ReviseAsync(previous, review, Facts, Brief, Script, Target, "run-review", Model, Direction());
 
@@ -204,6 +211,51 @@ public class CompositionStageTests
         Assert.Equal(3, messages.Count);
         Assert.Contains("```html", messages[1].Text);
         Assert.Contains("вводи цену из-под маски", messages[2].Text);
+        Assert.Contains("fewer than 5 visible elements", messages[2].Text);
+        Assert.Contains(messages[2].Contents, c => c is DataContent { MediaType: "image/png" });
+    }
+
+    static string Review(int score) => $$"""
+        {
+          "harmony": { "score": {{score}}, "comment": "" }, "flow": { "score": {{score}}, "comment": "" }, "devices": { "score": {{score}}, "comment": "" },
+          "composition": { "score": {{score}}, "comment": "" }, "readability": { "score": {{score}}, "comment": "" },
+          "density": { "score": {{score}}, "comment": "" }, "distinctness": { "score": {{score}}, "comment": "" },
+          "fixes": [{ "target": "#price", "problem": "цена мелкая {{score}}", "fix": "сделать крупнее" }]
+        }
+        """;
+
+    static CompositionLoop Loop(FakeChatClient chat)
+    {
+        var runner = new StageRunner(new LlmClient(chat, Catalog), new RunStore(Path.Combine(Path.GetTempPath(), $"creoteca-runs-{Guid.NewGuid():N}")));
+        return new CompositionLoop(new CompositionStage(runner, Prompts), new ArtReviewStage(runner, Prompts));
+    }
+
+    [Fact]
+    public async Task LoopRevisesTwiceAndKeepsTheBestRound()
+    {
+        var chat = new FakeChatClient(Reply(), Review(2), Reply(), Review(4), Reply(), Review(3));
+
+        var result = await Loop(chat).RunAsync(Facts, Brief, Script, Target, "run-direction", Model, Model, Direction());
+
+        Assert.Equal(3, result.Rounds.Count);
+        Assert.Equal(4, result.Review!.Overall);
+        Assert.Equal(result.Rounds[1].RunId, result.Best.RunId);
+        Assert.Contains("цена мелкая 2", chat.Calls[2].Messages[2].Text);
+        Assert.Contains("цена мелкая 4", chat.Calls[4].Messages[2].Text);
+        var revise = Assert.IsType<OpenAI.Chat.ChatCompletionOptions>(chat.Calls[2].Options!.RawRepresentationFactory!(chat));
+        Assert.Equal(OpenAI.Chat.ChatReasoningEffortLevel.Medium, revise.ReasoningEffortLevel);
+        Assert.Equal(chat.Calls.Sum(_ => 0.004m), result.Cost);
+    }
+
+    [Fact]
+    public async Task LoopStopsWhenReviewPasses()
+    {
+        var chat = new FakeChatClient(Reply(), Review(5));
+
+        var result = await Loop(chat).RunAsync(Facts, Brief, Script, Target, "run-direction", Model, Model, Direction());
+
+        Assert.Single(result.Rounds);
+        Assert.Equal(2, chat.Calls.Count);
     }
 
     [Fact]

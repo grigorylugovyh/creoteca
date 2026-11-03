@@ -30,7 +30,7 @@ return args.FirstOrDefault() switch
 static string Scores(string name, string runId, ArtReview? review) =>
     review is null
         ? $"{name} {runId}: failed"
-        : $"{name} {runId}: {review.Overall:0.0} (harmony {review.Harmony.Score}, flow {review.Flow.Score}, devices {review.Devices.Score}, composition {review.Composition.Score}, readability {review.Readability.Score})" + string.Concat(review.Fixes.Select(f => $"\n  {f.Target}: {f.Problem} → {f.Fix}"));
+        : $"{name} {runId}: {review.Overall:0.0} (harmony {review.Harmony.Score}, flow {review.Flow.Score}, devices {review.Devices.Score}, composition {review.Composition.Score}, readability {review.Readability.Score}, density {review.Density?.Score}, distinctness {review.Distinctness?.Score})" + string.Concat(review.Fixes.Select(f => $"\n  {f.Target}: {f.Problem} → {f.Fix}"));
 
 static string? Option(string[] args, string name)
 {
@@ -106,7 +106,8 @@ static async Task<int> Creative(IConfiguration config, string[] args, string sta
         case "direct":
         {
             var r = await new DirectionStage(runner, prompts).RunAsync(
-                runs.LoadInput<SiteFacts>(sourceRun, "facts"), runs.LoadInput<Brief>(sourceRun, "brief"), runs.LoadOutput<VideoScript>(sourceRun), Option(args, "--format") ?? "9x16", sourceRun, model ?? stageModels[DirectionStage.StageName]);
+                runs.LoadInput<SiteFacts>(sourceRun, "facts"), runs.LoadInput<Brief>(sourceRun, "brief"), runs.LoadOutput<VideoScript>(sourceRun), Option(args, "--format") ?? "9x16", sourceRun, model ?? stageModels[DirectionStage.StageName],
+                duration: int.Parse(durationArg ?? runs.LoadInput<int>(sourceRun, "targetDuration").ToString()));
             result = (r.Success, r.RunId, r.Cost, r.Errors, r.Value);
             break;
         }
@@ -124,32 +125,20 @@ static async Task<int> Creative(IConfiguration config, string[] args, string sta
             var composer = new CompositionStage(runner, prompts);
             var composeModel = model ?? stageModels[CompositionStage.StageName];
             var reasoning = Option(args, "--reasoning") ?? "low";
-            var r = await composer.RunAsync(facts, brief, script, target, sourceRun, composeModel, direction: direction, reasoningEffort: reasoning == "default" ? null : reasoning);
-            var cost = r.Cost;
-            var lastRun = r.RunId;
-            var reviewModel = Option(args, "--review-model") ?? stageModels[ArtReviewStage.StageName];
-            if (r.Success && !args.Contains("--no-review"))
+            var reviseReasoning = Option(args, "--revise-reasoning") ?? "medium";
+            if (args.Contains("--no-review"))
             {
-                var reviewer = new ArtReviewStage(runner, prompts);
-                var review = await reviewer.RunAsync(r.Value!.Composition, r.Value.ProjectDirectory, target, script, direction, r.RunId, reviewModel);
-                cost += review.Cost;
-                Console.WriteLine(Scores("review", review.RunId, review.Value));
-                if (review.Value is { } critique && critique.Overall < ArtReviewStage.PassScore)
-                {
-                    var revised = await composer.ReviseAsync(r.Value.Composition, critique, facts, brief, script, target, review.RunId, composeModel, direction, reasoningEffort: reasoning == "default" ? null : reasoning);
-                    cost += revised.Cost;
-                    Console.WriteLine($"revision {revised.RunId}: {(revised.Success ? "ok" : "failed")}, ${revised.Cost:0.######}");
-                    if (revised.Success)
-                    {
-                        r = revised;
-                        lastRun = revised.RunId;
-                        var second = await reviewer.RunAsync(revised.Value!.Composition, revised.Value.ProjectDirectory, target, script, direction, revised.RunId, reviewModel);
-                        cost += second.Cost;
-                        Console.WriteLine(Scores("review", second.RunId, second.Value));
-                    }
-                }
+                var r = await composer.RunAsync(facts, brief, script, target, sourceRun, composeModel, direction: direction, reasoningEffort: reasoning == "default" ? null : reasoning);
+                result = (r.Success, r.RunId, r.Cost, r.Errors, r.Value is null ? null : new { r.Value.ProjectDirectory });
+                break;
             }
-            result = (r.Success, lastRun, cost, r.Errors, r.Value is null ? null : new { r.Value.ProjectDirectory });
+            var reviewModel = Option(args, "--review-model") ?? stageModels[ArtReviewStage.StageName];
+            var loop = await new CompositionLoop(composer, new ArtReviewStage(runner, prompts)).RunAsync(facts, brief, script, target, sourceRun, composeModel, reviewModel, direction,
+                reasoning == "default" ? null : reasoning, reviseReasoning == "default" ? null : reviseReasoning, Console.WriteLine);
+            foreach (var round in loop.Rounds)
+                Console.WriteLine(Scores("review of", round.RunId, round.Review));
+            Console.WriteLine($"best {loop.Best.RunId}: {loop.Review?.Overall:0.0}");
+            result = (loop.Best.Success, loop.Best.RunId, loop.Cost, loop.Best.Errors, loop.Best.Value is null ? null : new { loop.Best.Value.ProjectDirectory, Review = loop.Review?.Overall });
             break;
         }
         case "illustrate":

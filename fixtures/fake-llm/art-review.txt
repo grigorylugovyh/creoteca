@@ -1,8 +1,31 @@
 {
-  "harmony": { "score": 4, "comment": "Палитра цельная" },
-  "flow": { "score": 4, "comment": "Лист связывает шаги" },
-  "devices": { "score": 4, "comment": "Счётчик усиливает гарантию" },
-  "composition": { "score": 4, "comment": "Одна доминанта в кадре" },
-  "readability": { "score": 5, "comment": "Текст крупный" },
+  "harmony": {
+    "score": 5,
+    "comment": "Палитра цельная"
+  },
+  "flow": {
+    "score": 5,
+    "comment": "Лист связывает шаги"
+  },
+  "devices": {
+    "score": 4,
+    "comment": "Счётчик усиливает гарантию"
+  },
+  "composition": {
+    "score": 4,
+    "comment": "Одна доминанта в кадре"
+  },
+  "readability": {
+    "score": 5,
+    "comment": "Текст крупный"
+  },
+  "density": {
+    "score": 4,
+    "comment": "Кадры отделаны"
+  },
+  "distinctness": {
+    "score": 5,
+    "comment": "У шагов свои объекты"
+  },
   "fixes": []
 }

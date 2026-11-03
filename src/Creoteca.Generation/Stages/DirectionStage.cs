@@ -12,7 +12,18 @@ public sealed record DirectionFonts(string Heading, string Body);
 
 public sealed record DirectionDevice(string Id, string Purpose, string Step);
 
-public sealed record StoryboardFrame(string StepId, string Frame, string Transition);
+public sealed record BeatElement(string What, string Verb);
+
+public sealed record StoryboardFrame(
+    string StepId,
+    string Frame,
+    string Transition,
+    double? Start = null,
+    double? End = null,
+    string? Subject = null,
+    string? Layers = null,
+    List<BeatElement>? Elements = null,
+    string? TransitionType = null);
 
 public sealed record CreativeDirection(
     string Metaphor,
@@ -23,7 +34,8 @@ public sealed record CreativeDirection(
     string Motion,
     string Signature,
     List<DirectionDevice> Devices,
-    List<StoryboardFrame> Storyboard);
+    List<StoryboardFrame> Storyboard,
+    string? Rhythm = null);
 
 public static partial class DeviceCatalog
 {
@@ -52,12 +64,18 @@ public static partial class DeviceCatalog
 public sealed partial class DirectionStage(StageRunner runner, PromptRegistry prompts)
 {
     public const string StageName = "Direction";
-    public const int MaxDevices = 4;
+    public const int MaxDevices = 7;
     const double MinTextContrast = 4.5;
+    const int MinElements = 3;
+    const double MinAccentSaturation = 0.25;
+    const double MinBeat = 1;
+    const double TimeTolerance = 0.05;
+
+    public static readonly string[] Transitions = ["cut", "crossfade", "push", "whip", "zoom-through", "blur", "iris", "wipe", "blinds", "color-dip", "light-leak", "morph", "carry", "hold"];
 
     public static readonly string[] Fonts = ["Inter", "Manrope", "Golos Text", "Onest", "Montserrat", "PT Serif", "Unbounded", "Oswald", "Comfortaa", "Cormorant Garamond", "Playfair Display"];
 
-    public async Task<StageResult<CreativeDirection>> RunAsync(SiteFacts facts, Brief brief, VideoScript script, string format, string sourceRunId, string model, PromptTemplate? prompt = null)
+    public async Task<StageResult<CreativeDirection>> RunAsync(SiteFacts facts, Brief brief, VideoScript script, string format, string sourceRunId, string model, PromptTemplate? prompt = null, int duration = 15)
     {
         prompt ??= prompts.Latest("direction", "default");
         var devices = prompts.Latest("shared", "devices").Body;
@@ -72,19 +90,21 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
                 ["brand"] = facts.BrandName,
                 ["palette"] = $"фон {facts.Colors.Background}, текст {facts.Colors.Text}, акцент {facts.Colors.Accent}",
                 ["format"] = format,
+                ["duration"] = duration.ToString(),
+                ["transitions"] = string.Join(", ", Transitions),
                 ["fonts"] = string.Join(", ", Fonts),
                 ["devices"] = devices,
                 ["maxDevices"] = MaxDevices.ToString(),
             },
             model,
-            new { sourceRun = sourceRunId, format, script, brief, facts },
+            new { sourceRun = sourceRunId, format, duration, script, brief, facts },
             prompts.Latest("shared", "fix"),
             Temperature: 0.9,
             Schema: Schemas.Load(prompt.SchemaOr("direction")));
-        return await runner.RunAsync(call, reply => Check(reply, script, catalog));
+        return await runner.RunAsync(call, reply => Check(reply, script, catalog, duration));
     }
 
-    static StageCheck<CreativeDirection> Check(string reply, VideoScript script, IReadOnlyDictionary<string, string> catalog)
+    static StageCheck<CreativeDirection> Check(string reply, VideoScript script, IReadOnlyDictionary<string, string> catalog, int duration)
     {
         var parsed = JsonReply.Parse<CreativeDirection>(reply);
         if (parsed.Error is not null)
@@ -100,6 +120,8 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
             errors.Add("/palette: background, text and accent must be colors like #1A2B3C");
         else if (QualityRules.Contrast(palette.Text, palette.Background) < MinTextContrast)
             errors.Add($"/palette/text: contrast with the background is {QualityRules.Contrast(palette.Text, palette.Background):0.0}:1, it must be at least {MinTextContrast}:1");
+        if (direction.Palette is { Accent: { } accent } && Hex().IsMatch(accent) && Saturation(accent) < MinAccentSaturation)
+            errors.Add($"/palette/accent: {accent} is grey; the accent must be a saturated color that draws the eye, taken from the brand or the product world");
 
         if (!Fonts.Contains(direction.Fonts?.Heading))
             errors.Add($"/fonts/heading: \"{direction.Fonts?.Heading}\" is not available, choose from: {string.Join(", ", Fonts)}");
@@ -130,7 +152,49 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
             if (string.IsNullOrWhiteSpace(storyboard[i].Transition))
                 errors.Add($"/storyboard/{i}/transition: describe how this frame turns into the next one");
         }
+        if (direction.Rhythm is not null)
+            CheckBeats(storyboard, duration, errors);
         return new(direction, errors);
+    }
+
+    static void CheckBeats(List<StoryboardFrame> beats, int duration, List<string> errors)
+    {
+        for (var i = 0; i < beats.Count; i++)
+        {
+            var beat = beats[i];
+            var start = i == 0 ? 0 : beats[i - 1].End;
+            if (beat.Start is not { } s || start is not null && Math.Abs(s - start.Value) > TimeTolerance)
+                errors.Add($"/storyboard/{i}/start: must be {(i == 0 ? "0" : "the end of the previous beat")}, got {beat.Start}");
+            if (beat.End is not { } e || i == beats.Count - 1 && Math.Abs(e - duration) > TimeTolerance)
+                errors.Add($"/storyboard/{i}/end: {(i == beats.Count - 1 ? $"the last beat must end at {duration}" : "must be set")}, got {beat.End}");
+            else if (beat.Start is { } begin && e - begin < MinBeat)
+                errors.Add($"/storyboard/{i}/end: a beat lasts at least {MinBeat} s, got {e - begin:0.##} s");
+            if (string.IsNullOrWhiteSpace(beat.Subject))
+                errors.Add($"/storyboard/{i}/subject: name the primary visual subject of this beat");
+            else if (i > 0 && string.Equals(beat.Subject.Trim(), beats[i - 1].Subject?.Trim(), StringComparison.OrdinalIgnoreCase))
+                errors.Add($"/storyboard/{i}/subject: \"{beat.Subject}\" repeats the previous beat; each beat needs its own primary visual subject");
+            if (string.IsNullOrWhiteSpace(beat.Layers))
+                errors.Add($"/storyboard/{i}/layers: describe the background, main and accent layers");
+            var elements = beat.Elements ?? [];
+            if (elements.Count < MinElements)
+                errors.Add($"/storyboard/{i}/elements: list at least {MinElements} elements with their motion verbs, got {elements.Count}");
+            for (var k = 0; k < elements.Count; k++)
+                if (string.IsNullOrWhiteSpace(elements[k].Verb))
+                    errors.Add($"/storyboard/{i}/elements/{k}/verb: name how \"{elements[k].What}\" moves: slams, slides, draws, counts, breathes");
+            if (!Transitions.Contains(beat.TransitionType))
+                errors.Add($"/storyboard/{i}/transitionType: \"{beat.TransitionType}\" is not known, use one of: {string.Join(", ", Transitions)}");
+        }
+        var handoffs = beats.Take(beats.Count - 1).Select(b => b.TransitionType).ToList();
+        if (handoffs.Count >= 2 && handoffs.Distinct().Count() == 1)
+            errors.Add($"/storyboard: every transition is {handoffs[0]}; vary transitions by meaning");
+    }
+
+    static double Saturation(string hex)
+    {
+        var channels = new[] { 1, 3, 5 }.Select(i => Convert.ToInt32(hex.Substring(i, 2), 16) / 255.0).ToArray();
+        var (max, min) = (channels.Max(), channels.Min());
+        var lightness = (max + min) / 2;
+        return max == min ? 0 : (max - min) / (1 - Math.Abs(2 * lightness - 1));
     }
 
     [GeneratedRegex("^#[0-9A-Fa-f]{6}$")]

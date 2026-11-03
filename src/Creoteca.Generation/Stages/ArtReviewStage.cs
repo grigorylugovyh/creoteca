@@ -4,6 +4,7 @@ using Creoteca.Generation.Llm;
 using Creoteca.Generation.Prompts;
 using Creoteca.Render.Capture;
 using Creoteca.Render.Model;
+using Creoteca.Render.Validation;
 using Microsoft.Extensions.AI;
 
 namespace Creoteca.Generation.Stages;
@@ -12,18 +13,23 @@ public sealed record ArtScore(int Score, string Comment);
 
 public sealed record ArtFix(string Target, string Problem, string Fix);
 
-public sealed record ArtReview(ArtScore Harmony, ArtScore Flow, ArtScore Devices, ArtScore Composition, ArtScore Readability, List<ArtFix> Fixes)
+public sealed record ArtReview(ArtScore Harmony, ArtScore Flow, ArtScore Devices, ArtScore Composition, ArtScore Readability, List<ArtFix> Fixes, ArtScore? Density = null, ArtScore? Distinctness = null)
 {
-    public double Overall => Scores.Average(s => s.Score);
+    public List<string>? Notes { get; init; }
 
-    IEnumerable<ArtScore> Scores => [Harmony, Flow, Devices, Composition, Readability];
+    [System.Text.Json.Serialization.JsonIgnore]
+    public byte[]? Sheet { get; init; }
+
+    public double Overall => Scores.OfType<ArtScore>().Average(s => s.Score);
+
+    IEnumerable<ArtScore?> Scores => [Harmony, Flow, Devices, Composition, Readability, Density, Distinctness];
 }
 
 public sealed class ArtReviewStage(StageRunner runner, PromptRegistry prompts)
 {
     public const string StageName = "ArtReview";
-    public const double PassScore = 4;
-    public const int Frames = 8;
+    public const double PassScore = 4.5;
+    public const int Frames = 12;
     public const int MaxFixes = 6;
 
     public async Task<StageResult<ArtReview>> RunAsync(Composition composition, string projectDirectory, RenderTarget target, VideoScript script, CreativeDirection? direction, string sourceRunId, string model, PromptTemplate? prompt = null)
@@ -31,8 +37,14 @@ public sealed class ArtReviewStage(StageRunner runner, PromptRegistry prompts)
         prompt ??= prompts.Latest("art-review", "default");
         var times = Enumerable.Range(0, Frames).Select(i => Math.Round(i * (target.Duration - 0.5) / (Frames - 1), 1)).ToArray();
         byte[] sheet;
+        MotionReport motion;
+        List<string> notes;
         await using (var session = await PlayerSession.OpenCompositionAsync(composition, projectDirectory, target))
+        {
             sheet = await session.ContactSheetAsync(times, columns: 4, cellWidth: target.Width >= target.Height ? 360 : 270);
+            motion = await session.MotionAsync();
+            notes = CompositionLinter.Notes(motion).Select(n => n.Message).ToList();
+        }
 
         var call = new StageCall(
             StageName,
@@ -44,6 +56,7 @@ public sealed class ArtReviewStage(StageRunner runner, PromptRegistry prompts)
                 ["duration"] = target.Duration.ToString(CultureInfo.InvariantCulture),
                 ["script"] = JsonSerializer.Serialize(script, PromptJson.Options),
                 ["direction"] = direction is null ? "нет" : JsonSerializer.Serialize(direction, PromptJson.Options),
+                ["motion"] = Describe(motion, notes),
             },
             model,
             new { sourceRun = sourceRunId, target, times, script, direction },
@@ -57,9 +70,24 @@ public sealed class ArtReviewStage(StageRunner runner, PromptRegistry prompts)
             if (!saved)
                 File.WriteAllBytes(Path.Combine(run.Directory, "sheet.png"), sheet);
             saved = true;
-            return Task.FromResult(Check(reply));
+            var check = Check(reply);
+            return Task.FromResult(check with { Value = check.Value is null ? null : check.Value with { Notes = notes, Sheet = sheet } });
         });
     }
+
+    public static string Describe(MotionReport motion, IReadOnlyList<string> notes)
+    {
+        var lines = new List<string> { "Кривые: " + string.Join(", ", motion.Tweens.GroupBy(t => t.Ease).OrderByDescending(g => g.Count()).Select(g => $"{g.Key} ×{g.Count()}")), "", "Анимации по времени начала:" };
+        lines.AddRange(motion.Tweens.OrderBy(t => t.Start).Select(t => $"{Number(t.Start)}–{Number(t.Start + t.Duration)} с {t.Target}: {string.Join(", ", t.Properties)} — {t.Ease}"));
+        lines.Add("");
+        lines.Add("Видимых элементов в кадре: " + string.Join(", ", motion.Density.Where(d => Math.Abs(d.Time - Math.Round(d.Time)) < 1e-6).Select(d => $"{Number(d.Time)} с — {d.Elements}")));
+        lines.Add("");
+        lines.Add(notes.Count == 0 ? "Замечаний проверки движения нет." : "Замечания проверки движения:");
+        lines.AddRange(notes.Select(n => $"- {n}"));
+        return string.Join("\n", lines);
+    }
+
+    static string Number(double value) => Math.Round(value, 1).ToString("0.0", CultureInfo.InvariantCulture);
 
     static StageCheck<ArtReview> Check(string reply)
     {
@@ -69,10 +97,13 @@ public sealed class ArtReviewStage(StageRunner runner, PromptRegistry prompts)
 
         var review = parsed.Value!;
         var errors = new List<string>();
-        foreach (var (name, score) in new[] { ("harmony", review.Harmony), ("flow", review.Flow), ("devices", review.Devices), ("composition", review.Composition), ("readability", review.Readability) })
+        foreach (var (name, score) in new[] { ("harmony", review.Harmony), ("flow", review.Flow), ("devices", review.Devices), ("composition", review.Composition), ("readability", review.Readability), ("density", review.Density), ("distinctness", review.Distinctness) })
         {
             if (score is null)
-                errors.Add($"/{name}: is required");
+            {
+                if (name is not ("density" or "distinctness"))
+                    errors.Add($"/{name}: is required");
+            }
             else if (score.Score is < 1 or > 5)
                 errors.Add($"/{name}/score: must be from 1 to 5, got {score.Score}");
         }

@@ -17,6 +17,16 @@ public static class CompositionLinter
     const int ContrastSustained = 2;
     const double MaxFrozenSeconds = 1.5;
     const double PartialOpacity = 0.3;
+    const double MinEasedDuration = 0.2;
+    const int MinEases = 3;
+    const double MaxEaseShare = 0.5;
+    const int MinElements = 5;
+    const double MinHeroShare = 0.6;
+    const int HeroFrames = 6;
+    const double MinOfferFont = 140;
+    const double LayoutTolerance = 24;
+    const int MaxSamePlace = 2;
+    const double MinSustainedSeconds = 1;
 
     public static double MinFontSize(RenderTarget target) => 40.0 * target.Width / 1080;
 
@@ -94,6 +104,32 @@ public static class CompositionLinter
                 errors.Add(new($"#{id}", "text.wrap", $"at {Seconds(at.Time)} s \"{wrapped.Wrapped![0]}\" is split across lines; keep a number and its currency on one line with &nbsp; or white-space: nowrap, or make the text smaller"));
         }
 
+        var safeWidth = safe.Right - safe.Left;
+        var narrow = 0;
+        var heroReported = new HashSet<string>();
+        foreach (var (time, texts) in frames)
+        {
+            var widest = texts.Where(t => t.Id is not null && t.Role != "ticker" && t.Opacity >= VisibleOpacity).MaxBy(t => t.Width);
+            narrow = widest is not null && widest.Width < safeWidth * MinHeroShare ? narrow + 1 : 0;
+            if (narrow != HeroFrames || !heroReported.Add(widest!.Id!))
+                continue;
+            errors.Add(new($"#{widest.Id}", "text.hero", $"from {Seconds(time - (HeroFrames - 1) * Step)} s the main line \"{widest.Text}\" is {Seconds(widest.Width)} px wide, the main line of a step must fill at least {Seconds(MinHeroShare * 100)}% of the safe zone width ({Seconds(safeWidth * MinHeroShare)} of {Seconds(safeWidth)} px); make it larger or wider"));
+        }
+
+        var minOffer = MinOfferFont * target.Width / 1080;
+        var all = frames.SelectMany(f => f.Texts).ToList();
+        foreach (var offer in all.Where(t => t.Role == "offer" && t.Id is not null && t.Text.Any(char.IsDigit)).Select(t => t.Id!).Distinct())
+        {
+            var largest = all.Where(t => t.Id == offer || (t.Ancestors ?? []).Contains(offer)).Max(t => t.FontSize);
+            if (largest < minOffer)
+                errors.Add(new($"#{offer}", "offer.small", $"the price is {Seconds(largest)} px at most, the number of the offer must be at least {Seconds(minOffer)} px; make the number the largest text of the video"));
+        }
+
+        var lines = frames.SelectMany(f => f.Texts).Where(t => t.Id is not null && t.Role is null or "headline" && t.Opacity >= VisibleOpacity).GroupBy(t => t.Id).Select(g => g.First()).ToList();
+        var same = lines.Select(a => lines.Where(b => Math.Abs(a.X - b.X) <= LayoutTolerance && Math.Abs(a.Y - b.Y) <= LayoutTolerance).ToList()).MaxBy(g => g.Count);
+        if (same is { Count: > MaxSamePlace })
+            errors.Add(new("timeline", "layout.repeat", $"{same.Count} lines ({string.Join(", ", same.Select(t => $"#{t.Id}"))}) all appear at x {Seconds(same[0].X)}, y {Seconds(same[0].Y)}; give neighbouring steps different layouts: change the zone, alignment and scale of the main line"));
+
         var overlaps = new HashSet<(string, string)>();
         foreach (var (time, texts) in frames)
         {
@@ -161,6 +197,39 @@ public static class CompositionLinter
                 runs[id] = 0;
         }
         return errors;
+    }
+
+    public static List<ValidationError> Notes(MotionReport motion)
+    {
+        var notes = new List<ValidationError>();
+        var eases = motion.Tweens.Where(t => t.Duration >= MinEasedDuration && t.Ease != "none").GroupBy(t => t.Ease).OrderByDescending(g => g.Count()).ToList();
+        var eased = eases.Sum(g => g.Count());
+        if (eased >= 3 && (eases.Count < MinEases || eases[0].Count() > eased * MaxEaseShare))
+            notes.Add(new("timeline", "motion.eases", $"{eases[0].Count()} of {eased} tweens use {eases[0].Key} and there are {eases.Count} distinct eases; use at least {MinEases} eases that match the meaning: expo.out or power4.out for confident entrances, back.out for springy accents, power3.in for exits, sine.inOut for drift"));
+
+        var sparse = Sustained(motion.Density.Select(s => (s.Time, s.Elements < MinElements)).ToList());
+        if (sparse is { } empty)
+            notes.Add(new("timeline", "motion.sparse", $"from {Seconds(empty.Start)} s to {Seconds(empty.End)} s the frame has fewer than {MinElements} visible elements; add a background texture, a structural line, a label or an accent shape so the frame does not look empty"));
+
+        return notes;
+    }
+
+    static (double Start, double End)? Sustained(List<(double Time, bool Flag)> samples)
+    {
+        (double Start, double End)? longest = null;
+        double? start = null;
+        for (var i = 0; i <= samples.Count; i++)
+        {
+            if (i < samples.Count && samples[i].Flag)
+            {
+                start ??= samples[i].Time;
+                continue;
+            }
+            if (start is { } s && samples[i - 1].Time + Step - s >= MinSustainedSeconds - 1e-6 && (longest is null || samples[i - 1].Time - s > longest.Value.End - longest.Value.Start))
+                longest = (s, samples[i - 1].Time + Step);
+            start = null;
+        }
+        return longest;
     }
 
     static double Contrast(double a, double b) => (Math.Max(a, b) + 0.05) / (Math.Min(a, b) + 0.05);

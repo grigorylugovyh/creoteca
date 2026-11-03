@@ -118,9 +118,15 @@ public class CompositionTests
         { "", ".cta { font-size: 24px; }", "", "text.small", "#cta" },
         { "", ".hook { color: #1E4D36; }", "", "text.contrast", "#hook" },
         { "", ".brand { top: 720px; }", "", "text.overlap", "#brand" },
-        { "", ".price { width: 300px; }", "", "text.wrap", "#price" },
+        { "", ".price { width: 300px; white-space: normal; }", "", "text.wrap", "#price" },
         { "", ".ticker { display: none; }", "", "composition.frozen", "timeline" },
         { "<svg class=\"blob\" data-id=\"blob\" viewBox=\"0 0 10 10\"><circle cx=\"5\" cy=\"5\" r=\"5\" fill=\"#C9A227\"/></svg>", ".blob { left: 108px; top: 690px; width: 300px; height: 140px; }", "", "text.covered", "#price" },
+        { "", ".hook { font-size: 30px; }", "", "text.hero", "#hook" },
+        { "", ".price .num { font-size: 104px; }", "", "offer.small", "#price" },
+        { "<div class=\"line l1\" data-id=\"l1\">Первый шаг</div><div class=\"line l2\" data-id=\"l2\">Второй шаг</div><div class=\"line l3\" data-id=\"l3\">Третий шаг</div>",
+          ".line { left: 108px; top: 1180px; font: 700 60px/1 \"Manrope\", sans-serif; opacity: 0; }",
+          "Creative.timeline((tl) => { [5, 7, 9].forEach((t, i) => tl.to('.l' + (i + 1), { opacity: 1, duration: 0.2 }, t).to('.l' + (i + 1), { opacity: 0, duration: 0.2 }, t + 1.3)); });",
+          "layout.repeat", "timeline" },
         { "<div class=\"half\" data-id=\"half\"><span>Первая часть</span> <span class=\"gone\">вторая часть</span></div>", ".half { left: 200px; top: 1050px; font-size: 60px; }", "Creative.timeline((tl) => { tl.to('.gone', { opacity: 0, duration: 0.3 }, 3); });", "text.partial", "#half" },
     };
 
@@ -138,6 +144,21 @@ public class CompositionTests
 
         var error = Assert.Single(errors, e => e.Path == "#far" && e.Code == "safeZone.violation");
         Assert.Contains("position: static", error.Message);
+    }
+
+    [Fact]
+    public async Task DecorativeTextHiddenFromReadersIsNotChecked()
+    {
+        var sample = Sample();
+        var ghost = sample with
+        {
+            Html = "<div class=\"ghost\" aria-hidden=\"true\">ЛИСТЬЯ</div>" + sample.Html,
+            Css = sample.Css + ".ghost { left: -200px; top: 500px; font-size: 400px; color: rgba(255,255,255,0.08); }",
+        };
+
+        var errors = await Lint(ghost);
+
+        Assert.Empty(errors);
     }
 
     [Fact]
@@ -171,6 +192,52 @@ public class CompositionTests
         var errors = await Lint(composition);
 
         Assert.Contains(errors, e => e.Code == "composition.format");
+    }
+
+    [Fact]
+    public async Task MotionReportListsTweensAndVisibleElements()
+    {
+        await using var session = await Open(Sample());
+
+        var motion = await session.MotionAsync();
+
+        var cta = Assert.Single(motion.Tweens, t => t.Target == "#cta" && t.Ease == "back.out(2)");
+        Assert.Equal(11, cta.Start, 2);
+        Assert.Equal(0.5, cta.Duration, 2);
+        Assert.Contains("scale", cta.Properties);
+        Assert.Contains(motion.Tweens, t => t.Target == "#hook" && t.Ease == "power3.in");
+        Assert.DoesNotContain(motion.Tweens, t => t.Duration == 0);
+        Assert.Equal(60, motion.Density.Count);
+        Assert.InRange(motion.Density[0].Elements, 3, 6);
+        Assert.True(motion.Density[56].Elements > motion.Density[0].Elements);
+    }
+
+    static MotionReport Motion(int elements = 8, params string[] eases) => new(
+        eases.Select((e, i) => new MotionTween("#a", i, 0.5, e, ["y"])).ToList(),
+        Enumerable.Range(0, 60).Select(i => new MotionSample(i * 0.25, elements)).ToList());
+
+    [Fact]
+    public void RichMotionHasNoNotes()
+    {
+        Assert.Empty(CompositionLinter.Notes(Motion(8, "expo.out", "back.out(2)", "power3.in", "sine.inOut", "power2.out")));
+    }
+
+    [Fact]
+    public void MonotoneEasesAreNoted()
+    {
+        var notes = CompositionLinter.Notes(Motion(8, "power2.out", "power2.out", "power2.out", "power2.out", "expo.out", "none"));
+
+        var note = Assert.Single(notes);
+        Assert.Equal("motion.eases", note.Code);
+        Assert.Contains("power2.out", note.Message);
+    }
+
+    [Fact]
+    public void SparseFramesAreNoted()
+    {
+        var notes = CompositionLinter.Notes(Motion(3, "expo.out", "back.out(2)", "power3.in"));
+
+        Assert.Equal("motion.sparse", Assert.Single(notes).Code);
     }
 
     [Fact]

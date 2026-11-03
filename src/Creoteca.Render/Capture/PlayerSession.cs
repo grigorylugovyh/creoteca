@@ -103,6 +103,12 @@ public sealed partial class PlayerSession : IAsyncDisposable
         return Convert.FromBase64String(sheet);
     }
 
+    public async Task<MotionReport> MotionAsync(double step = 0.25)
+    {
+        var motion = await page.EvaluateAsync<JsonElement>("s => window.__creoteca.motion(s)", step);
+        return motion.Deserialize<MotionReport>(JsonSerializerOptions.Web)!;
+    }
+
     public async Task<IReadOnlyList<RuntimeError>> RuntimeErrorsAsync()
     {
         var errors = await page.EvaluateAsync<JsonElement>("() => window.__creoteca.errors()");
@@ -180,3 +186,9 @@ public sealed partial class PlayerSession : IAsyncDisposable
 public sealed record FrameText(string? Id, string? Role, string Text, double X, double Y, double Width, double Height, double FontSize, double Opacity, double? Luminance = null, string[]? Ancestors = null, string[]? Wrapped = null, string? Position = null, string? CoveredBy = null, bool Partial = false);
 
 public sealed record RuntimeError(string Code, string Message);
+
+public sealed record MotionTween(string Target, double Start, double Duration, string Ease, string[] Properties);
+
+public sealed record MotionSample(double Time, int Elements);
+
+public sealed record MotionReport(IReadOnlyList<MotionTween> Tweens, IReadOnlyList<MotionSample> Density);

@@ -27,12 +27,12 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
     {
         var critique = prompts.Latest("shared", "revise-composition").Render(new Dictionary<string, string>
         {
-            ["fixes"] = string.Join("\n", review.Fixes.Select(f => $"- {f.Target}: {f.Problem} → {f.Fix}")),
+            ["fixes"] = string.Join("\n", review.Fixes.Select(f => $"- {f.Target}: {f.Problem} → {f.Fix}").Concat((review.Notes ?? []).Select(n => $"- timeline: {n}"))),
         });
         var code = $"```html\n{previous.Html}\n```\n\n```css\n{previous.Css}\n```\n\n```js\n{previous.Js}\n```";
         var call = Call(facts, brief, script, target, sourceRunId, model, prompt, direction, reasoningEffort) with
         {
-            FollowUp = [new ChatMessage(ChatRole.Assistant, code), new ChatMessage(ChatRole.User, critique)],
+            FollowUp = [new ChatMessage(ChatRole.Assistant, code), new ChatMessage(ChatRole.User, [new TextContent(critique), .. review.Sheet is { } sheet ? [new DataContent(sheet, "image/png")] : Array.Empty<AIContent>()])],
         };
         return RunCallAsync(call, facts, brief, script, target, direction);
     }
@@ -59,6 +59,7 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
                 ["minFont"] = Number(CompositionLinter.MinFontSize(target)),
                 ["direction"] = direction is null ? "" : JsonSerializer.Serialize(direction, PromptJson.Options),
                 ["devices"] = direction is null ? "" : DeviceCatalog.Sections(prompts.Latest("shared", "devices").Body, direction.Devices.Select(d => d.Id)),
+                ["transitions"] = direction is null ? "" : DeviceCatalog.Sections(prompts.Latest("shared", "transitions").Body, direction.Storyboard.Select(f => f.TransitionType).OfType<string>()),
             },
             model,
             new { sourceRun = sourceRunId, target, script, brief, facts, direction },

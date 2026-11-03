@@ -145,8 +145,12 @@
       const range = document.createRange();
       range.setStart(...locate(match.index, false));
       range.setEnd(...locate(match.index + match[0].length, true));
-      const tops = new Set([...range.getClientRects()].filter(r => r.width > 0).map(r => Math.round(r.top / 4)));
-      if (tops.size > 1) wrapped.push(match[0].replace(/\s+/g, ' '));
+      const rects = [...range.getClientRects()].filter(r => r.width > 0).sort((a, b) => a.top - b.top);
+      let lines = 0, bottom = -Infinity;
+      for (const r of rects) {
+        if ((r.top + r.bottom) / 2 > bottom) { lines++; bottom = r.bottom; } else bottom = Math.max(bottom, r.bottom);
+      }
+      if (lines > 1) wrapped.push(match[0].replace(/\s+/g, ' '));
     }
     return wrapped;
   }
@@ -247,6 +251,55 @@
     return null;
   }
 
+  function painted(el) {
+    if (['IMG', 'CANVAS', 'VIDEO'].includes(el.tagName) || el instanceof SVGSVGElement) return true;
+    const style = getComputedStyle(el);
+    return style.backgroundImage !== 'none' || luminanceOf(style.backgroundColor) !== null
+      || parseFloat(style.borderTopWidth) > 0 && luminanceOf(style.borderTopColor) !== null;
+  }
+
+  function elements(stage) {
+    const frame = stage.getBoundingClientRect();
+    const min = frame.width * frame.height * 0.002;
+    const owners = new Set();
+    for (const el of stage.querySelectorAll('*')) {
+      if (el instanceof SVGElement && !(el instanceof SVGSVGElement)) continue;
+      const text = [...el.childNodes].some(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim());
+      if (!text && !painted(el) || opacityOf(el, stage) < 0.3) continue;
+      const r = el.getBoundingClientRect();
+      const w = Math.min(r.right, frame.right) - Math.max(r.left, frame.left);
+      const h = Math.min(r.bottom, frame.bottom) - Math.max(r.top, frame.top);
+      if (w <= 0 || h <= 0 || !text && w * h < min) continue;
+      owners.add(text ? el.closest('[data-id]') ?? el : el);
+    }
+    return owners.size;
+  }
+
+  const control = new Set(['ease', 'duration', 'delay', 'stagger', 'repeat', 'yoyo', 'yoyoEase', 'repeatDelay', 'onUpdate', 'onComplete', 'onStart', 'onRepeat',
+    'immediateRender', 'overwrite', 'transformOrigin', 'paused', 'id', 'callbackScope', 'startAt', 'runBackwards', 'lazy', 'inherit', 'data']);
+
+  async function motion(step) {
+    const zero = master.globalTime(0);
+    const tweens = master.getChildren(true, true, false).filter(t => t.totalDuration() > 0).map(t => {
+      const first = t.targets()[0];
+      const ease = t.vars.ease;
+      return {
+        target: first instanceof Element ? describe(first) : 'object',
+        start: t.globalTime(0) - zero,
+        duration: t.totalDuration(),
+        ease: typeof ease === 'string' ? ease : ease ? 'custom' : 'power1.out',
+        properties: Object.keys(t.vars).filter(k => !control.has(k)),
+      };
+    });
+    const stage = document.getElementById('stage');
+    const density = [];
+    for (let i = 0; i * step < total - 1e-9; i++) {
+      await seek(i * step);
+      density.push({ time: i * step, elements: elements(stage) });
+    }
+    return { tweens, density };
+  }
+
   async function inspect(seconds) {
     await seek(seconds);
     const stage = document.getElementById('stage');
@@ -255,7 +308,7 @@
     const loose = [];
     for (const el of stage.querySelectorAll('*')) {
       const text = [...el.childNodes].filter(n => n.nodeType === Node.TEXT_NODE).map(n => n.textContent).join('').trim();
-      if (!text) continue;
+      if (!text || el.closest('[aria-hidden="true"]') && !el.closest('[aria-label]')) continue;
       const opacity = opacityOf(el, stage);
       if (opacity < 0.05) continue;
       const rect = visibleRect(el, stage);
@@ -292,7 +345,7 @@
       ({ ...rest, x: left, y: top, width: right - left, height: bottom - top, partial: total > 0 && shown < total * 0.9 }));
   }
 
-  window.__creoteca = { load, seek, inspect, roles, hideText, measure, signature, sheet, errors: () => errors };
+  window.__creoteca = { load, seek, inspect, motion, roles, hideText, measure, signature, sheet, errors: () => errors };
 
   window.addEventListener('message', async e => {
     if (e.source !== window.parent || !e.data || !['ping', 'load', 'seek'].includes(e.data.method)) return;

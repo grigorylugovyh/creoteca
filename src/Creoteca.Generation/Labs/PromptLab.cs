@@ -147,7 +147,7 @@ public sealed class PromptLab(StageRunner runner, PromptRegistry prompts, string
             {
                 var format = input.Targets?.Formats[0] ?? "9x16";
                 var r = await new DirectionStage(runner, prompts).RunAsync(
-                    runs.LoadInput<SiteFacts>(source!, "facts"), runs.LoadInput<Brief>(source!, "brief"), runs.LoadOutput<VideoScript>(source!), format, source!, model, template);
+                    runs.LoadInput<SiteFacts>(source!, "facts"), runs.LoadInput<Brief>(source!, "brief"), runs.LoadOutput<VideoScript>(source!), format, source!, model, template, runs.LoadInput<int>(source!, "targetDuration"));
                 return (r.RunId, r.Success, r.Errors);
             }
             case "Composition":

@@ -149,6 +149,20 @@ public class DirectionStageTests
     }
 
     [Fact]
+    public async Task BeatLastsLongEnoughToReadItsText()
+    {
+        var fix = await FixAfter(d =>
+        {
+            d["storyboard"]![0]!["end"] = 1.0;
+            d["storyboard"]![1]!["start"] = 1.0;
+        });
+
+        Assert.Contains("/storyboard/0/end", fix);
+        Assert.Contains("2 words", fix);
+        Assert.Contains("1.2 s", fix);
+    }
+
+    [Fact]
     public async Task NeighbourBeatsNeedDifferentSubjects() =>
         Assert.Contains("/storyboard/1/subject", await FixAfter(d => d["storyboard"]![1]!["subject"] = "Жёлтый лист крупно"));
 
@@ -181,6 +195,7 @@ public class DirectionStageTests
         await stage.RunAsync(Facts, Brief, Script, "9x16", "run-script", Model, duration: 15);
 
         Assert.Contains("15 с", chat.Calls[0].Messages[0].Text!);
+        Assert.Contains("step-1: 2 слова, не меньше 1.2 с", chat.Calls[0].Messages[0].Text!);
     }
 
     [Fact]

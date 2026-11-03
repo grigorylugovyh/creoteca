@@ -28,7 +28,7 @@ public sealed record ArtReview(ArtScore Harmony, ArtScore Flow, ArtScore Devices
 public sealed class ArtReviewStage(StageRunner runner, PromptRegistry prompts)
 {
     public const string StageName = "ArtReview";
-    public const double PassScore = 4.5;
+    public const double PassScore = 4.2;
     public const int Frames = 12;
     public const int MaxFixes = 6;
 

@@ -122,6 +122,7 @@ public class CompositionTests
         { "", ".ticker { display: none; }", "", "composition.frozen", "timeline" },
         { "<svg class=\"blob\" data-id=\"blob\" viewBox=\"0 0 10 10\"><circle cx=\"5\" cy=\"5\" r=\"5\" fill=\"#C9A227\"/></svg>", ".blob { left: 108px; top: 690px; width: 300px; height: 140px; }", "", "text.covered", "#price" },
         { "", ".hook { font-size: 30px; }", "", "text.hero", "#hook" },
+        { "", "", "Creative.timeline((tl) => { tl.to('.hook', { opacity: 0, duration: 0.1 }, 0.4); });", "text.short", "#hook" },
         { "", ".price .num { font-size: 104px; }", "", "offer.small", "#price" },
         { "<div class=\"line l1\" data-id=\"l1\">Первый шаг</div><div class=\"line l2\" data-id=\"l2\">Второй шаг</div><div class=\"line l3\" data-id=\"l3\">Третий шаг</div>",
           ".line { left: 108px; top: 1180px; font: 700 60px/1 \"Manrope\", sans-serif; opacity: 0; }",
@@ -258,7 +259,9 @@ public class CompositionTests
         var target = TestTargets.Get("vk", "9x16", 5);
         var output = Path.Combine(Path.GetTempPath(), $"creoteca-{Guid.NewGuid():N}", target.FileName);
 
-        await SceneRenderer.RenderCompositionAsync(Sample(duration: 5).ToJson(), Repo.Path("fixtures/scenes"), target, output);
+        var sample = Sample(duration: 5);
+
+        await SceneRenderer.RenderCompositionAsync((sample with { Css = sample.Css + ".price { display: none; }" }).ToJson(), Repo.Path("fixtures/scenes"), target, output);
 
         var info = await MediaProbe.ProbeAsync(output);
         Assert.Equal(5, info.Duration, 1);

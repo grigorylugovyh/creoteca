@@ -69,6 +69,8 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
     const int MinElements = 3;
     const double MinAccentSaturation = 0.25;
     const double MinBeat = 1;
+    const double WordsPerSecond = 3;
+    const double TransitionSeconds = 0.5;
     const double TimeTolerance = 0.05;
 
     public static readonly string[] Transitions = ["cut", "crossfade", "push", "whip", "zoom-through", "blur", "iris", "wipe", "blinds", "color-dip", "light-leak", "morph", "carry", "hold"];
@@ -91,6 +93,8 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
                 ["palette"] = $"фон {facts.Colors.Background}, текст {facts.Colors.Text}, акцент {facts.Colors.Accent}",
                 ["format"] = format,
                 ["duration"] = duration.ToString(),
+                ["timing"] = string.Join("\n", script.Steps.Select(st => $"- {st.Id}: {Words(script, st.Id)} {WordForm(Words(script, st.Id))}, не меньше {Seconds(Needed(Words(script, st.Id)))} с"))
+                    + $"\nСумма минимумов — {Seconds(script.Steps.Sum(st => Needed(Words(script, st.Id))))} с из {duration} с; остаток распредели между пиком и финалом.",
                 ["transitions"] = string.Join(", ", Transitions),
                 ["fonts"] = string.Join(", ", Fonts),
                 ["devices"] = devices,
@@ -153,11 +157,11 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
                 errors.Add($"/storyboard/{i}/transition: describe how this frame turns into the next one");
         }
         if (direction.Rhythm is not null)
-            CheckBeats(storyboard, duration, errors);
+            CheckBeats(storyboard, script, duration, errors);
         return new(direction, errors);
     }
 
-    static void CheckBeats(List<StoryboardFrame> beats, int duration, List<string> errors)
+    static void CheckBeats(List<StoryboardFrame> beats, VideoScript script, int duration, List<string> errors)
     {
         for (var i = 0; i < beats.Count; i++)
         {
@@ -167,8 +171,8 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
                 errors.Add($"/storyboard/{i}/start: must be {(i == 0 ? "0" : "the end of the previous beat")}, got {beat.Start}");
             if (beat.End is not { } e || i == beats.Count - 1 && Math.Abs(e - duration) > TimeTolerance)
                 errors.Add($"/storyboard/{i}/end: {(i == beats.Count - 1 ? $"the last beat must end at {duration}" : "must be set")}, got {beat.End}");
-            else if (beat.Start is { } begin && e - begin < MinBeat)
-                errors.Add($"/storyboard/{i}/end: a beat lasts at least {MinBeat} s, got {e - begin:0.##} s");
+            else if (beat.Start is { } begin && e - begin < Needed(Words(script, beat.StepId)))
+                errors.Add($"/storyboard/{i}/end: a beat with {Words(script, beat.StepId)} words on screen lasts at least {Seconds(Needed(Words(script, beat.StepId)))} s to be read with a calm transition, got {Seconds(e - begin)} s; take time from a longer beat");
             if (string.IsNullOrWhiteSpace(beat.Subject))
                 errors.Add($"/storyboard/{i}/subject: name the primary visual subject of this beat");
             else if (i > 0 && string.Equals(beat.Subject.Trim(), beats[i - 1].Subject?.Trim(), StringComparison.OrdinalIgnoreCase))
@@ -188,6 +192,20 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
         if (handoffs.Count >= 2 && handoffs.Distinct().Count() == 1)
             errors.Add($"/storyboard: every transition is {handoffs[0]}; vary transitions by meaning");
     }
+
+    static int Words(VideoScript script, string stepId) =>
+        script.Steps.FirstOrDefault(s => s.Id == stepId)?.ScreenText?.Split(' ', StringSplitOptions.RemoveEmptyEntries).Count(w => w.Any(char.IsLetterOrDigit)) ?? 0;
+
+    static string Seconds(double value) => value.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
+
+    static string WordForm(int n) => (n % 10, n % 100) switch
+    {
+        (1, not 11) => "слово",
+        (2 or 3 or 4, not (12 or 13 or 14)) => "слова",
+        _ => "слов",
+    };
+
+    static double Needed(int words) => Math.Max(MinBeat, words / WordsPerSecond + TransitionSeconds);
 
     static double Saturation(string hex)
     {

@@ -22,6 +22,8 @@ public static class CompositionLinter
     const double MaxEaseShare = 0.5;
     const int MinElements = 5;
     const double MinHeroShare = 0.6;
+    const double MinReadSeconds = 1;
+    const double WordsPerSecond = 3;
     const int HeroFrames = 6;
     const double MinOfferFont = 140;
     const double LayoutTolerance = 24;
@@ -99,6 +101,19 @@ public static class CompositionLinter
                 errors.Add(new($"#{id}", "text.partial", $"from {Seconds(time - (SustainedFrames - 1) * Step)} s only part of \"{text!.Text}\" is left on screen after the whole phrase was shown; let the phrase leave together"));
                 break;
             }
+
+            var (held, longest, words) = (0, 0, 0);
+            foreach (var (_, text) in samples)
+            {
+                var full = text is { Opacity: >= VisibleOpacity, Partial: false } && text.Role != "ticker";
+                held = full ? held + 1 : 0;
+                longest = Math.Max(longest, held);
+                if (full)
+                    words = Math.Max(words, text!.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Count(w => w.Any(char.IsLetterOrDigit)));
+            }
+            var reading = Math.Max(MinReadSeconds, words / WordsPerSecond);
+            if (longest > 0 && longest * Step < reading - Step)
+                errors.Add(new($"#{id}", "text.short", $"text \"{samples.First(s => s.Text is { Opacity: >= VisibleOpacity }).Text!.Text}\" is fully visible for {Seconds(longest * Step)} s, a viewer needs at least {Seconds(reading)} s to read {words} words; hold it longer or make the step longer"));
 
             if (samples.FirstOrDefault(s => s.Text is { Opacity: >= VisibleOpacity, Wrapped.Length: > 0 }) is { Text: { } wrapped } at)
                 errors.Add(new($"#{id}", "text.wrap", $"at {Seconds(at.Time)} s \"{wrapped.Wrapped![0]}\" is split across lines; keep a number and its currency on one line with &nbsp; or white-space: nowrap, or make the text smaller"));

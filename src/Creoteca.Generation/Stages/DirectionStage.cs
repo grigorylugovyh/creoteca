@@ -76,7 +76,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
 
     public static double? MinShare(string? scale) => scale switch { "full" => 0.9, "large" => 0.6, "medium" => 0.35, _ => null };
 
-    public static readonly string[] Transitions = ["cut", "crossfade", "blur", "iris", "wipe", "color-dip", "morph", "carry", "hold"];
+    public static readonly string[] Transitions = ["cut", "crossfade", "push", "zoom-through", "blur", "iris", "wipe", "blinds", "color-dip", "light-leak", "morph", "carry", "hold"];
 
     public static readonly string[] Fonts = ["Inter", "Manrope", "Golos Text", "Onest", "Montserrat", "PT Serif", "Unbounded", "Oswald", "Comfortaa", "Cormorant Garamond", "Playfair Display"];
 

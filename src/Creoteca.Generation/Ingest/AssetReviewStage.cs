@@ -30,7 +30,7 @@ public sealed class AssetReviewStage(StageRunner runner, PromptRegistry prompts)
         var candidates = screened.Where(s => s.Reason is null && s.Preview is not null).ToList();
         if (candidates.Count == 0)
         {
-            return new(snapshot with { Assets = [.. screened.Where(s => s.Reason is null).Select(s => s.Asset)], Rejected = rejected }, true, "", 0, []);
+            return new(snapshot with { Assets = [.. screened.Where(s => s.Reason is null).Select(s => s.Asset with { Backdrop = s.Backdrop })], Rejected = rejected }, true, "", 0, []);
         }
 
         prompt ??= prompts.Latest("asset-review", "default");
@@ -61,11 +61,11 @@ public sealed class AssetReviewStage(StageRunner runner, PromptRegistry prompts)
         foreach (var s in screened.Where(s => s.Reason is null))
         {
             if (!byId.TryGetValue(s.Asset.Id, out var note))
-                assets.Add(s.Asset);
+                assets.Add(s.Asset with { Backdrop = s.Backdrop });
             else if (note.Verdict == "reject")
                 rejected.Add(new RejectedAsset(s.Asset.Id, s.Asset.File, $"{note.Reason}: {note.Description}"));
             else
-                assets.Add(s.Asset with { Description = note.Description, Risk = note.Risk });
+                assets.Add(s.Asset with { Description = note.Description, Risk = note.Risk, Backdrop = s.Backdrop });
         }
         return new(snapshot with { Assets = assets, Rejected = rejected }, true, result.RunId, result.Cost, result.Errors);
     }

@@ -19,6 +19,7 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
     public const string StageName = "Composition";
     const double FinaleSeconds = 2;
     const double VisibleOpacity = 0.95;
+    const int MaxPhotos = 6;
 
     public Task<StageResult<CompositionResult>> RunAsync(SiteFacts facts, Brief brief, VideoScript script, RenderTarget target, string sourceRunId, string model, PromptTemplate? prompt = null, CreativeDirection? direction = null, string? reasoningEffort = "low") =>
         RunCallAsync(Call(facts, brief, script, target, sourceRunId, model, prompt, direction, reasoningEffort), facts, brief, script, target, direction);
@@ -40,6 +41,8 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
     StageCall Call(SiteFacts facts, Brief brief, VideoScript script, RenderTarget target, string sourceRunId, string model, PromptTemplate? prompt, CreativeDirection? direction, string? reasoningEffort)
     {
         var images = facts.Assets.Where(a => a.Kind is "image" or "svg").ToList();
+        var photos = script.Steps.SelectMany(s => s.Assets ?? []).Distinct()
+            .Select(id => images.FirstOrDefault(a => a.Id == id && a.Kind == "image")).OfType<SiteAsset>().Take(MaxPhotos).ToList();
         var safe = (Left: target.Width * target.SafeInsets.Left, Top: target.Height * target.SafeInsets.Top, Right: target.Width * (1 - target.SafeInsets.Right), Bottom: target.Height * (1 - target.SafeInsets.Bottom));
         return new StageCall(
             StageName,
@@ -48,7 +51,7 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
             {
                 ["brief"] = JsonSerializer.Serialize(brief, PromptJson.Options),
                 ["script"] = JsonSerializer.Serialize(script, PromptJson.Options),
-                ["assets"] = JsonSerializer.Serialize(images.Select(a => new { a.Id, Src = AssetPath(a), a.Role, a.Alt, a.Description, a.Risk, a.Width, a.Height }), PromptJson.Options),
+                ["assets"] = JsonSerializer.Serialize(images.Select(a => new { a.Id, Src = AssetPath(a), a.Role, a.Alt, a.Description, a.Risk, a.Backdrop, a.Width, a.Height }), PromptJson.Options),
                 ["palette"] = $"фон {facts.Colors.Background}, текст {facts.Colors.Text}, акцент {facts.Colors.Accent}",
                 ["brand"] = facts.BrandName,
                 ["format"] = target.Format,
@@ -60,13 +63,15 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
                 ["direction"] = direction is null ? "" : JsonSerializer.Serialize(direction, PromptJson.Options),
                 ["devices"] = direction is null ? "" : DeviceCatalog.Sections(prompts.Latest("shared", "devices").Body, direction.Devices.Select(d => d.Id)),
                 ["transitions"] = direction is null ? "" : DeviceCatalog.Sections(prompts.Latest("shared", "transitions").Body, direction.Storyboard.Select(f => f.TransitionType).OfType<string>()),
+                ["photos"] = photos.Count == 0 ? "нет" : string.Join("\n", photos.Select((a, i) => $"{i + 1}. {a.Id} ({AssetPath(a)}){(a.Backdrop == "white" ? ", белый фон" : "")}{(a.Description is null ? "" : $": {a.Description}")}")),
             },
             model,
             new { sourceRun = sourceRunId, target, script, brief, facts, direction },
             prompts.Latest("shared", "fix-code"),
             Temperature: 0.7,
             MaxOutputTokens: 24000,
-            ReasoningEffort: reasoningEffort);
+            ReasoningEffort: reasoningEffort,
+            Images: [.. photos.Select(a => new DataContent(File.ReadAllBytes(Path.Combine(facts.SnapshotDirectory, a.File)), Mime(a.File)))]);
     }
 
     async Task<StageResult<CompositionResult>> RunCallAsync(StageCall call, SiteFacts facts, Brief brief, VideoScript script, RenderTarget target, CreativeDirection? direction)
@@ -158,6 +163,13 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
     }
 
     static string AssetPath(SiteAsset a) => a.File.StartsWith("assets/") ? a.File : $"assets/{a.File}";
+
+    static string Mime(string file) => Path.GetExtension(file).ToLowerInvariant() switch
+    {
+        ".png" => "image/png",
+        ".webp" => "image/webp",
+        _ => "image/jpeg",
+    };
 
     static string Squeeze(string text) => text.Replace(" ", "");
 

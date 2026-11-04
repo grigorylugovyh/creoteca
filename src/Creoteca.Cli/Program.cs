@@ -30,7 +30,7 @@ return args.FirstOrDefault() switch
 static string Scores(string name, string runId, ArtReview? review) =>
     review is null
         ? $"{name} {runId}: failed"
-        : $"{name} {runId}: {review.Overall:0.0} (harmony {review.Harmony.Score}, flow {review.Flow.Score}, devices {review.Devices.Score}, composition {review.Composition.Score}, readability {review.Readability.Score}, density {review.Density?.Score}, distinctness {review.Distinctness?.Score})" + string.Concat(review.Fixes.Select(f => $"\n  {f.Target}: {f.Problem} → {f.Fix}"));
+        : $"{name} {runId}: {review.Overall:0.0} (harmony {review.Harmony.Score}, flow {review.Flow.Score}, devices {review.Devices.Score}, composition {review.Composition.Score}, readability {review.Readability.Score}, density {review.Density?.Score}, distinctness {review.Distinctness?.Score}, tone {review.Tone?.Score}, signature {review.Signature?.Status})" + string.Concat(review.Fixes.Select(f => $"\n  {f.Target}: {f.Problem} → {f.Fix}"));
 
 static string? Option(string[] args, string name)
 {

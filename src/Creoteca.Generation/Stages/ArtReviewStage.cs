@@ -13,16 +13,18 @@ public sealed record ArtScore(int Score, string Comment);
 
 public sealed record ArtFix(string Target, string Problem, string Fix);
 
-public sealed record ArtReview(ArtScore Harmony, ArtScore Flow, ArtScore Devices, ArtScore Composition, ArtScore Readability, List<ArtFix> Fixes, ArtScore? Density = null, ArtScore? Distinctness = null)
+public sealed record ArtSignature(string Status, string Comment);
+
+public sealed record ArtReview(ArtScore Harmony, ArtScore Flow, ArtScore Devices, ArtScore Composition, ArtScore Readability, List<ArtFix> Fixes, ArtScore? Density = null, ArtScore? Distinctness = null, ArtScore? Tone = null, ArtSignature? Signature = null)
 {
     public List<string>? Notes { get; init; }
 
     [System.Text.Json.Serialization.JsonIgnore]
     public byte[]? Sheet { get; init; }
 
-    public double Overall => Scores.OfType<ArtScore>().Average(s => s.Score);
+    public double Overall => Weighted.Where(w => w.Score is not null).Sum(w => w.Score!.Score * w.Weight) / Weighted.Where(w => w.Score is not null).Sum(w => w.Weight);
 
-    IEnumerable<ArtScore?> Scores => [Harmony, Flow, Devices, Composition, Readability, Density, Distinctness];
+    IEnumerable<(ArtScore? Score, double Weight)> Weighted => [(Harmony, 1), (Flow, 1), (Devices, 1), (Composition, 1), (Readability, 1), (Tone, 1), (Density, 0.5), (Distinctness, 0.5)];
 }
 
 public sealed class ArtReviewStage(StageRunner runner, PromptRegistry prompts)
@@ -31,6 +33,7 @@ public sealed class ArtReviewStage(StageRunner runner, PromptRegistry prompts)
     public const double PassScore = 4.2;
     public const int Frames = 12;
     public const int MaxFixes = 6;
+    public static readonly string[] SignatureStatuses = ["done", "weak", "absent", "none"];
     public const int MaxOutputTokens = 8000;
 
     public async Task<StageResult<ArtReview>> RunAsync(Composition composition, string projectDirectory, RenderTarget target, VideoScript script, CreativeDirection? direction, string sourceRunId, string model, PromptTemplate? prompt = null)
@@ -99,16 +102,18 @@ public sealed class ArtReviewStage(StageRunner runner, PromptRegistry prompts)
 
         var review = parsed.Value!;
         var errors = new List<string>();
-        foreach (var (name, score) in new[] { ("harmony", review.Harmony), ("flow", review.Flow), ("devices", review.Devices), ("composition", review.Composition), ("readability", review.Readability), ("density", review.Density), ("distinctness", review.Distinctness) })
+        foreach (var (name, score) in new[] { ("harmony", review.Harmony), ("flow", review.Flow), ("devices", review.Devices), ("composition", review.Composition), ("readability", review.Readability), ("density", review.Density), ("distinctness", review.Distinctness), ("tone", review.Tone) })
         {
             if (score is null)
             {
-                if (name is not ("density" or "distinctness"))
+                if (name is not ("density" or "distinctness" or "tone"))
                     errors.Add($"/{name}: is required");
             }
             else if (score.Score is < 1 or > 5)
                 errors.Add($"/{name}/score: must be from 1 to 5, got {score.Score}");
         }
+        if (review.Signature is { } signature && !SignatureStatuses.Contains(signature.Status))
+            errors.Add($"/signature/status: \"{signature.Status}\" is not known, use one of: {string.Join(", ", SignatureStatuses)}");
         if (errors.Count > 0)
             return new(null, errors);
 

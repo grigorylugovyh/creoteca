@@ -54,6 +54,21 @@ public class CompositionStageTests
     }
 
     [Fact]
+    public async Task ComposerSeesPhotosUsedByScript()
+    {
+        var chat = new FakeChatClient(Reply());
+        var (stage, _) = Create(chat);
+
+        await stage.RunAsync(Facts, Brief, Script, Target, "run-script", Model);
+
+        var message = chat.Calls[0].Messages[0];
+        var image = Assert.Single(message.Contents.OfType<DataContent>());
+        Assert.Equal("image/jpeg", image.MediaType);
+        Assert.Equal(File.ReadAllBytes(Repo.Path("fixtures/scenes/assets/photo-greenhouse.jpg")), image.Data.ToArray());
+        Assert.Contains("1. image-2 (assets/photo-greenhouse.jpg)", message.Text);
+    }
+
+    [Fact]
     public async Task AcceptsCompositionAndSavesItWithAssets()
     {
         var chat = new FakeChatClient(Reply());

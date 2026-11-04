@@ -4,7 +4,7 @@ using Creoteca.Generation.Llm;
 
 namespace Creoteca.Generation.Ingest;
 
-public sealed record SiteAsset(string Id, string Kind, string Role, string File, string? Alt, int? Width, int? Height, double? Duration, string? Description = null, string? Risk = null);
+public sealed record SiteAsset(string Id, string Kind, string Role, string File, string? Alt, int? Width, int? Height, double? Duration, string? Description = null, string? Risk = null, string? Backdrop = null);
 
 public sealed record RejectedAsset(string Id, string File, string Reason);
 

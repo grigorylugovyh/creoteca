@@ -38,6 +38,20 @@ public class AssetScreenTests
     }
 
     [Fact]
+    public async Task ProductOnWhiteBackdropIsMarked()
+    {
+        var dir = Folder();
+        var cutout = await Image(dir, "cutout.png", "-f lavfi -i testsrc=size=640x640 -vf pad=800:800:80:80:white");
+        var full = await Image(dir, "full.png", "-f lavfi -i testsrc2=size=800x800");
+
+        var results = await AssetScreen.ScreenAsync(dir, [Asset(cutout), Asset(full) with { Id = "image-2" }]);
+
+        Assert.Null(results[0].Reason);
+        Assert.Equal("white", results[0].Backdrop);
+        Assert.Null(results[1].Backdrop);
+    }
+
+    [Fact]
     public async Task BlurredPhotoIsRejected()
     {
         var dir = Folder();

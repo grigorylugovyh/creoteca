@@ -346,7 +346,7 @@
       const id = owner.dataset.id;
       const shown = opacity >= 0.3 ? text.replace(/\s+/g, '').length : 0;
       const covered = opacity >= 0.3 ? coveredBy(el, stage) : null;
-      const part = { text, x: entry.left, y: entry.top, width: entry.right - entry.left, height: entry.bottom - entry.top, luminance: luminanceOf(getComputedStyle(el).color) };
+      const part = { text, x: entry.left, y: entry.top, width: entry.right - entry.left, height: entry.bottom - entry.top, luminance: luminanceOf(getComputedStyle(el).color), fontSize };
       const group = groups.get(id);
       if (!group) {
         groups.set(id, {

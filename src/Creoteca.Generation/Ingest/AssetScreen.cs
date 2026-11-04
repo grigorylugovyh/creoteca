@@ -5,7 +5,7 @@ using Microsoft.Playwright;
 
 namespace Creoteca.Generation.Ingest;
 
-public sealed record ScreenedAsset(SiteAsset Asset, string? Reason, byte[]? Preview, int? Colors = null, double? Sharpness = null);
+public sealed record ScreenedAsset(SiteAsset Asset, string? Reason, byte[]? Preview, int? Colors = null, double? Sharpness = null, string? Backdrop = null);
 
 public static partial class AssetScreen
 {
@@ -40,6 +40,14 @@ public static partial class AssetScreen
             bins.set(key, (bins.get(key) ?? 0) + 1);
           }
           const colors = [...bins.values()].filter(c => c >= n * 0.001).length;
+          let edge = 0, white = 0;
+          for (let y = 0; y < ch; y++)
+            for (let x = 0; x < cw; x++) {
+              if (x > cw * 0.03 && x < cw * 0.97 && y > ch * 0.03 && y < ch * 0.97) continue;
+              const i = (y * cw + x) * 4;
+              edge++;
+              if (data[i] >= 240 && data[i + 1] >= 240 && data[i + 2] >= 240) white++;
+            }
           const lap = [];
           for (let y = 1; y < ch - 1; y++)
             for (let x = 1; x < cw - 1; x++) {
@@ -48,7 +56,7 @@ public static partial class AssetScreen
               lap.push(Math.abs(4 * gray[i] - gray[i - 1] - gray[i + 1] - gray[i - cw] - gray[i + cw]));
             }
           lap.sort((a, b) => a - b);
-          return { loaded: true, preview, colors, sharpness: lap.length ? lap[Math.floor(lap.length * 0.9)] : 0 };
+          return { loaded: true, preview, colors, sharpness: lap.length ? lap[Math.floor(lap.length * 0.9)] : 0, white: edge > 0 && white / edge >= 0.9 };
         }
         """;
 
@@ -93,7 +101,7 @@ public static partial class AssetScreen
             var reason = colors < MinColors ? $"blank: {colors} colors, at least {MinColors} needed"
                 : sharpness < MinSharpness ? $"blurry: sharpness {sharpness.ToString("0.0", CultureInfo.InvariantCulture)}, at least {MinSharpness} needed"
                 : null;
-            result.Add(new ScreenedAsset(asset, reason, preview, colors, sharpness));
+            result.Add(new ScreenedAsset(asset, reason, preview, colors, sharpness, info.GetProperty("white").GetBoolean() ? "white" : null));
         }
         return result;
     }

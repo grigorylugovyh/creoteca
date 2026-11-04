@@ -26,6 +26,8 @@ public static class CompositionLinter
     const double WordsPerSecond = 3;
     const int HeroFrames = 6;
     const double MinOfferFont = 140;
+    const double MinCtaFont = 48;
+    const double MinOfferDetailFont = 44;
     const double LayoutTolerance = 24;
     const int MaxSamePlace = 2;
     const double MinSustainedSeconds = 1;
@@ -150,6 +152,16 @@ public static class CompositionLinter
             if (largest < minOffer)
                 errors.Add(new($"#{offer}", "offer.small", $"the price is {Seconds(largest)} px at most, the number of the offer must be at least {Seconds(minOffer)} px; make the number the largest text of the video"));
         }
+        foreach (var (role, code, minimum, what) in new[] { ("offer", "offer.detail", MinOfferDetailFont, "conditions next to the price"), ("cta", "cta.small", MinCtaFont, "the button text") })
+            foreach (var id in all.Where(t => t.Role == role && t.Id is not null).Select(t => t.Id!).Distinct())
+            {
+                var smallest = all.Where(t => (t.Id == id || (t.Ancestors ?? []).Contains(id)) && t.Opacity >= VisibleOpacity)
+                    .SelectMany(t => t.Parts ?? []).Where(p => p.FontSize > 0)
+                    .GroupBy(p => p.Text).Select(g => (Text: g.Key, Size: g.Select(p => p.FontSize).Order().ElementAt(g.Count() / 2))).OrderBy(p => p.Size).FirstOrDefault();
+                var limit = minimum * target.Width / 1080;
+                if (smallest.Text is not null && smallest.Size < limit - 0.5)
+                    errors.Add(new($"#{id}", code, $"\"{smallest.Text}\" is {Seconds(smallest.Size)} px; {what} must be at least {Seconds(limit)} px to be read on a phone in the final seconds"));
+            }
 
         var lines = frames.SelectMany(f => f.Texts).Where(t => t.Id is not null && t.Role is null or "headline" && t.Opacity >= VisibleOpacity).GroupBy(t => t.Id).Select(g => g.First()).ToList();
         var same = lines.Select(a => lines.Where(b => Math.Abs(a.X - b.X) <= LayoutTolerance && Math.Abs(a.Y - b.Y) <= LayoutTolerance).ToList()).MaxBy(g => g.Count);

@@ -191,7 +191,7 @@ public sealed partial class PlayerSession : IAsyncDisposable
 
 public sealed record FrameText(string? Id, string? Role, string Text, double X, double Y, double Width, double Height, double FontSize, double Opacity, double? Luminance = null, string[]? Ancestors = null, string[]? Wrapped = null, string? Position = null, string? CoveredBy = null, bool Partial = false, IReadOnlyList<TextPart>? Parts = null);
 
-public sealed record TextPart(string Text, double X, double Y, double Width, double Height, double? Luminance);
+public sealed record TextPart(string Text, double X, double Y, double Width, double Height, double? Luminance, double FontSize = 0);
 
 public sealed record RuntimeError(string Code, string Message);
 

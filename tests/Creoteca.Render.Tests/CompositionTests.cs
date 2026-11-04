@@ -141,6 +141,8 @@ public class CompositionTests
         { "", ".hook { font-size: 30px; }", "", "text.hero", "#hook" },
         { "", "", "Creative.timeline((tl) => { tl.to('.hook', { opacity: 0, duration: 0.1 }, 0.4); });", "text.short", "#hook" },
         { "", ".price .num { font-size: 104px; }", "", "offer.small", "#price" },
+        { "", ".cta { font-size: 44px; }", "", "cta.small", "#cta" },
+        { "", ".price { font-size: 42px; }", "", "offer.detail", "#price" },
         { "<div class=\"line l1\" data-id=\"l1\">Первый шаг</div><div class=\"line l2\" data-id=\"l2\">Второй шаг</div><div class=\"line l3\" data-id=\"l3\">Третий шаг</div>",
           ".line { left: 108px; top: 1180px; font: 700 60px/1 \"Manrope\", sans-serif; opacity: 0; }",
           "Creative.timeline((tl) => { [5, 7, 9].forEach((t, i) => tl.to('.l' + (i + 1), { opacity: 1, duration: 0.2 }, t).to('.l' + (i + 1), { opacity: 0, duration: 0.2 }, t + 1.3)); });",

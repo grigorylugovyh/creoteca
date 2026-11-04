@@ -25,6 +25,8 @@ public class ArtReviewStageTests
           "readability": { "score": 5, "comment": "Текст крупный" },
           "density": { "score": 2, "comment": "Кадры пустые" },
           "distinctness": { "score": 4, "comment": "Шаги разные" },
+          "tone": { "score": 5, "comment": "Спокойный ритм под тему" },
+          "signature": { "status": "weak", "comment": "Контур подменён подчёркиванием" },
           "fixes": [{ "target": "#price", "problem": "цена появляется скачком", "fix": "вводи цену из-под маски за 0.6 с" }]
         }
         """;
@@ -55,7 +57,8 @@ public class ArtReviewStageTests
         var result = await stage.RunAsync(Sample(), Repo.Path("fixtures/scenes"), Target, Script, null, "run-composition", Model);
 
         Assert.True(result.Success, string.Join("; ", result.Errors));
-        Assert.Equal(26.0 / 7, result.Value!.Overall, 3);
+        Assert.Equal(28.0 / 7, result.Value!.Overall, 3);
+        Assert.Equal("weak", result.Value.Signature!.Status);
         Assert.Equal("#price", Assert.Single(result.Value.Fixes).Target);
         Assert.Equal(ArtReviewStage.MaxOutputTokens, chat.Calls[0].Options!.MaxOutputTokens);
         var message = chat.Calls[0].Messages.Single();
@@ -67,6 +70,26 @@ public class ArtReviewStageTests
         Assert.NotNull(result.Value.Notes);
         Assert.NotEmpty(result.Value.Sheet!);
         Assert.True(File.Exists(Path.Combine(runs.Root, result.RunId, "sheet.png")));
+    }
+
+    [Fact]
+    public void DensityAndDistinctnessWeighHalfAndToneCountsFully()
+    {
+        var review = new ArtReview(new(4, ""), new(4, ""), new(4, ""), new(4, ""), new(4, ""), [], Density: new(2, ""), Distinctness: new(2, ""), Tone: new(5, ""));
+
+        Assert.Equal((4 * 5 + 5 + 0.5 * 2 + 0.5 * 2) / 7.0, review.Overall, 3);
+    }
+
+    [Fact]
+    public async Task UnknownSignatureStatusIsSentBack()
+    {
+        var chat = new FakeChatClient(Review.Replace("\"status\": \"weak\"", "\"status\": \"great\""), Review);
+        var (stage, _) = Create(chat);
+
+        var result = await stage.RunAsync(Sample(), Repo.Path("fixtures/scenes"), Target, Script, null, "run-composition", Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Contains("/signature/status", chat.Calls[1].Messages.Last().Text);
     }
 
     [Fact]

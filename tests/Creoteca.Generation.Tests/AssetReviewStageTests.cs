@@ -53,6 +53,7 @@ public class AssetReviewStageTests
         Assert.Equal("image-1", kept.Id);
         Assert.Equal("Чёрная футболка спереди с принтом персонажа аниме", kept.Description);
         Assert.Equal("licensed-character", kept.Risk);
+        Assert.Null(kept.Backdrop);
         Assert.Equal(["image-2", "image-3"], result.Value.Rejected.Select(r => r.Id).Order());
         Assert.StartsWith("watermark", result.Value.Rejected.Single(r => r.Id == "image-2").Reason);
         Assert.StartsWith("blurry", result.Value.Rejected.Single(r => r.Id == "image-3").Reason);

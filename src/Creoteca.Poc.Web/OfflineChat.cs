@@ -6,6 +6,7 @@ public sealed class FakeLlm(string repliesRoot) : IChatClient
 {
     static readonly (string Marker, string Stage)[] Markers =
     [
+        ("фоторедактор", "asset-review"),
         ("эксперт по оценке рекламы", "review"),
         ("ревьюер моушн-дизайна", "art-review"),
         ("аналитик рекламного агентства", "ingest"),

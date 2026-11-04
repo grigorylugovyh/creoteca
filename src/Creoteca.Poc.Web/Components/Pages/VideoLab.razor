@@ -327,7 +327,6 @@
         if (review.RunId.Length > 0)
             Track(review.RunId);
         snapshot = review.Value!;
-        snapshot.Save();
         context.Log($"картинок оставлено {snapshot.Assets.Count}, отклонено {snapshot.Rejected.Count}: {string.Join("; ", snapshot.Rejected.Select(r => $"{r.Id} — {r.Reason}"))}");
         var result = await new IngestStage(Runner, Prompts).RunAsync(snapshot, modelByStage["Ingest"], materials: materials);
         Fail(result.Success, result.Errors);

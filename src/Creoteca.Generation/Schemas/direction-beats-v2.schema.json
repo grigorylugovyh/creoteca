@@ -1,0 +1,174 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "metaphor",
+    "motif",
+    "mood",
+    "palette",
+    "fonts",
+    "motion",
+    "signature",
+    "devices",
+    "storyboard",
+    "rhythm"
+  ],
+  "properties": {
+    "metaphor": {
+      "type": "string"
+    },
+    "motif": {
+      "type": "string"
+    },
+    "mood": {
+      "type": "string"
+    },
+    "palette": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "background",
+        "text",
+        "accent",
+        "extra"
+      ],
+      "properties": {
+        "background": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "accent": {
+          "type": "string"
+        },
+        "extra": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "fonts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "heading",
+        "body"
+      ],
+      "properties": {
+        "heading": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        }
+      }
+    },
+    "motion": {
+      "type": "string"
+    },
+    "signature": {
+      "type": "string"
+    },
+    "devices": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "purpose",
+          "step"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "step": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "storyboard": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "stepId",
+          "frame",
+          "transition",
+          "start",
+          "end",
+          "subject",
+          "layers",
+          "elements",
+          "transitionType",
+          "scale"
+        ],
+        "properties": {
+          "stepId": {
+            "type": "string"
+          },
+          "frame": {
+            "type": "string"
+          },
+          "transition": {
+            "type": "string"
+          },
+          "start": {
+            "type": "number"
+          },
+          "end": {
+            "type": "number"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "layers": {
+            "type": "string"
+          },
+          "elements": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "what",
+                "verb"
+              ],
+              "properties": {
+                "what": {
+                  "type": "string"
+                },
+                "verb": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "transitionType": {
+            "type": "string"
+          },
+          "scale": {
+            "type": "string",
+            "enum": [
+              "full",
+              "large",
+              "medium"
+            ]
+          }
+        }
+      }
+    },
+    "rhythm": {
+      "type": "string"
+    }
+  }
+}

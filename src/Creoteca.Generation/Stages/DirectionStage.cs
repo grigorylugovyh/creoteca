@@ -23,7 +23,8 @@ public sealed record StoryboardFrame(
     string? Subject = null,
     string? Layers = null,
     List<BeatElement>? Elements = null,
-    string? TransitionType = null);
+    string? TransitionType = null,
+    string? Scale = null);
 
 public sealed record CreativeDirection(
     string Metaphor,
@@ -70,6 +71,8 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
     const int MinElements = 3;
     const double MinAccentSaturation = 0.25;
     const double TimeTolerance = 0.05;
+
+    public static readonly string[] Scales = ["full", "large", "medium"];
 
     public static readonly string[] Transitions = ["cut", "crossfade", "push", "whip", "zoom-through", "blur", "iris", "wipe", "blinds", "color-dip", "light-leak", "morph", "carry", "hold"];
 
@@ -179,6 +182,8 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
                 errors.Add($"/storyboard/{i}/subject: name the primary visual subject of this beat");
             else if (i > 0 && string.Equals(beat.Subject.Trim(), beats[i - 1].Subject?.Trim(), StringComparison.OrdinalIgnoreCase))
                 errors.Add($"/storyboard/{i}/subject: \"{beat.Subject}\" repeats the previous beat; each beat needs its own primary visual subject");
+            if (!Scales.Contains(beat.Scale))
+                errors.Add($"/storyboard/{i}/scale: \"{beat.Scale}\" is not known, choose how large the main subject is for the tone: {string.Join(", ", Scales)}");
             if (string.IsNullOrWhiteSpace(beat.Layers))
                 errors.Add($"/storyboard/{i}/layers: describe the background, main and accent layers");
             var elements = beat.Elements ?? [];

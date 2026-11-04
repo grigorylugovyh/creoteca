@@ -1,0 +1,1 @@
+{ "assets": [{ "id": "image-1", "description": "Логотип «Зелёный дом»: зелёный лист и название бренда", "verdict": "keep", "reason": null, "risk": null }] }

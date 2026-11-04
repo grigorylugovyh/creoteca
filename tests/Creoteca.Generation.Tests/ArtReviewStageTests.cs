@@ -57,6 +57,7 @@ public class ArtReviewStageTests
         Assert.True(result.Success, string.Join("; ", result.Errors));
         Assert.Equal(26.0 / 7, result.Value!.Overall, 3);
         Assert.Equal("#price", Assert.Single(result.Value.Fixes).Target);
+        Assert.Equal(ArtReviewStage.MaxOutputTokens, chat.Calls[0].Options!.MaxOutputTokens);
         var message = chat.Calls[0].Messages.Single();
         Assert.Contains(message.Contents, c => c is DataContent { MediaType: "image/png" });
         Assert.Contains("14.5", message.Text);

@@ -31,6 +31,7 @@ public sealed class ArtReviewStage(StageRunner runner, PromptRegistry prompts)
     public const double PassScore = 4.2;
     public const int Frames = 12;
     public const int MaxFixes = 6;
+    public const int MaxOutputTokens = 8000;
 
     public async Task<StageResult<ArtReview>> RunAsync(Composition composition, string projectDirectory, RenderTarget target, VideoScript script, CreativeDirection? direction, string sourceRunId, string model, PromptTemplate? prompt = null)
     {
@@ -63,6 +64,7 @@ public sealed class ArtReviewStage(StageRunner runner, PromptRegistry prompts)
             prompts.Latest("shared", "fix"),
             Temperature: 0.3,
             Schema: Schemas.Load(prompt.SchemaOr("art-review")),
+            MaxOutputTokens: MaxOutputTokens,
             Images: [new DataContent(sheet, "image/png")]);
         var saved = false;
         return await runner.RunAsync(call, (run, reply) =>

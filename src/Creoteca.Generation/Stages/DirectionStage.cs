@@ -65,6 +65,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
 {
     public const string StageName = "Direction";
     public const int MaxDevices = 7;
+    public const int MaxOutputTokens = 16000;
     const double MinTextContrast = 4.5;
     const int MinElements = 3;
     const double MinAccentSaturation = 0.25;
@@ -104,7 +105,8 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
             new { sourceRun = sourceRunId, format, duration, script, brief, facts },
             prompts.Latest("shared", "fix"),
             Temperature: 0.9,
-            Schema: Schemas.Load(prompt.SchemaOr("direction")));
+            Schema: Schemas.Load(prompt.SchemaOr("direction")),
+            MaxOutputTokens: MaxOutputTokens);
         return await runner.RunAsync(call, reply => Check(reply, script, catalog, duration));
     }
 

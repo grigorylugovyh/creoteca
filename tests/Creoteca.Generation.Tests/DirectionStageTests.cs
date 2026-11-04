@@ -225,6 +225,7 @@ public class DirectionStageTests
 
         Assert.Contains("15 с", chat.Calls[0].Messages[0].Text!);
         Assert.Contains("step-1: 2 слова, не меньше 1.2 с", chat.Calls[0].Messages[0].Text!);
+        Assert.Equal(DirectionStage.MaxOutputTokens, chat.Calls[0].Options!.MaxOutputTokens);
     }
 
     [Fact]

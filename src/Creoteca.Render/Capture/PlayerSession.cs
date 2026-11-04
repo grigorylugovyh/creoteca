@@ -109,6 +109,12 @@ public sealed partial class PlayerSession : IAsyncDisposable
         return motion.Deserialize<MotionReport>(JsonSerializerOptions.Web)!;
     }
 
+    public async Task<IReadOnlyList<ElementBox>> BoxesAsync(double seconds)
+    {
+        var boxes = await page.EvaluateAsync<JsonElement>("s => window.__creoteca.boxes(s)", seconds);
+        return boxes.Deserialize<List<ElementBox>>(JsonSerializerOptions.Web)!;
+    }
+
     public async Task<IReadOnlyList<SubjectMark>> SubjectsAsync(double seconds)
     {
         var marks = await page.EvaluateAsync<JsonElement>("s => window.__creoteca.subjects(s)", seconds);
@@ -208,6 +214,8 @@ public sealed record MotionSample(double Time, int Elements);
 public sealed record SubjectScale(string Step, double Start, double End, double MinShare);
 
 public sealed record SubjectMark(string Step, string Target, double Width);
+
+public sealed record ElementBox(int Key, string Target, double X, double Y, double Width, double Height, double Opacity);
 
 public sealed record ShapeChange(string Target, double Start, string Method, bool Compatible);
 

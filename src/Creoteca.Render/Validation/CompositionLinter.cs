@@ -8,6 +8,13 @@ public static class CompositionLinter
 {
     public const double Step = 0.25;
     const double SubjectSettle = 0.6;
+    const double MotionStep = 0.1;
+    const int MotionWindow = 3;
+    const double MaxSpeed = 0.5;
+    const double MaxZoom = 2;
+    const double MinZoomArea = 0.01;
+    const double PulseGrowth = 1.25;
+    const double PulseSeconds = 1.2;
     const double SubjectLeave = 0.4;
     public const int SustainedFrames = 3;
     const double VisibleOpacity = 0.95;
@@ -50,10 +57,60 @@ public static class CompositionLinter
         var errors = Lint(session.Target, composition, frames);
         errors.AddRange(await LintPixelsAsync(session, frames));
         errors.AddRange(Shapes(await session.ShapesAsync()));
+        errors.AddRange(Motion(await SampleBoxesAsync(session), session.Target));
         if (subjects is not null)
             errors.AddRange(await SubjectsAsync(session, subjects));
         errors.InsertRange(0, (await session.RuntimeErrorsAsync()).Select(e => new ValidationError("js", e.Code, e.Message)));
         errors.AddRange(session.BlockedRequests.Distinct().Select(url => new ValidationError("html", "composition.network", $"{url} is outside the composition; use only assets from the catalog")));
+        return errors;
+    }
+
+    static async Task<List<IReadOnlyList<ElementBox>>> SampleBoxesAsync(PlayerSession session)
+    {
+        var frames = new List<IReadOnlyList<ElementBox>>();
+        for (var i = 0; i * MotionStep < session.Target.Duration - 1e-9; i++)
+            frames.Add(await session.BoxesAsync(i * MotionStep));
+        return frames;
+    }
+
+    public static List<ValidationError> Motion(IReadOnlyList<IReadOnlyList<ElementBox>> frames, RenderTarget target)
+    {
+        var errors = new List<ValidationError>();
+        var frameArea = (double)target.Width * target.Height;
+        var reported = new HashSet<(string, string)>();
+        var byKey = frames.Select(f => f.ToDictionary(b => b.Key)).ToList();
+        for (var i = 0; i + MotionWindow < byKey.Count; i++)
+            foreach (var (key, a) in byKey[i])
+            {
+                if (!byKey[i + MotionWindow].TryGetValue(key, out var b) || Math.Max(a.Opacity, b.Opacity) < 0.3)
+                    continue;
+                var seconds = MotionWindow * MotionStep;
+                var speed = Math.Sqrt(Math.Pow(b.X - a.X, 2) + Math.Pow(b.Y - a.Y, 2)) / seconds / target.Height;
+                if (speed > MaxSpeed && reported.Add((a.Target, "motion.fast")))
+                    errors.Add(new(a.Target, "motion.fast", $"at {Seconds(i * MotionStep)} s it moves at {speed:0.00} frame heights per second, the limit is {MaxSpeed}; ad platforms reject fast flying elements: move slower over a longer time, or fade it out in place instead of flying it off"));
+                var (areaA, areaB) = (a.Width * a.Height, b.Width * b.Height);
+                if (Math.Min(areaA, areaB) < MinZoomArea * frameArea)
+                    continue;
+                var zoom = Math.Abs(Math.Log(areaB / areaA)) / 2 / seconds;
+                if (zoom > MaxZoom && reported.Add((a.Target, "motion.zoom")))
+                    errors.Add(new(a.Target, "motion.zoom", $"at {Seconds(i * MotionStep)} s its size changes {Math.Exp(zoom * seconds):0.0}x in {Seconds(seconds)} s; ad platforms reject flashing zooms: change the scale smoothly over at least a second"));
+            }
+        foreach (var key in byKey.SelectMany(f => f.Keys).Distinct())
+        {
+            var track = byKey.Select((f, i) => (Time: i * MotionStep, Box: f.GetValueOrDefault(key))).Where(t => t.Box is { Opacity: >= 0.3 }).ToList();
+            for (var i = 0; i < track.Count && !reported.Contains((track[i].Box!.Target, "motion.pulse")); i++)
+            {
+                var start = track[i].Box!.Width * track[i].Box!.Height;
+                var peak = track.Skip(i).TakeWhile(t => t.Time - track[i].Time <= PulseSeconds).ToList();
+                var top = peak.MaxBy(t => t.Box!.Width * t.Box!.Height);
+                var topArea = top.Box!.Width * top.Box!.Height;
+                if (start <= 0 || topArea / start < PulseGrowth * PulseGrowth)
+                    continue;
+                var back = peak.SkipWhile(t => t.Time <= top.Time).Any(t => t.Box!.Width * t.Box!.Height * PulseGrowth * PulseGrowth <= topArea);
+                if (back && reported.Add((track[i].Box!.Target, "motion.pulse")))
+                    errors.Add(new(track[i].Box!.Target, "motion.pulse", $"at {Seconds(track[i].Time)} s it grows {Math.Sqrt(topArea / start):0.0}x and shrinks back within {Seconds(PulseSeconds)} s; ad platforms reject pulsing elements: change the scale once, smoothly, and keep it"));
+            }
+        }
         return errors;
     }
 

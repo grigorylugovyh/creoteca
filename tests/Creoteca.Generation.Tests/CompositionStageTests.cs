@@ -142,6 +142,21 @@ public class CompositionStageTests
     }
 
     [Fact]
+    public async Task CallToActionIsRequiredOnlyWhenBriefSaysSo()
+    {
+        var hidden = Reply(css: ".cta { display: none; }");
+        var optional = new FakeChatClient(hidden);
+        var required = new FakeChatClient(hidden, Reply());
+
+        var free = await Create(optional).Stage.RunAsync(Facts, Brief, Script, Target, "run-script", Model);
+        await Create(required).Stage.RunAsync(Facts, Brief with { CallToAction = Brief.CallToAction! with { Required = true } }, Script, Target, "run-script", Model);
+
+        Assert.True(free.Success, string.Join("; ", free.Errors));
+        Assert.Single(optional.Calls);
+        Assert.Contains("call to action \"Подобрать растение\"", required.Calls[1].Messages[2].Text);
+    }
+
+    [Fact]
     public async Task ReasoningEffortCanBeChosenPerRun()
     {
         var chat = new FakeChatClient(Reply());
@@ -286,6 +301,20 @@ public class CompositionStageTests
         var revise = Assert.IsType<OpenAI.Chat.ChatCompletionOptions>(chat.Calls[2].Options!.RawRepresentationFactory!(chat));
         Assert.Equal(OpenAI.Chat.ChatReasoningEffortLevel.Medium, revise.ReasoningEffortLevel);
         Assert.Equal(chat.Calls.Sum(_ => 0.004m), result.Cost);
+    }
+
+    [Fact]
+    public async Task LoopWritesOneFreshDraftWhenFixesRunOut()
+    {
+        var broken = Reply(css: ".cta { font-size: 24px; }");
+        var chat = new FakeChatClient(broken, broken, broken, Reply(), Review(5));
+
+        var result = await Loop(chat).RunAsync(Facts, Brief, Script, Target, "run-direction", Model, Model, Direction());
+
+        Assert.True(result.Best.Success, string.Join("; ", result.Best.Errors));
+        Assert.Single(result.Rounds);
+        Assert.Equal(5, chat.Calls.Count);
+        Assert.Single(chat.Calls[3].Messages);
     }
 
     [Fact]

@@ -76,7 +76,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
 
     public static double? MinShare(string? scale) => scale switch { "full" => 0.9, "large" => 0.6, "medium" => 0.35, _ => null };
 
-    public static readonly string[] Transitions = ["cut", "crossfade", "push", "whip", "zoom-through", "blur", "iris", "wipe", "blinds", "color-dip", "light-leak", "morph", "carry", "hold"];
+    public static readonly string[] Transitions = ["cut", "crossfade", "blur", "iris", "wipe", "color-dip", "morph", "carry", "hold"];
 
     public static readonly string[] Fonts = ["Inter", "Manrope", "Golos Text", "Onest", "Montserrat", "PT Serif", "Unbounded", "Oswald", "Comfortaa", "Cormorant Garamond", "Playfair Display"];
 
@@ -165,6 +165,15 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
         }
         if (direction.Rhythm is not null)
             CheckBeats(storyboard, script, duration, errors);
+        var texts = new List<(string Path, string? Text)> { ("/metaphor", direction.Metaphor), ("/motif", direction.Motif), ("/motion", direction.Motion), ("/signature", direction.Signature) };
+        for (var i = 0; i < storyboard.Count; i++)
+        {
+            texts.AddRange([($"/storyboard/{i}/frame", storyboard[i].Frame), ($"/storyboard/{i}/transition", storyboard[i].Transition), ($"/storyboard/{i}/subject", storyboard[i].Subject), ($"/storyboard/{i}/layers", storyboard[i].Layers)]);
+            texts.AddRange((storyboard[i].Elements ?? []).Select((e, k) => ($"/storyboard/{i}/elements/{k}", (string?)$"{e.What} {e.Verb}")));
+        }
+        foreach (var (path, text) in texts)
+            if (text is not null && Interface().Match(text) is { Success: true } match)
+                errors.Add($"{path}: mentions \"{match.Value}\"; ad platforms reject interface elements (buttons, cursors, checkboxes, switches, app windows) as clickbait, show the idea with objects, people and type instead");
         return new(direction, errors);
     }
 
@@ -222,6 +231,9 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
         var lightness = (max + min) / 2;
         return max == min ? 0 : (max - min) / (1 - Math.Abs(2 * lightness - 1));
     }
+
+    [GeneratedRegex(@"(?i)(кнопк\w*|курсор\w*|чекбокс\w*|переключател\w*|ползун\w*|интерфейс\w*|уведомлени\w*|(окн|экран)\w* приложени\w*)")]
+    private static partial Regex Interface();
 
     [GeneratedRegex("^#[0-9A-Fa-f]{6}$")]
     private static partial Regex Hex();

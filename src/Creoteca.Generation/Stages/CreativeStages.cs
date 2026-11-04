@@ -12,7 +12,7 @@ public sealed record BriefOffer(string Text, decimal? Price, string? Currency);
 
 public sealed record Avatar(string Who, string Situation, string MainPain, List<string> Hooks);
 
-public sealed record CallToAction(string Action, string ButtonText);
+public sealed record CallToAction(string Action, string ButtonText, bool Required = false);
 
 public sealed record BriefGap(string Gap, string Recommendation);
 
@@ -39,6 +39,8 @@ public sealed record Brief(
     public bool IsV2 => Avatar is not null || Product is not null || CallToAction is not null;
 
     public string? ButtonText => CallToAction?.ButtonText ?? Cta;
+
+    public string? RequiredCallToAction => CallToAction is { Required: true, ButtonText: { Length: > 0 } text } ? text : null;
 }
 
 public sealed record Concept(string Id, string Title, string Approach, string Hook, string Structure, string WhyItWorks, string? HookText = null, string? PainVisual = null);
@@ -335,10 +337,13 @@ public sealed partial class ScriptStage(StageRunner runner, PromptRegistry promp
             errors.Add("/steps: add an offer step with the main offer");
         else if (solution > offer)
             errors.Add("/steps: the solution step must come before the offer step");
-        if (steps.Count > 0 && goals[^1] != "cta")
-            errors.Add($"/steps/{steps.Count - 1}/goal: the last step must be the cta");
-        if (steps.Count > 0 && brief.ButtonText is { Length: > 0 } button && !Verbatim.Normalize(steps[^1].ScreenText).Contains(Verbatim.Normalize(button)))
-            errors.Add($"/steps/{steps.Count - 1}/screenText: end with the call to action \"{button}\" from the brief");
+        if (brief.RequiredCallToAction is { } call && steps.Count > 0)
+        {
+            if (goals[^1] != "cta")
+                errors.Add($"/steps/{steps.Count - 1}/goal: the brief requires a call to action, the last step must be the cta");
+            if (!Verbatim.Normalize(steps[^1].ScreenText).Contains(Verbatim.Normalize(call)))
+                errors.Add($"/steps/{steps.Count - 1}/screenText: end with the call to action \"{call}\" from the brief");
+        }
     }
 
     static bool Similar(string a, string b)

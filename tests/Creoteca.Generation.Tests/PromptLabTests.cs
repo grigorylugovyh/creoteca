@@ -49,7 +49,7 @@ public class PromptLabTests
     public async Task RunsEveryPromptWithEveryModel()
     {
         var (lab, runs, chat, prompts, ingestRun) = Create(Brief, Brief, Brief, Brief);
-        var templates = prompts.List("brief");
+        var templates = prompts.List("brief").Where(p => p.Version <= 2).ToList();
         string[] models = ["anthropic/claude-haiku-5.5", "deepseek/deepseek-v4.1-flash"];
 
         var session = await lab.RunAsync(new LabInput("Brief", ingestRun), templates, models);

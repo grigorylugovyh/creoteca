@@ -16,6 +16,12 @@ public sealed class CompositionLoop(CompositionStage composer, ArtReviewStage re
     {
         var current = await composer.RunAsync(facts, brief, script, target, sourceRunId, composeModel, direction: direction, reasoningEffort: reasoningEffort);
         var cost = current.Cost;
+        if (!current.Success)
+        {
+            log?.Invoke($"draft {current.RunId} failed, writing a fresh one: {string.Join("; ", current.Errors)}");
+            current = await composer.RunAsync(facts, brief, script, target, sourceRunId, composeModel, direction: direction, reasoningEffort: reasoningEffort);
+            cost += current.Cost;
+        }
         var rounds = new List<LoopRound>();
         var best = current;
         ArtReview? bestReview = null;

@@ -259,13 +259,28 @@ public class CreativeStagesTests
             .Replace("\"goal\": \"solution\"", "\"goal\": \"proof\"")
             .Replace("\"Зелёный дом. Подобрать растение\"", "\"Звоните нам\"");
         var chat = new FakeChatClient(broken, ScriptV3);
+        var brief = ParsedBriefV2 with { CallToAction = ParsedBriefV2.CallToAction! with { Required = true } };
 
-        var result = await new ScriptStage(Runner(chat), Prompts).RunAsync(Facts, ParsedBriefV2, ParsedConcept, 15, "run-concepts", Model, ScriptPromptV3);
+        var result = await new ScriptStage(Runner(chat), Prompts).RunAsync(Facts, brief, ParsedConcept, 15, "run-concepts", Model, ScriptPromptV3);
 
         Assert.True(result.Success);
         var fix = chat.Calls[1].Messages[2].Text!;
         Assert.Contains("solution", fix);
         Assert.Contains("/steps/5/screenText", fix);
+    }
+
+    [Fact]
+    public async Task ScriptMayEndWithOfferWhenCallToActionIsOptional()
+    {
+        var script = System.Text.Json.Nodes.JsonNode.Parse(ScriptV3)!.AsObject();
+        var steps = script["steps"]!.AsArray();
+        steps.RemoveAt(steps.Count - 1);
+        var chat = new FakeChatClient(script.ToJsonString());
+
+        var result = await new ScriptStage(Runner(chat), Prompts).RunAsync(Facts, ParsedBriefV2, ParsedConcept, 15, "run-concepts", Model, ScriptPromptV3);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Single(chat.Calls);
     }
 
     [Fact]

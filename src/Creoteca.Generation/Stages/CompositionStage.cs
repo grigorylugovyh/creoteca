@@ -136,11 +136,11 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
         var required = new List<(string What, string Text)> { ("brand", facts.BrandName) };
         if (brief.MainOffer?.Price is { } price)
             required.Add(("offer price", price.ToString("#,0", CultureInfo.InvariantCulture).Replace(",", " ")));
-        if (brief.ButtonText is { Length: > 0 } button)
-            required.Add(("button", button));
+        if (brief.RequiredCallToAction is { } call)
+            required.Add(("call to action", call));
         foreach (var (what, text) in required)
             if (!Squeeze(finaleText).Contains(Squeeze(Verbatim.Normalize(text))) && !(what == "brand" && finaleRoles.Contains("brand")))
-                yield return $"finale: the {what} \"{text}\" must stay visible during the last {Number(FinaleSeconds)} s together with the brand, the offer price and the button";
+                yield return $"finale: the {what} \"{text}\" must stay visible during the last {Number(FinaleSeconds)} s together with the brand and the offer price";
 
         var factsText = FactCheck.FactsText(facts);
         var steady = new Dictionary<string, (string Id, int Run)>();

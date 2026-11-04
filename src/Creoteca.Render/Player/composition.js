@@ -275,6 +275,28 @@
     return owners.size;
   }
 
+  const keys = new WeakMap();
+  let nextKey = 0;
+
+  async function boxes(seconds) {
+    await seek(seconds);
+    const stage = document.getElementById('stage');
+    const frame = stage.getBoundingClientRect();
+    const min = frame.width * frame.height * 0.002;
+    const list = [];
+    for (const el of stage.querySelectorAll('*')) {
+      if (el instanceof SVGElement && !(el instanceof SVGSVGElement)) continue;
+      const text = [...el.childNodes].some(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim());
+      if (!text && !painted(el)) continue;
+      const opacity = opacityOf(el, stage);
+      const r = el.getBoundingClientRect();
+      if (r.width * r.height < min && !text) continue;
+      if (!keys.has(el)) keys.set(el, nextKey++);
+      list.push({ key: keys.get(el), target: describe(el), x: r.left + r.width / 2 - frame.left, y: r.top + r.height / 2 - frame.top, width: r.width, height: r.height, opacity });
+    }
+    return list;
+  }
+
   async function subjects(seconds) {
     await seek(seconds);
     const stage = document.getElementById('stage');
@@ -391,7 +413,7 @@
       ({ ...rest, x: left, y: top, width: right - left, height: bottom - top, partial: total > 0 && shown < total * 0.9 }));
   }
 
-  window.__creoteca = { load, seek, inspect, motion, shapes, subjects, roles, hideText, measure, signature, sheet, errors: () => errors };
+  window.__creoteca = { load, seek, inspect, motion, shapes, subjects, boxes, roles, hideText, measure, signature, sheet, errors: () => errors };
 
   window.addEventListener('message', async e => {
     if (e.source !== window.parent || !e.data || !['ping', 'load', 'seek'].includes(e.data.method)) return;

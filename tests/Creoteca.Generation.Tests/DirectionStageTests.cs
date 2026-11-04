@@ -52,9 +52,9 @@ public class DirectionStageTests
               "start": 4, "end": 10, "subject": "цена доставки", "scale": "large", "layers": "фон: зелёная заливка; основное: цена; акценты: штамп",
               "elements": [ { "what": "цена", "verb": "считается" }, { "what": "штамп", "verb": "врезается" }, { "what": "фон", "verb": "заливается" } ],
               "transitionType": "color-dip" },
-            { "stepId": "step-3", "frame": "бренд и кнопка", "transition": "финал держится до конца",
-              "start": 10, "end": 15, "subject": "кнопка", "scale": "medium", "layers": "фон: светлый; основное: бренд и кнопка; акценты: свечение",
-              "elements": [ { "what": "бренд", "verb": "выезжает" }, { "what": "кнопка", "verb": "выпрыгивает" }, { "what": "свечение", "verb": "дышит" } ],
+            { "stepId": "step-3", "frame": "бренд и призыв", "transition": "финал держится до конца",
+              "start": 10, "end": 15, "subject": "призыв", "scale": "medium", "layers": "фон: светлый; основное: бренд и призыв; акценты: свечение",
+              "elements": [ { "what": "бренд", "verb": "выезжает" }, { "what": "призыв", "verb": "проявляется" }, { "what": "свечение", "verb": "дышит" } ],
               "transitionType": "hold" }
           ]
         }
@@ -114,7 +114,7 @@ public class DirectionStageTests
     public async Task TooManyDevicesAreSentBack() =>
         Assert.Contains("/devices: ", await FixAfter(d =>
         {
-            foreach (var id in new[] { "tape", "stamp", "steps", "timer", "line-draw", "price-strike" })
+            foreach (var id in new[] { "tape", "glow", "steps", "timer", "line-draw", "price-strike" })
                 d["devices"]!.AsArray().Add(new JsonObject { ["id"] = id, ["purpose"] = "акцент", ["step"] = "step-2" });
         }));
 
@@ -165,6 +165,20 @@ public class DirectionStageTests
     [Fact]
     public async Task NeighbourBeatsNeedDifferentSubjects() =>
         Assert.Contains("/storyboard/1/subject", await FixAfter(d => d["storyboard"]![1]!["subject"] = "Жёлтый лист крупно"));
+
+    [Fact]
+    public async Task InterfaceElementsAreSentBack()
+    {
+        var fix = await FixAfter(d =>
+        {
+            d["storyboard"]![2]!["frame"] = "бренд и красная кнопка с курсором";
+            d["signature"] = "галочка ставится в чекбокс";
+        });
+
+        Assert.Contains("/storyboard/2/frame", fix);
+        Assert.Contains("/signature", fix);
+        Assert.Contains("interface", fix);
+    }
 
     [Fact]
     public async Task EveryBeatNeedsKnownScale()

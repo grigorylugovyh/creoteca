@@ -7,6 +7,8 @@ namespace Creoteca.Render.Validation;
 public static class CompositionLinter
 {
     public const double Step = 0.25;
+    const double SubjectSettle = 0.6;
+    const double SubjectLeave = 0.4;
     public const int SustainedFrames = 3;
     const double VisibleOpacity = 0.95;
     const double Tolerance = 2;
@@ -42,14 +44,41 @@ public static class CompositionLinter
         return frames;
     }
 
-    public static async Task<List<ValidationError>> LintAsync(PlayerSession session, Composition composition, IReadOnlyList<(double Time, IReadOnlyList<FrameText> Texts)>? sampled = null)
+    public static async Task<List<ValidationError>> LintAsync(PlayerSession session, Composition composition, IReadOnlyList<(double Time, IReadOnlyList<FrameText> Texts)>? sampled = null, IReadOnlyList<SubjectScale>? subjects = null)
     {
         var frames = sampled ?? await SampleAsync(session);
         var errors = Lint(session.Target, composition, frames);
         errors.AddRange(await LintPixelsAsync(session, frames));
         errors.AddRange(Shapes(await session.ShapesAsync()));
+        if (subjects is not null)
+            errors.AddRange(await SubjectsAsync(session, subjects));
         errors.InsertRange(0, (await session.RuntimeErrorsAsync()).Select(e => new ValidationError("js", e.Code, e.Message)));
         errors.AddRange(session.BlockedRequests.Distinct().Select(url => new ValidationError("html", "composition.network", $"{url} is outside the composition; use only assets from the catalog")));
+        return errors;
+    }
+
+    static async Task<List<ValidationError>> SubjectsAsync(PlayerSession session, IReadOnlyList<SubjectScale> subjects)
+    {
+        var errors = new List<ValidationError>();
+        var target = session.Target;
+        var safeWidth = target.Width * (1 - target.SafeInsets.Left - target.SafeInsets.Right);
+        foreach (var subject in subjects)
+        {
+            var (from, to) = subject.End - subject.Start > SubjectSettle + SubjectLeave ? (subject.Start + SubjectSettle, subject.End - SubjectLeave) : (subject.Start, subject.End);
+            var samples = new List<SubjectMark?>();
+            for (var time = from; time <= to + 1e-6; time += Step)
+                samples.Add((await session.SubjectsAsync(time)).Where(m => m.Step == subject.Step).MaxBy(m => m.Width));
+            var seen = samples.OfType<SubjectMark>().ToList();
+            if (seen.Count == 0)
+            {
+                errors.Add(new("timeline", "subject.missing", $"{subject.Step}: no visible element with data-subject=\"{subject.Step}\" from {Seconds(from)} to {Seconds(to)} s; mark the main subject of the step"));
+                continue;
+            }
+            var width = samples.Select(m => m?.Width ?? 0).Order().ElementAt(samples.Count / 2);
+            var share = width / safeWidth;
+            if (share < subject.MinShare)
+                errors.Add(new(seen[0].Target, "subject.small", $"{subject.Step}: the main subject is {share * 100:0}% of the safe zone width, the plan asks for at least {subject.MinShare * 100:0}%; make it larger, let it run past the safe zone if it is a photo or a shape"));
+        }
         return errors;
     }
 

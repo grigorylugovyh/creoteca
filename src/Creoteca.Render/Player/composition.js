@@ -275,6 +275,29 @@
     return owners.size;
   }
 
+  async function subjects(seconds) {
+    await seek(seconds);
+    const stage = document.getElementById('stage');
+    const frame = stage.getBoundingClientRect();
+    const content = el => {
+      if (['IMG', 'CANVAS', 'VIDEO'].includes(el.tagName) || el instanceof SVGSVGElement || painted(el)) return [el.getBoundingClientRect()];
+      const rects = [];
+      for (const node of el.childNodes) {
+        if (node.nodeType === Node.TEXT_NODE && node.textContent.trim()) {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          rects.push(...range.getClientRects());
+        } else if (node instanceof Element && !(node instanceof SVGElement && !(node instanceof SVGSVGElement)) && opacityOf(node, stage) >= 0.3) rects.push(...content(node));
+      }
+      return rects;
+    };
+    return [...stage.querySelectorAll('[data-subject]')].filter(el => opacityOf(el, stage) >= 0.3).map(el => {
+      const rects = content(el).filter(r => r.width > 0 && r.height > 0);
+      const left = Math.max(frame.left, Math.min(...rects.map(r => r.left))), right = Math.min(frame.right, Math.max(...rects.map(r => r.right)));
+      return { step: el.dataset.subject, target: describe(el), width: rects.length ? Math.max(0, right - left) : 0 };
+    }).filter(s => s.width > 0);
+  }
+
   const control = new Set(['ease', 'duration', 'delay', 'stagger', 'repeat', 'yoyo', 'yoyoEase', 'repeatDelay', 'onUpdate', 'onComplete', 'onStart', 'onRepeat',
     'immediateRender', 'overwrite', 'transformOrigin', 'paused', 'id', 'callbackScope', 'startAt', 'runBackwards', 'lazy', 'inherit', 'data']);
 
@@ -368,7 +391,7 @@
       ({ ...rest, x: left, y: top, width: right - left, height: bottom - top, partial: total > 0 && shown < total * 0.9 }));
   }
 
-  window.__creoteca = { load, seek, inspect, motion, shapes, roles, hideText, measure, signature, sheet, errors: () => errors };
+  window.__creoteca = { load, seek, inspect, motion, shapes, subjects, roles, hideText, measure, signature, sheet, errors: () => errors };
 
   window.addEventListener('message', async e => {
     if (e.source !== window.parent || !e.data || !['ping', 'load', 'seek'].includes(e.data.method)) return;

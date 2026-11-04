@@ -1,10 +1,10 @@
 ```html
-<div class="bg" data-id="bg"></div>
+<div class="bg" data-id="bg" data-subject="step-3"></div>
 <svg class="leaf" viewBox="0 0 200 200" data-id="leaf"><path d="M100 180 C40 140 30 70 100 20 C170 70 160 140 100 180 Z" fill="#C9A227"/><path d="M100 180 V40" stroke="#0F2A1F" stroke-width="6"/></svg>
-<h1 class="hook" data-id="hook" data-role="headline">Растения снова засыхают?</h1>
-<div class="offer" data-id="offer" data-role="offer">Гарантия <span class="num">30</span> дней</div>
-<div class="brand" data-id="brand" data-role="brand">Зелёный дом</div>
-<div class="cta" data-id="cta" data-role="cta">Подобрать растение</div>
+<h1 class="hook" data-id="hook" data-subject="step-1" data-role="headline">Растения снова засыхают?</h1>
+<div class="offer" data-id="offer" data-subject="step-2" data-role="offer">Гарантия <span class="num">30</span> дней</div>
+<div class="brand" data-id="brand" data-subject="step-4" data-role="brand">Зелёный дом</div>
+<div class="cta" data-id="cta" data-subject="step-5" data-role="cta">Подобрать растение</div>
 <div class="ticker" data-id="ticker" data-role="ticker"><div class="track">Подбор растений ✦ Гарантия 30 дней ✦ Подбор растений ✦ Гарантия 30 дней ✦ </div></div>
 ```
 

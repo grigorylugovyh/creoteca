@@ -18,10 +18,47 @@ public class CompositionTests
     static Task<PlayerSession> Open(Composition composition, int duration = 15) =>
         PlayerSession.OpenCompositionAsync(composition, Repo.Path("fixtures/scenes"), TestTargets.Get("vk", "9x16", duration));
 
-    static async Task<List<ValidationError>> Lint(Composition composition)
+    static async Task<List<ValidationError>> Lint(Composition composition, IReadOnlyList<SubjectScale>? subjects = null)
     {
         await using var session = await Open(composition);
-        return await CompositionLinter.LintAsync(session, composition);
+        return await CompositionLinter.LintAsync(session, composition, subjects: subjects);
+    }
+
+    [Fact]
+    public async Task MarkedWrapperIsMeasuredByItsVisibleContent()
+    {
+        var sample = Sample();
+        var wrapped = sample with
+        {
+            Html = sample.Html + "<div class=\"wide\" data-subject=\"step-5\"><div class=\"short\" data-id=\"short\">Мало</div></div>",
+            Css = sample.Css + ".wide { left: 0; top: 1480px; width: 1080px; height: 100px; } .short { position: absolute; left: 108px; top: 0; font: 700 60px/1 \"Manrope\", sans-serif; }",
+        };
+
+        var errors = await Lint(wrapped, [new("step-5", 2, 8, 0.6)]);
+
+        Assert.Single(errors, e => e.Code == "subject.small");
+    }
+
+    [Fact]
+    public async Task MarkedSubjectsMustMatchPlannedScale()
+    {
+        var sample = Sample();
+        var marked = sample with
+        {
+            Html = sample.Html
+                .Replace("<img class=\"photo\" data-id=\"photo\"", "<img class=\"photo\" data-id=\"photo\" data-subject=\"step-2\"")
+                .Replace("<div class=\"cta\" data-id=\"cta\"", "<div class=\"cta\" data-id=\"cta\" data-subject=\"step-3\""),
+        };
+
+        var errors = await Lint(marked, [new("step-2", 3, 8, 0.9), new("step-3", 11, 15, 0.9), new("step-4", 11, 15, 0.35)]);
+
+        Assert.DoesNotContain(errors, e => e.Code.StartsWith("subject.") && e.Message.Contains("step-2"));
+        var small = Assert.Single(errors, e => e.Code == "subject.small");
+        Assert.Equal("#cta", small.Path);
+        Assert.Contains("step-3", small.Message);
+        Assert.Contains("90%", small.Message);
+        var missing = Assert.Single(errors, e => e.Code == "subject.missing");
+        Assert.Contains("step-4", missing.Message);
     }
 
     [Fact]

@@ -190,6 +190,32 @@ public class CompositionStageTests
         [new("step-1", "вопрос и лист", "лист уезжает", TransitionType: "carry"), new("step-2", "цена", "заливка", TransitionType: "color-dip"), new("step-3", "бренд", "финал", TransitionType: "hold")]);
 
     [Fact]
+    public async Task MainSubjectsAreCheckedAgainstPlannedScale()
+    {
+        var direction = Direction() with
+        {
+            Rhythm = "тихо — цена — финал",
+            Storyboard =
+            [
+                new("step-1", "вопрос", "уход", 0, 3.5, "вопрос", "фон", [], "carry", "large"),
+                new("step-2", "фото и цена", "заливка", 3.5, 10, "фото оранжереи", "фон", [], "color-dip", "full"),
+                new("step-3", "бренд", "финал", 10, 15, "бренд", "фон", [], "hold", "large"),
+            ],
+        };
+        var marked = Reply().Replace("data-id=\"hook\"", "data-id=\"hook\" data-subject=\"step-1\"")
+            .Replace("data-id=\"photo\"", "data-id=\"photo\" data-subject=\"step-2\"")
+            .Replace("data-id=\"brand\"", "data-id=\"brand\" data-subject=\"step-3\"");
+        var chat = new FakeChatClient(Reply(), marked);
+        var (stage, _) = Create(chat);
+
+        var result = await stage.RunAsync(Facts, Brief, Script, Target, "run-direction", Model, direction: direction);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Contains("data-subject", chat.Calls[0].Messages[0].Text);
+        Assert.Contains("subject.missing", chat.Calls[1].Messages.Last().Text);
+    }
+
+    [Fact]
     public async Task DirectionAndOnlyChosenDevicesReachThePrompt()
     {
         var chat = new FakeChatClient(Reply());

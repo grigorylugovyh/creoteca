@@ -252,7 +252,7 @@ static async Task<int> Ingest(IConfiguration config, string source, string? mode
     if (result.Value is { } facts)
     {
         foreach (var segment in facts.Segments ?? [])
-            Console.WriteLine($"  {segment.Id}{(segment == BriefStage.Segment(facts, null) ? " (recommended)" : "")}: {segment.Who} — {segment.Situation} — level {segment.Level}: {segment.Proof}");
+            Console.WriteLine($"  {segment.Id}{(segment == BriefStage.Segment(facts, null) ? " (recommended)" : "")}: {segment.Who} — {segment.Situation} — level {segment.Level}: {segment.Proof}{(segment.EntryPrice is { } price ? $" — from {price}" : "")}");
         Console.WriteLine($"  {facts.PageType} \"{facts.BrandName}\", {facts.Offers.Count} offers, {facts.Benefits.Count} benefits, product: {facts.Product?.Name ?? "-"} {facts.Product?.Price}, logo: {facts.LogoAssetId ?? "-"}, palette {facts.Colors.Background}/{facts.Colors.Text}/{facts.Colors.Accent}");
     }
     foreach (var error in result.Errors)

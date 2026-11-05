@@ -181,6 +181,20 @@ public class IngestTests
     }
 
     [Fact]
+    public async Task SegmentEntryPriceMustBeOnThePage()
+    {
+        string Draft(int price) => WithSegments("Гарантия 30 дней").Replace("\"level\": 3 }", "\"level\": 3, \"entryPrice\": " + price + " }");
+        var chat = new FakeChatClient(Draft(777), Draft(490));
+        var snapshot = Snapshot("sample-landing", "https://green.example.com/");
+
+        var result = await Stage(chat).RunAsync(snapshot, Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Contains("/segments/0/entryPrice", chat.Calls[1].Messages[2].Text);
+        Assert.Equal(490, Assert.Single(result.Value!.Segments!).EntryPrice);
+    }
+
+    [Fact]
     public async Task InvalidDraftIsSentBackForFix()
     {
         var chat = new FakeChatClient(LandingDraft.Replace("\"landing\"", "\"blog\"").Replace("#7BD389", "green"), LandingDraft);

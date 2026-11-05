@@ -146,7 +146,8 @@ public sealed class BriefStage(StageRunner runner, PromptRegistry prompts)
     }
 
     public static AudienceSegment? Segment(SiteFacts facts, string? id) =>
-        facts.Segments?.FirstOrDefault(s => s.Id == id) ?? facts.Segments?.OrderBy(s => s.Level).FirstOrDefault();
+        facts.Segments?.FirstOrDefault(s => s.Id == id)
+        ?? facts.Segments?.OrderBy(s => s.Level).ThenBy(s => s.Proof.Any(char.IsDigit) ? 0 : 1).ThenBy(s => s.EntryPrice ?? decimal.MaxValue).FirstOrDefault();
 
     public static string SourceText(SiteFacts facts)
     {
@@ -359,7 +360,14 @@ public sealed partial class ScriptStage(StageRunner runner, PromptRegistry promp
             prompts.Latest("shared", "fix"),
             Temperature: 0.7,
             Schema: Schemas.Load(prompt.SchemaOr("script")));
-        return await runner.RunAsync(call, reply => Check(reply, facts, factsText, brief, concept, targetDuration));
+        return await runner.RunAsync(call, async (_, reply) =>
+        {
+            var check = Check(reply, facts, factsText, brief, concept, targetDuration);
+            if (check.Errors.Count > 0 || brief.Lead is null)
+                return check;
+            var failures = await new ClaimCheck(runner, prompts).FailuresAsync(check.Value!, factsText, BriefStage.SourceText(facts), model);
+            return check with { Errors = [.. failures.Select(f => $"/steps/{f.Index}/screenText: \"{f.Step.ScreenText}\" — {f.Claim.Reason}; keep to what the site says, do not add terms, schedules or promises")] };
+        });
     }
 
     static void CheckSelling(VideoScript script, Brief brief, string factsText, List<string> errors)

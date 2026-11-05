@@ -365,6 +365,24 @@ public class CreativeStagesTests
     }
 
     [Fact]
+    public async Task EqualSegmentsArePickedByConcreteProofThenLowerEntryPrice()
+    {
+        var facts = Facts with
+        {
+            Segments =
+            [
+                new("segment-1", "Компании", "Нужен подрядчик", "Ухаживаем за растениями", 1, 4000),
+                new("segment-2", "Дома", "Растение болеет", "Разберём причину за 1 визит", 1, 1000),
+                new("segment-3", "Магазин", "Ищу горшок", "Привезём за 2 часа", 1, 500),
+            ],
+        };
+
+        Assert.Equal("segment-3", BriefStage.Segment(facts, null)!.Id);
+        Assert.Equal("segment-2", BriefStage.Segment(facts with { Segments = [.. facts.Segments!.Take(2)] }, null)!.Id);
+        Assert.Equal("segment-1", BriefStage.Segment(facts, "segment-1")!.Id);
+    }
+
+    [Fact]
     public async Task BriefIsWrittenForTheChosenSegment()
     {
         var chat = new FakeChatClient(BriefV2);
@@ -420,12 +438,31 @@ public class CreativeStagesTests
         Assert.Contains("/lead/awareness", fix);
     }
 
+    static string Claims(string? unsupported = null) => "{ \"claims\": [" + string.Join(",", Enumerable.Range(1, 6).Select(i =>
+        $$"""{ "stepId": "step-{{i}}", "supported": {{($"step-{i}" == unsupported ? "false" : "true")}}, "reason": "{{($"step-{i}" == unsupported ? "на сайте нет обещания доставки за 2 часа" : "")}}" }""")) + "] }";
+
+    [Fact]
+    public async Task ScriptClaimsMustBeSupportedBySite()
+    {
+        var early = ScriptV3.Replace("\"goal\": \"solution\"", "\"goal\": \"benefit\"").Replace("\"screenText\": \"Растение снова погибает\"", "\"screenText\": \"Гарантия 30 дней на растение\"");
+        var chat = new FakeChatClient(early, Claims("step-4"), early, Claims());
+
+        var result = await new ScriptStage(Runner(chat), Prompts).RunAsync(Facts, LeadBrief, ParsedConcept, 15, "run-concepts", Model, ScriptPromptV3);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Equal(4, chat.Calls.Count);
+        Assert.Contains("Доставка за 2 часа", chat.Calls[1].Messages[0].Text);
+        var fix = chat.Calls[2].Messages[2].Text!;
+        Assert.Contains("/steps/3/screenText", fix);
+        Assert.Contains("на сайте нет обещания доставки за 2 часа", fix);
+    }
+
     [Fact]
     public async Task ScriptPutsTheLeadProofInTheFirstTwoSteps()
     {
         var late = ScriptV3.Replace("\"goal\": \"solution\"", "\"goal\": \"benefit\"");
         var early = late.Replace("\"screenText\": \"Растение снова погибает\"", "\"screenText\": \"Гарантия 30 дней на растение\"");
-        var chat = new FakeChatClient(late, early);
+        var chat = new FakeChatClient(late, early, Claims());
 
         var result = await new ScriptStage(Runner(chat), Prompts).RunAsync(Facts, LeadBrief, ParsedConcept, 15, "run-concepts", Model, ScriptPromptV3);
 

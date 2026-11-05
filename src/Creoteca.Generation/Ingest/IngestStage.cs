@@ -113,6 +113,8 @@ public sealed partial class IngestStage(StageRunner runner, PromptRegistry promp
                 errors.Add($"/segments/{i}/id: \"{segments[i].Id}\" repeats, use segment-1, segment-2 and so on");
             if (segments[i].Level is < 1 or > 3)
                 errors.Add($"/segments/{i}/level: {segments[i].Level} is not a level, use 1 (what the viewer gets), 2 (how fast or how little effort) or 3 (how reliable the company is)");
+            if (segments[i].EntryPrice is { } entry && FactCheck.MissingNumbers(entry.ToString(System.Globalization.CultureInfo.InvariantCulture), sourceText).Count > 0)
+                errors.Add($"/segments/{i}/entryPrice: {entry} is not on the page; give the price of the first step for this audience from the page or null");
             if (!haystack.Contains(Verbatim.Normalize(segments[i].Proof ?? "")))
                 errors.Add($"/segments/{i}/proof: \"{segments[i].Proof}\" is not on the page word for word; copy the strongest argument for this audience exactly");
         }

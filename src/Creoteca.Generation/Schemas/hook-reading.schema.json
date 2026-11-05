@@ -1,0 +1,21 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["readings"],
+  "properties": {
+    "readings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["hook", "about", "audience", "offer"],
+        "properties": {
+          "hook": { "type": "string" },
+          "about": { "type": "string" },
+          "audience": { "type": "string" },
+          "offer": { "type": "string" }
+        }
+      }
+    }
+  }
+}

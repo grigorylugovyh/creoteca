@@ -303,12 +303,45 @@ public class CreativeStagesTests
 
     static Brief LeadBrief => ParsedBriefV2 with { Lead = new("Растение приживётся, или заменим", "Гарантия 30 дней", "aware") };
 
+    const string HookReadings = """
+        { "readings": [
+          { "hook": "Опять засохло растение?", "about": "растения засыхают", "audience": "у кого дома растения", "offer": "помощь с растениями" },
+          { "hook": "Листья желтеют?", "about": "листья желтеют", "audience": "владельцы растений", "offer": "непонятно" },
+          { "hook": "Цветы не живут у вас?", "about": "цветы гибнут", "audience": "владельцы цветов", "offer": "подбор растений" } ] }
+        """;
+
+    static string HookVerdicts(bool all) => $$"""
+        { "verdicts": [
+          { "hook": "Опять засохло растение?", "understood": true, "reason": "" },
+          { "hook": "Листья желтеют?", "understood": {{(all ? "true" : "false")}}, "reason": "{{(all ? "" : "непонятно, что предлагают")}}" },
+          { "hook": "Цветы не живут у вас?", "understood": true, "reason": "" } ] }
+        """;
+
+    [Fact]
+    public async Task BriefHooksAreReadByViewerWithoutContext()
+    {
+        var good = BriefV2.Replace("\"tone\":", "\"lead\": { \"benefit\": \"Растение приживётся, или заменим\", \"proof\": \"Гарантия 30 дней\", \"awareness\": \"aware\" }, \"tone\":");
+        var chat = new FakeChatClient(good, HookReadings, HookVerdicts(false), good, HookReadings, HookVerdicts(true));
+
+        var result = await new BriefStage(Runner(chat), Prompts).RunAsync(Facts, "run-ingest", Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Equal(6, chat.Calls.Count);
+        var blind = chat.Calls[1].Messages[0].Text!;
+        Assert.Contains("Листья желтеют?", blind);
+        Assert.DoesNotContain("Растения, которые не нужно спасать", blind);
+        Assert.Contains("Растение приживётся, или заменим", chat.Calls[2].Messages[0].Text);
+        var fix = chat.Calls[3].Messages[2].Text!;
+        Assert.Contains("/avatar/hooks/1", fix);
+        Assert.Contains("непонятно, что предлагают", fix);
+    }
+
     [Fact]
     public async Task BriefLeadNeedsVerbatimProofAndKnownAwareness()
     {
         var good = BriefV2.Replace("\"tone\":", "\"lead\": { \"benefit\": \"Растение приживётся, или заменим\", \"proof\": \"Гарантия 30 дней\", \"awareness\": \"aware\" }, \"tone\":");
         var broken = good.Replace("\"proof\": \"Гарантия 30 дней\"", "\"proof\": \"Живут вечно\"").Replace("\"awareness\": \"aware\"", "\"awareness\": \"maybe\"");
-        var chat = new FakeChatClient(broken, good);
+        var chat = new FakeChatClient(broken, good, HookReadings, HookVerdicts(true));
 
         var result = await new BriefStage(Runner(chat), Prompts).RunAsync(Facts, "run-ingest", Model);
 
@@ -317,23 +350,6 @@ public class CreativeStagesTests
         var fix = chat.Calls[1].Messages[2].Text!;
         Assert.Contains("/lead/proof", fix);
         Assert.Contains("/lead/awareness", fix);
-    }
-
-    [Fact]
-    public async Task OneConceptOpensWithTheLeadProof()
-    {
-        var concepts = """
-            { "concepts": [
-              { "id": "concept-1", "title": "Жёлтые листья", "approach": "a", "hook": "Крупно лист", "hookText": "Листья желтеют?", "painVisual": "Лист", "structure": "выгода, доказательство, оффер", "whyItWorks": "a" },
-              { "id": "concept-2", "title": "Снова засохло", "approach": "b", "hook": "Сухое растение", "hookText": "Опять засохло растение?", "painVisual": "Растение", "structure": "выгода, доказательство, оффер", "whyItWorks": "b" },
-              { "id": "concept-3", "title": "Не живут цветы", "approach": "c", "hook": "Подоконник", "hookText": "Цветы не живут у вас?", "painVisual": "Подоконник", "structure": "выгода, доказательство, оффер", "whyItWorks": "c" } ] }
-            """;
-        var chat = new FakeChatClient(concepts, concepts.Replace("\"hookText\": \"Листья желтеют?\"", "\"hookText\": \"Гарантия 30 дней на растение\""));
-
-        var result = await new ConceptsStage(Runner(chat), Prompts).RunAsync(Facts, LeadBrief, "run-brief", Model);
-
-        Assert.True(result.Success, string.Join("; ", result.Errors));
-        Assert.Contains("Гарантия 30 дней", chat.Calls[1].Messages[2].Text);
     }
 
     [Fact]

@@ -124,7 +124,17 @@ public sealed class BriefStage(StageRunner runner, PromptRegistry prompts)
             prompts.Latest("shared", "fix"),
             Temperature: 0.4,
             Schema: Schemas.Load(prompt.SchemaOr("brief")));
-        return await runner.RunAsync(call, reply => Check(reply, factsText, source));
+        return await runner.RunAsync(call, async (_, reply) =>
+        {
+            var check = Check(reply, factsText, source);
+            if (check.Errors.Count > 0 || check.Value?.Lead is null)
+                return check;
+            var failures = await new HookTest(runner, prompts).FailuresAsync(check.Value, model);
+            return check with
+            {
+                Errors = [.. failures.Select(f => $"/avatar/hooks/{f.Index}: a viewer who knows nothing about the site reads \"{f.Reading.Hook}\" as \"{f.Reading.About}\", offer: \"{f.Reading.Offer}\" — {f.Verdict.Reason}; rewrite it as a situation the viewer recognizes plus a promise")],
+            };
+        });
     }
 
     public static string SourceText(SiteFacts facts)
@@ -263,10 +273,10 @@ public sealed class ConceptsStage(StageRunner runner, PromptRegistry prompts)
             prompts.Latest("shared", "fix"),
             Temperature: 0.9,
             Schema: Schemas.Load(prompt.SchemaOr("concepts")));
-        return await runner.RunAsync(call, reply => Check(reply, brief));
+        return await runner.RunAsync(call, Check);
     }
 
-    static StageCheck<ConceptSet> Check(string reply, Brief brief)
+    static StageCheck<ConceptSet> Check(string reply)
     {
         var parsed = JsonReply.Parse<ConceptSet>(reply);
         if (parsed.Error is not null)
@@ -292,9 +302,6 @@ public sealed class ConceptsStage(StageRunner runner, PromptRegistry prompts)
             if (concepts[i].HookText is { } hookText && QualityRules.Words(hookText) > BriefStage.MaxHookWords)
                 errors.Add($"/concepts/{i}/hookText: {QualityRules.Words(hookText)} words, keep the first frame to {BriefStage.MaxHookWords} words");
         }
-        var lead = Verbatim.Numbers(brief.Lead?.Proof ?? "");
-        if (lead.Count > 0 && !concepts.Any(c => lead.Any(n => Verbatim.Squeeze(c.HookText ?? "").Contains(n))))
-            errors.Add($"/concepts: open at least one concept with the lead proof \"{brief.Lead!.Proof}\": put its number in hookText, it is the strongest reason to watch");
         return new(parsed.Value, errors);
     }
 }

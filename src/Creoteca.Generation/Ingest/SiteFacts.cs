@@ -59,4 +59,7 @@ public sealed record SiteFacts(
     string? LogoAssetId,
     IReadOnlyList<SiteAsset> Assets,
     string SnapshotDirectory,
-    string SourceText = "");
+    string SourceText = "",
+    IReadOnlyList<AudienceSegment>? Segments = null);
+
+public sealed record AudienceSegment(string Id, string Who, string Situation, string Proof, int Level);

@@ -81,7 +81,7 @@ public static partial class FactCheck
             .ToList();
     }
 
-    public static string FactsText(SiteFacts facts) => JsonSerializer.Serialize(facts with { Assets = [], SnapshotDirectory = "" }, PromptJson.Options);
+    public static string FactsText(SiteFacts facts) => JsonSerializer.Serialize(facts with { Assets = [], SnapshotDirectory = "", Segments = null }, PromptJson.Options);
 
     public static void Check(string? text, string path, string facts, List<string> errors)
     {
@@ -110,7 +110,7 @@ public sealed class BriefStage(StageRunner runner, PromptRegistry prompts)
     const int MinUnderstoodHooks = 2;
     const int MaxSourceText = 12_000;
 
-    public async Task<StageResult<Brief>> RunAsync(SiteFacts facts, string sourceRunId, string model, PromptTemplate? prompt = null)
+    public async Task<StageResult<Brief>> RunAsync(SiteFacts facts, string sourceRunId, string model, PromptTemplate? prompt = null, string? segment = null)
     {
         prompt ??= prompts.Latest("brief", "default");
         var factsText = FactCheck.FactsText(facts);
@@ -122,6 +122,7 @@ public sealed class BriefStage(StageRunner runner, PromptRegistry prompts)
             {
                 ["facts"] = factsText,
                 ["source"] = source.Length > MaxSourceText ? source[..MaxSourceText] : source,
+                ["segment"] = Segment(facts, segment) is { } chosen ? JsonSerializer.Serialize(chosen, PromptJson.Options) : "не выбран: выбери один сегмент сам",
             },
             model,
             new { sourceRun = sourceRunId, facts },
@@ -143,6 +144,9 @@ public sealed class BriefStage(StageRunner runner, PromptRegistry prompts)
             };
         });
     }
+
+    public static AudienceSegment? Segment(SiteFacts facts, string? id) =>
+        facts.Segments?.FirstOrDefault(s => s.Id == id) ?? facts.Segments?.OrderBy(s => s.Level).FirstOrDefault();
 
     public static string SourceText(SiteFacts facts)
     {

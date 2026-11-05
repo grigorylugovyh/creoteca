@@ -73,7 +73,7 @@ static async Task<int> Creative(IConfiguration config, string[] args, string sta
     {
         case "brief":
         {
-            var r = await new BriefStage(runner, prompts).RunAsync(runs.LoadOutput<SiteFacts>(sourceRun), sourceRun, model ?? stageModels[BriefStage.StageName]);
+            var r = await new BriefStage(runner, prompts).RunAsync(runs.LoadOutput<SiteFacts>(sourceRun), sourceRun, model ?? stageModels[BriefStage.StageName], segment: Option(args, "--segment"));
             result = (r.Success, r.RunId, r.Cost, r.Errors, r.Value);
             break;
         }
@@ -250,7 +250,11 @@ static async Task<int> Ingest(IConfiguration config, string source, string? mode
     var result = await new IngestStage(runner, prompts).RunAsync(snapshot, model ?? stageModels["Ingest"], materials: materials);
     Console.WriteLine($"run {result.RunId}: {(result.Success ? "ok" : "failed")}, ${result.Cost:0.######}");
     if (result.Value is { } facts)
+    {
+        foreach (var segment in facts.Segments ?? [])
+            Console.WriteLine($"  {segment.Id}{(segment == BriefStage.Segment(facts, null) ? " (recommended)" : "")}: {segment.Who} — {segment.Situation} — level {segment.Level}: {segment.Proof}");
         Console.WriteLine($"  {facts.PageType} \"{facts.BrandName}\", {facts.Offers.Count} offers, {facts.Benefits.Count} benefits, product: {facts.Product?.Name ?? "-"} {facts.Product?.Price}, logo: {facts.LogoAssetId ?? "-"}, palette {facts.Colors.Background}/{facts.Colors.Text}/{facts.Colors.Accent}");
+    }
     foreach (var error in result.Errors)
         Console.WriteLine($"  {error}");
     return result.Success ? 0 : 4;
@@ -263,7 +267,7 @@ static int Usage()
     Console.Error.WriteLine("  creoteca render <composition.json> <output-dir> [platform]");
     Console.Error.WriteLine("  creoteca models");
     Console.Error.WriteLine("  creoteca ingest <url | snapshot-dir> [--materials file] [--model id]");
-    Console.Error.WriteLine("  creoteca brief <ingest-run> [--model id]");
+    Console.Error.WriteLine("  creoteca brief <ingest-run> [--segment segment-N] [--model id]");
     Console.Error.WriteLine("  creoteca concepts <brief-run> [--model id]");
     Console.Error.WriteLine("  creoteca script <concepts-run> [--concept 1..3] [--duration 15] [--model id]");
     Console.Error.WriteLine("  creoteca scene-plan <script-run> [--platforms yandex-direct,vk] [--formats 1x1,9x16] [--duration 15,30] [--model id]");

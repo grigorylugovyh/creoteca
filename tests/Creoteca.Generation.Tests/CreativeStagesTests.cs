@@ -347,6 +347,33 @@ public class CreativeStagesTests
         Assert.Contains("/strengths/1/fact", fix);
     }
 
+    static SiteFacts SegmentFacts => Facts with
+    {
+        Segments = [new("segment-1", "Владельцы офисов", "Растения в офисе засыхают", "Гарантия 30 дней", 3), new("segment-2", "Новосёлы", "Пустой подоконник в новой квартире", "Доставка за 2 часа", 2)],
+    };
+
+    [Fact]
+    public async Task BriefIsWrittenForTheRecommendedSegmentByDefault()
+    {
+        var chat = new FakeChatClient(BriefV2);
+
+        await new BriefStage(Runner(chat), Prompts).RunAsync(SegmentFacts, "run-ingest", Model);
+
+        var prompt = chat.Calls[0].Messages[0].Text!;
+        Assert.Contains("Новосёлы", prompt);
+        Assert.DoesNotContain("Владельцы офисов", prompt);
+    }
+
+    [Fact]
+    public async Task BriefIsWrittenForTheChosenSegment()
+    {
+        var chat = new FakeChatClient(BriefV2);
+
+        await new BriefStage(Runner(chat), Prompts).RunAsync(SegmentFacts, "run-ingest", Model, segment: "segment-1");
+
+        Assert.Contains("Владельцы офисов", chat.Calls[0].Messages[0].Text);
+    }
+
     [Fact]
     public async Task MisreadHooksAreDroppedWhenTwoRemain()
     {

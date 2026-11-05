@@ -11,6 +11,7 @@ public sealed partial class IngestStage(StageRunner runner, PromptRegistry promp
     public const string StageName = "Ingest";
     const int MaxPromptText = 12_000;
     const int MinPageText = 400;
+    const int MaxSegments = 5;
 
     static string Truncate(string text, int length) => text.Length > length ? text[..length] + "…" : text;
 
@@ -26,7 +27,8 @@ public sealed partial class IngestStage(StageRunner runner, PromptRegistry promp
         List<SitePrice> Prices,
         DraftProduct? Product,
         List<string> Contacts,
-        SitePalette Palette);
+        SitePalette Palette,
+        List<AudienceSegment>? Segments = null);
 
     sealed record DraftProduct(string? Name, decimal? Price, decimal? OldPrice, string? Currency, List<string> Features);
 
@@ -99,6 +101,21 @@ public sealed partial class IngestStage(StageRunner runner, PromptRegistry promp
         for (var i = 0; i < (draft.Prices?.Count ?? 0); i++)
             if (draft.Prices![i].Value <= 0)
                 errors.Add($"/prices/{i}/value: must be a positive number");
+        var segments = draft.Segments ?? [];
+        if (segments.Count > MaxSegments)
+            errors.Add($"/segments: keep the {MaxSegments} largest audiences, got {segments.Count}");
+        var haystack = Verbatim.Normalize(sourceText);
+        for (var i = 0; i < segments.Count; i++)
+        {
+            if (string.IsNullOrWhiteSpace(segments[i].Who) || string.IsNullOrWhiteSpace(segments[i].Situation))
+                errors.Add($"/segments/{i}: who and situation must not be empty");
+            if (segments.Take(i).Any(s => s.Id == segments[i].Id))
+                errors.Add($"/segments/{i}/id: \"{segments[i].Id}\" repeats, use segment-1, segment-2 and so on");
+            if (segments[i].Level is < 1 or > 3)
+                errors.Add($"/segments/{i}/level: {segments[i].Level} is not a level, use 1 (what the viewer gets), 2 (how fast or how little effort) or 3 (how reliable the company is)");
+            if (!haystack.Contains(Verbatim.Normalize(segments[i].Proof ?? "")))
+                errors.Add($"/segments/{i}/proof: \"{segments[i].Proof}\" is not on the page word for word; copy the strongest argument for this audience exactly");
+        }
 
         return new(Merge(draft, snapshot) with { SourceText = sourceText }, errors);
     }
@@ -139,7 +156,8 @@ public sealed partial class IngestStage(StageRunner runner, PromptRegistry promp
             draft.Palette ?? new SitePalette("#FFFFFF", "#111111", "#2F6FEB"),
             snapshot.Assets.FirstOrDefault(a => a.Role == "logo")?.Id,
             snapshot.Assets,
-            snapshot.Directory);
+            snapshot.Directory,
+            Segments: draft.Segments);
     }
 
     [GeneratedRegex("^#[0-9A-Fa-f]{6}$")]

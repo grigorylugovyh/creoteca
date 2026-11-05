@@ -162,6 +162,24 @@ public class IngestTests
         Assert.Equal(snapshot.Directory, facts.SnapshotDirectory);
     }
 
+    static string WithSegments(string proof) => LandingDraft.Replace("\"palette\":",
+        "\"segments\": [ { \"id\": \"segment-1\", \"who\": \"Владельцы офисов\", \"situation\": \"Растения в офисе засыхают\", \"proof\": \"" + proof + "\", \"level\": 3 } ], \"palette\":");
+
+    [Fact]
+    public async Task SegmentsReachFactsWithVerbatimProof()
+    {
+        var chat = new FakeChatClient(WithSegments("Живут вечно"), WithSegments("Гарантия 30 дней"));
+        var snapshot = Snapshot("sample-landing", "https://green.example.com/");
+
+        var result = await Stage(chat).RunAsync(snapshot, Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Contains("/segments/0/proof", chat.Calls[1].Messages[2].Text);
+        var segment = Assert.Single(result.Value!.Segments!);
+        Assert.Equal("Владельцы офисов", segment.Who);
+        Assert.Equal(3, segment.Level);
+    }
+
     [Fact]
     public async Task InvalidDraftIsSentBackForFix()
     {

@@ -18,6 +18,8 @@ public sealed record BriefGap(string Gap, string Recommendation);
 
 public sealed record BriefLead(string Benefit, string Proof, string Awareness);
 
+public sealed record BriefStrength(string Fact, int Level);
+
 public sealed record Brief(
     string? ProductName = null,
     string? Category = null,
@@ -37,7 +39,8 @@ public sealed record Brief(
     CallToAction? CallToAction = null,
     List<string>? Facts = null,
     List<BriefGap>? Missing = null,
-    BriefLead? Lead = null)
+    BriefLead? Lead = null,
+    List<BriefStrength>? Strengths = null)
 {
     public bool IsV2 => Avatar is not null || Product is not null || CallToAction is not null;
 
@@ -104,6 +107,7 @@ public sealed class BriefStage(StageRunner runner, PromptRegistry prompts)
 
     public const int MaxHookWords = 6;
     public const int MaxButtonText = 25;
+    const int MinUnderstoodHooks = 2;
     const int MaxSourceText = 12_000;
 
     public async Task<StageResult<Brief>> RunAsync(SiteFacts facts, string sourceRunId, string model, PromptTemplate? prompt = null)
@@ -130,6 +134,9 @@ public sealed class BriefStage(StageRunner runner, PromptRegistry prompts)
             if (check.Errors.Count > 0 || check.Value?.Lead is null)
                 return check;
             var failures = await new HookTest(runner, prompts).FailuresAsync(check.Value, model);
+            var hooks = check.Value.Avatar!.Hooks;
+            if (hooks.Count - failures.Count >= MinUnderstoodHooks)
+                return check with { Value = check.Value with { Avatar = check.Value.Avatar with { Hooks = [.. hooks.Where((_, i) => failures.All(f => f.Index != i))] } } };
             return check with
             {
                 Errors = [.. failures.Select(f => $"/avatar/hooks/{f.Index}: a viewer who knows nothing about the site reads \"{f.Reading.Hook}\" as \"{f.Reading.About}\", offer: \"{f.Reading.Offer}\" — {f.Verdict.Reason}; rewrite it as a situation the viewer recognizes plus a promise")],
@@ -203,6 +210,20 @@ public sealed class BriefStage(StageRunner runner, PromptRegistry prompts)
                 errors.Add($"/lead/proof: \"{lead.Proof}\" must be the strongest fact copied word for word from the site text or user materials");
             if (lead.Awareness is not ("aware" or "unaware"))
                 errors.Add($"/lead/awareness: \"{lead.Awareness}\" must be \"aware\" or \"unaware\"");
+        }
+        var strengths = brief.Strengths ?? [];
+        for (var i = 0; i < strengths.Count; i++)
+        {
+            if (strengths[i].Level is < 1 or > 3)
+                errors.Add($"/strengths/{i}/level: {strengths[i].Level} is not a level, use 1 (what the viewer gets), 2 (how fast or how little effort) or 3 (how reliable the company is)");
+            if (!haystack.Contains(Verbatim.Normalize(strengths[i].Fact ?? "")))
+                errors.Add($"/strengths/{i}/fact: \"{strengths[i].Fact}\" is not in the site text or user materials word for word; copy the phrase exactly or remove it");
+        }
+        if (brief.Lead is { } chosen && strengths.Where(s => s.Level is >= 1 and <= 3).MinBy(s => s.Level) is { } strongest)
+        {
+            var level = strengths.FirstOrDefault(s => Verbatim.Normalize(s.Fact ?? "") == Verbatim.Normalize(chosen.Proof ?? ""))?.Level;
+            if (level is null || level > strongest.Level)
+                errors.Add($"/lead/proof: \"{chosen.Proof}\" is not the strongest ranked fact; take a level {strongest.Level} fact such as \"{strongest.Fact}\": what the viewer gets beats how fast, and both beat how reliable the company is");
         }
         return errors;
     }

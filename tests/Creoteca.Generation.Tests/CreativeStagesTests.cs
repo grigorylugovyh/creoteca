@@ -310,27 +310,68 @@ public class CreativeStagesTests
           { "hook": "Цветы не живут у вас?", "about": "цветы гибнут", "audience": "владельцы цветов", "offer": "подбор растений" } ] }
         """;
 
-    static string HookVerdicts(bool all) => $$"""
-        { "verdicts": [
-          { "hook": "Опять засохло растение?", "understood": true, "reason": "" },
-          { "hook": "Листья желтеют?", "understood": {{(all ? "true" : "false")}}, "reason": "{{(all ? "" : "непонятно, что предлагают")}}" },
-          { "hook": "Цветы не живут у вас?", "understood": true, "reason": "" } ] }
-        """;
+    static string HookVerdicts(params bool[] understood) => "{ \"verdicts\": [" + string.Join(",", new[] { "Опять засохло растение?", "Листья желтеют?", "Цветы не живут у вас?" }.Select((hook, i) =>
+        $$"""{ "hook": "{{hook}}", "understood": {{((understood.Length == 0 || understood[i]) ? "true" : "false")}}, "reason": "{{((understood.Length == 0 || understood[i]) ? "" : "непонятно, что предлагают")}}" }""")) + "] }";
+
+    static string LeadBriefJson => BriefV2.Replace("\"tone\":", "\"lead\": { \"benefit\": \"Растение приживётся, или заменим\", \"proof\": \"Гарантия 30 дней\", \"awareness\": \"aware\" }, \"tone\":");
+
+    static string RankedBrief(string proof, string firstFact = "Растения, которые не нужно спасать") => BriefV2.Replace("\"tone\":",
+        "\"lead\": { \"benefit\": \"Растение приживётся, или заменим\", \"proof\": \"" + proof + "\", \"awareness\": \"aware\" }, " +
+        "\"strengths\": [ { \"fact\": \"Гарантия 30 дней\", \"level\": 3 }, { \"fact\": \"" + firstFact + "\", \"level\": 1 } ], \"tone\":");
 
     [Fact]
-    public async Task BriefHooksAreReadByViewerWithoutContext()
+    public async Task LeadIsTheStrongestRankedFact()
     {
-        var good = BriefV2.Replace("\"tone\":", "\"lead\": { \"benefit\": \"Растение приживётся, или заменим\", \"proof\": \"Гарантия 30 дней\", \"awareness\": \"aware\" }, \"tone\":");
-        var chat = new FakeChatClient(good, HookReadings, HookVerdicts(false), good, HookReadings, HookVerdicts(true));
+        var chat = new FakeChatClient(RankedBrief("Гарантия 30 дней"), RankedBrief("Растения, которые не нужно спасать"), HookReadings, HookVerdicts());
+
+        var result = await new BriefStage(Runner(chat), Prompts).RunAsync(Facts, "run-ingest", Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Equal(2, result.Value!.Strengths!.Count);
+        var fix = chat.Calls[1].Messages[2].Text!;
+        Assert.Contains("/lead/proof", fix);
+        Assert.Contains("Растения, которые не нужно спасать", fix);
+    }
+
+    [Fact]
+    public async Task RankedFactsAreVerbatimAndLevelled()
+    {
+        var broken = RankedBrief("Растения, которые не нужно спасать", "Растения живут вечно").Replace("\"level\": 3", "\"level\": 5");
+        var chat = new FakeChatClient(broken, RankedBrief("Растения, которые не нужно спасать"), HookReadings, HookVerdicts());
+
+        var result = await new BriefStage(Runner(chat), Prompts).RunAsync(Facts, "run-ingest", Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        var fix = chat.Calls[1].Messages[2].Text!;
+        Assert.Contains("/strengths/0/level", fix);
+        Assert.Contains("/strengths/1/fact", fix);
+    }
+
+    [Fact]
+    public async Task MisreadHooksAreDroppedWhenTwoRemain()
+    {
+        var chat = new FakeChatClient(LeadBriefJson, HookReadings, HookVerdicts(true, false, true));
+
+        var result = await new BriefStage(Runner(chat), Prompts).RunAsync(Facts, "run-ingest", Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Equal(3, chat.Calls.Count);
+        Assert.Equal(["Опять засохло растение?", "Цветы не живут у вас?"], result.Value!.Avatar!.Hooks);
+        var blind = chat.Calls[1].Messages[0].Text!;
+        Assert.Contains("Листья желтеют?", blind);
+        Assert.DoesNotContain("Растения, которые не нужно спасать", blind);
+        Assert.Contains("Растение приживётся, или заменим", chat.Calls[2].Messages[0].Text);
+    }
+
+    [Fact]
+    public async Task BriefIsSentBackWhenFewerThanTwoHooksAreUnderstood()
+    {
+        var chat = new FakeChatClient(LeadBriefJson, HookReadings, HookVerdicts(true, false, false), LeadBriefJson, HookReadings, HookVerdicts());
 
         var result = await new BriefStage(Runner(chat), Prompts).RunAsync(Facts, "run-ingest", Model);
 
         Assert.True(result.Success, string.Join("; ", result.Errors));
         Assert.Equal(6, chat.Calls.Count);
-        var blind = chat.Calls[1].Messages[0].Text!;
-        Assert.Contains("Листья желтеют?", blind);
-        Assert.DoesNotContain("Растения, которые не нужно спасать", blind);
-        Assert.Contains("Растение приживётся, или заменим", chat.Calls[2].Messages[0].Text);
         var fix = chat.Calls[3].Messages[2].Text!;
         Assert.Contains("/avatar/hooks/1", fix);
         Assert.Contains("непонятно, что предлагают", fix);
@@ -341,7 +382,7 @@ public class CreativeStagesTests
     {
         var good = BriefV2.Replace("\"tone\":", "\"lead\": { \"benefit\": \"Растение приживётся, или заменим\", \"proof\": \"Гарантия 30 дней\", \"awareness\": \"aware\" }, \"tone\":");
         var broken = good.Replace("\"proof\": \"Гарантия 30 дней\"", "\"proof\": \"Живут вечно\"").Replace("\"awareness\": \"aware\"", "\"awareness\": \"maybe\"");
-        var chat = new FakeChatClient(broken, good, HookReadings, HookVerdicts(true));
+        var chat = new FakeChatClient(broken, good, HookReadings, HookVerdicts());
 
         var result = await new BriefStage(Runner(chat), Prompts).RunAsync(Facts, "run-ingest", Model);
 

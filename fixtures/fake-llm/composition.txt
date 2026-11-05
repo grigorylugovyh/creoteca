@@ -3,6 +3,8 @@
 <svg class="leaf" viewBox="0 0 200 200" data-id="leaf"><path d="M100 180 C40 140 30 70 100 20 C170 70 160 140 100 180 Z" fill="#C9A227"/><path d="M100 180 V40" stroke="#0F2A1F" stroke-width="6"/></svg>
 <h1 class="hook" data-id="hook" data-subject="step-1" data-role="headline">Растения снова засыхают?</h1>
 <div class="offer" data-id="offer" data-subject="step-2" data-role="offer">Гарантия <span class="num">30</span> дней</div>
+<div class="say say-2" data-id="say-2">Подберём растение под ваш свет</div>
+<div class="say say-3" data-id="say-3">Привезём за 2 часа</div>
 <div class="brand" data-id="brand" data-subject="step-4" data-role="brand">Зелёный дом</div>
 <div class="cta" data-id="cta" data-subject="step-5" data-role="cta">Подобрать растение</div>
 <div class="ticker" data-id="ticker" data-role="ticker"><div class="track">Подбор растений ✦ Гарантия 30 дней ✦ Подбор растений ✦ Гарантия 30 дней ✦ </div></div>
@@ -16,6 +18,7 @@
 .hook { left: 108px; top: 320px; width: 740px; margin: 0; font: 700 88px/1.1 "Unbounded", sans-serif; }
 .offer { left: 108px; top: 600px; width: 740px; font: 700 80px/1.1 "Unbounded", sans-serif; color: #7BD389; opacity: 0; }
 .offer .num { font-size: 170px; display: inline-block; min-width: 300px; }
+.say { left: 108px; top: 1010px; width: 740px; font: 600 56px/1.15 "Onest", sans-serif; opacity: 0; }
 .brand { left: 108px; top: 900px; width: 740px; font: 700 96px/1.05 "Manrope", sans-serif; opacity: 0; }
 .cta { left: 108px; top: 1150px; padding: 28px 48px; border-radius: 999px; background: #7BD389; color: #0F2A1F; font: 700 56px/1 "Manrope", sans-serif; opacity: 0; }
 .ticker { left: -60px; right: -60px; top: 1310px; height: 110px; background: #F4F7F2; overflow: hidden; }
@@ -36,6 +39,10 @@ Creative.timeline((tl, ctx) => {
     .to(counter, { value: 30, duration: 1, ease: 'power2.out', onUpdate: () => { num.textContent = Math.round(counter.value); } }, 4.2)
     .to('.offer', { scale: 1.06, duration: 0.2, yoyo: true, repeat: 3, transformOrigin: 'left center' }, 5.4)
     .to('.bg', { opacity: 1, duration: 1 }, 8)
+    .to('.say-2', { opacity: 1, duration: 0.5 }, 4.6)
+    .to('.say-2', { opacity: 0, duration: 0.4 }, 7.0)
+    .to('.say-3', { opacity: 1, duration: 0.5 }, 7.3)
+    .to('.say-3', { opacity: 0, duration: 0.4 }, 10.0)
     .fromTo('.brand', { opacity: 0, y: 40 }, { opacity: 1, y: 0, duration: 0.5, ease: 'power3.out' }, 10.5)
     .fromTo('.cta', { opacity: 0, scale: 0.6 }, { opacity: 1, scale: 1, duration: 0.5, ease: 'back.out(2)' }, 11)
     .to('.cta', { scale: 1.06, duration: 0.25, yoyo: true, repeat: 5 }, 12);

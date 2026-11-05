@@ -179,6 +179,7 @@ public class CompositionTests
         { "", "", "Creative.timeline((tl) => { tl.to('.hook', { opacity: 0, duration: 0.1 }, 0.4); });", "text.short", "#hook" },
         { "", ".price .num { font-size: 104px; }", "", "offer.small", "#price" },
         { "", ".cta { font-size: 44px; }", "", "cta.small", "#cta" },
+        { "", "", "Creative.timeline((tl) => { tl.to('.price', { opacity: 0, duration: 0.2 }, 6).to('.price', { opacity: 1, duration: 0.2 }, 7.5); });", "frame.empty", "timeline" },
         { "", "", "Creative.timeline((tl) => { tl.to('.brand', { y: -1500, duration: 0.6, ease: 'none' }, 12); });", "motion.fast", "#brand" },
         { "", "", "Creative.timeline((tl) => { tl.to('.brand', { scale: 3, duration: 0.3, ease: 'none' }, 12); });", "motion.zoom", "#brand" },
         { "", "", "Creative.timeline((tl) => { tl.to('.brand', { scale: 1.6, duration: 0.5, ease: 'sine.inOut' }, 12).to('.brand', { scale: 1, duration: 0.5, ease: 'sine.inOut' }, 12.5); });", "motion.pulse", "#brand" },
@@ -251,6 +252,22 @@ public class CompositionTests
         var error = Assert.Single(await Lint(mixed), e => e.Code == "text.contrast");
         Assert.Equal("#brand", error.Path);
         Assert.Contains("\"Доставка по городу\"", error.Message);
+    }
+
+    [Fact]
+    public async Task TextInsideSvgIsInspected()
+    {
+        var sample = Sample();
+        var svg = sample with
+        {
+            Html = sample.Html + "<svg class=\"sum\" viewBox=\"0 0 600 200\"><text data-id=\"sum\" x=\"0\" y=\"150\" font-size=\"140\" fill=\"#F4F7F2\">520</text></svg>",
+            Css = sample.Css + ".sum { left: 108px; top: 1180px; width: 600px; height: 200px; }",
+        };
+        await using var session = await Open(svg);
+
+        var texts = await session.InspectAsync(1);
+
+        Assert.Contains(texts, t => t.Id == "sum" && t.Text == "520");
     }
 
     [Fact]

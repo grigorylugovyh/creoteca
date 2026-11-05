@@ -40,6 +40,7 @@ public static class CompositionLinter
     const double LayoutTolerance = 24;
     const int MaxSamePlace = 2;
     const double MinSustainedSeconds = 1;
+    const double MaxEmptySeconds = 1;
 
     public static double MinFontSize(RenderTarget target) => 40.0 * target.Width / 1080;
 
@@ -248,6 +249,20 @@ public static class CompositionLinter
                 if (smallest.Text is not null && smallest.Size < limit - 0.5)
                     errors.Add(new($"#{id}", code, $"\"{smallest.Text}\" is {Seconds(smallest.Size)} px; {what} must be at least {Seconds(limit)} px to be read on a phone in the final seconds"));
             }
+
+        double? emptySince = null;
+        foreach (var (time, texts) in frames.Append((target.Duration, [new FrameText("end", null, "", 0, 0, 0, 0, 0, 1)])))
+        {
+            var readable = texts.Any(t => t.Id is not null && t.Role != "ticker" && t.Opacity >= VisibleOpacity && !t.Partial);
+            if (!readable)
+            {
+                emptySince ??= time;
+                continue;
+            }
+            if (emptySince is { } since && time - since > MaxEmptySeconds + 1e-6)
+                errors.Add(new("timeline", "frame.empty", $"from {Seconds(since)} to {Seconds(time)} s no text is fully readable; overlap the change of steps so the next text is readable before the previous one leaves, or keep the previous one longer"));
+            emptySince = null;
+        }
 
         var lines = frames.SelectMany(f => f.Texts).Where(t => t.Id is not null && t.Role is null or "headline" && t.Opacity >= VisibleOpacity).GroupBy(t => t.Id).Select(g => g.First()).ToList();
         var same = lines.Select(a => lines.Where(b => Math.Abs(a.X - b.X) <= LayoutTolerance && Math.Abs(a.Y - b.Y) <= LayoutTolerance).ToList()).MaxBy(g => g.Count);

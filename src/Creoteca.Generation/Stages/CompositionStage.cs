@@ -20,6 +20,7 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
     const double FinaleSeconds = 2;
     const double VisibleOpacity = 0.95;
     const int MaxPhotos = 6;
+    const double MinShownWords = 0.8;
 
     public Task<StageResult<CompositionResult>> RunAsync(SiteFacts facts, Brief brief, VideoScript script, RenderTarget target, string sourceRunId, string model, PromptTemplate? prompt = null, CreativeDirection? direction = null, string? reasoningEffort = "low") =>
         RunCallAsync(Call(facts, brief, script, target, sourceRunId, model, prompt, direction, reasoningEffort), facts, brief, script, target, direction);
@@ -130,6 +131,21 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
                 yield return $"0 s: the first frame text \"{firstFrame.Text}\" must be fully visible at 0 s without an entrance animation; now visible: \"{string.Join(" | ", visible[0].Texts.Select(t => t.Text))}\"";
         }
 
+        var shown = visible.Select(f => Words(string.Join(' ', f.Texts.Select(t => t.Text)))).ToList();
+        foreach (var step in script.Steps.Where(s => !string.IsNullOrWhiteSpace(s.ScreenText)))
+        {
+            var words = Words(step.ScreenText);
+            var need = Math.Max(1, words.Count / QualityRules.WordsPerSecond);
+            var (run, longest) = (0, 0);
+            foreach (var frame in shown)
+            {
+                run = words.Count(frame.Contains) >= words.Count * MinShownWords ? run + 1 : 0;
+                longest = Math.Max(longest, run);
+            }
+            if (longest * CompositionLinter.Step < need - CompositionLinter.Step)
+                yield return $"{step.Id}: the script text \"{step.ScreenText}\" must be fully on screen for at least {need.ToString("0.#", CultureInfo.InvariantCulture)} s; it is shown for {(longest * CompositionLinter.Step).ToString("0.##", CultureInfo.InvariantCulture)} s — show it as written in its step";
+        }
+
         var finale = visible.Where(f => f.Time >= target.Duration - FinaleSeconds).ToList();
         var always = finale.Count == 0 ? [] : finale.Select(f => f.Texts.Where(t => t.Role != "ticker").Select(t => Verbatim.Normalize(t.Text)).ToHashSet()).Aggregate((a, b) => { a.IntersectWith(b); return a; });
         var finaleText = string.Join(' ', always);
@@ -175,6 +191,9 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
         ".webp" => "image/webp",
         _ => "image/jpeg",
     };
+
+    static HashSet<string> Words(string text) =>
+        [.. Verbatim.Normalize(text).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Select(w => w.Trim('.', ',', ':', ';', '!', '?', '"', '(', ')')).Where(w => w.Any(char.IsLetterOrDigit))];
 
     static string Squeeze(string text) => text.Replace(" ", "");
 

@@ -395,9 +395,9 @@
       const group = groups.get(id);
       if (!group) {
         groups.set(id, {
-          id, role: owner.dataset.role ?? null, text: owner.innerText.replace(/\s+/g, ' ').trim(), ...entry,
+          id, role: owner.dataset.role ?? null, text: (owner.innerText ?? owner.textContent).replace(/\s+/g, ' ').trim(), ...entry,
           luminance: luminanceOf(getComputedStyle(el).color), ancestors: ancestorsOf(owner, stage), wrapped: wrappedNumbers(owner),
-          position: getComputedStyle(owner).position, coveredBy: covered, shown, total: owner.innerText.replace(/\s+/g, '').length, parts: [part],
+          position: getComputedStyle(owner).position, coveredBy: covered, shown, total: (owner.innerText ?? owner.textContent).replace(/\s+/g, '').length, parts: [part],
         });
         continue;
       }

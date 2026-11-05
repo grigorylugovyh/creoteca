@@ -142,14 +142,31 @@ public class CompositionStageTests
     }
 
     [Fact]
+    public async Task EveryScriptTextMustBeShown()
+    {
+        var script = Script with { Steps = [Script.Steps[0], Script.Steps[1] with { ScreenText = "Гарантия 30 дней на растения" }, Script.Steps[2]] };
+        var chat = new FakeChatClient(Reply(), Reply(), Reply());
+        var (stage, _) = Create(chat);
+
+        await stage.RunAsync(Facts, Brief, script, Target, "run-script", Model);
+
+        var fix = chat.Calls[1].Messages[2].Text!;
+        Assert.Contains("step-2", fix);
+        Assert.Contains("Гарантия 30 дней на растения", fix);
+        Assert.DoesNotContain("step-1", fix);
+    }
+
+    [Fact]
     public async Task CallToActionIsRequiredOnlyWhenBriefSaysSo()
     {
         var hidden = Reply(css: ".cta { display: none; }");
         var optional = new FakeChatClient(hidden);
         var required = new FakeChatClient(hidden, Reply());
 
-        var free = await Create(optional).Stage.RunAsync(Facts, Brief, Script, Target, "run-script", Model);
-        await Create(required).Stage.RunAsync(Facts, Brief with { CallToAction = Brief.CallToAction! with { Required = true } }, Script, Target, "run-script", Model);
+        var script = Script with { Steps = [Script.Steps[0], Script.Steps[1], Script.Steps[2] with { ScreenText = "Зелёный дом" }] };
+
+        var free = await Create(optional).Stage.RunAsync(Facts, Brief, script, Target, "run-script", Model);
+        await Create(required).Stage.RunAsync(Facts, Brief with { CallToAction = Brief.CallToAction! with { Required = true } }, script, Target, "run-script", Model);
 
         Assert.True(free.Success, string.Join("; ", free.Errors));
         Assert.Single(optional.Calls);

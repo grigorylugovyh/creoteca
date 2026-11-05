@@ -301,6 +301,56 @@ public class CreativeStagesTests
         Assert.Equal("Листья желтеют?", result.Value!.Concepts[0].HookText);
     }
 
+    static Brief LeadBrief => ParsedBriefV2 with { Lead = new("Растение приживётся, или заменим", "Гарантия 30 дней", "aware") };
+
+    [Fact]
+    public async Task BriefLeadNeedsVerbatimProofAndKnownAwareness()
+    {
+        var good = BriefV2.Replace("\"tone\":", "\"lead\": { \"benefit\": \"Растение приживётся, или заменим\", \"proof\": \"Гарантия 30 дней\", \"awareness\": \"aware\" }, \"tone\":");
+        var broken = good.Replace("\"proof\": \"Гарантия 30 дней\"", "\"proof\": \"Живут вечно\"").Replace("\"awareness\": \"aware\"", "\"awareness\": \"maybe\"");
+        var chat = new FakeChatClient(broken, good);
+
+        var result = await new BriefStage(Runner(chat), Prompts).RunAsync(Facts, "run-ingest", Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Equal("Гарантия 30 дней", result.Value!.Lead!.Proof);
+        var fix = chat.Calls[1].Messages[2].Text!;
+        Assert.Contains("/lead/proof", fix);
+        Assert.Contains("/lead/awareness", fix);
+    }
+
+    [Fact]
+    public async Task OneConceptOpensWithTheLeadProof()
+    {
+        var concepts = """
+            { "concepts": [
+              { "id": "concept-1", "title": "Жёлтые листья", "approach": "a", "hook": "Крупно лист", "hookText": "Листья желтеют?", "painVisual": "Лист", "structure": "выгода, доказательство, оффер", "whyItWorks": "a" },
+              { "id": "concept-2", "title": "Снова засохло", "approach": "b", "hook": "Сухое растение", "hookText": "Опять засохло растение?", "painVisual": "Растение", "structure": "выгода, доказательство, оффер", "whyItWorks": "b" },
+              { "id": "concept-3", "title": "Не живут цветы", "approach": "c", "hook": "Подоконник", "hookText": "Цветы не живут у вас?", "painVisual": "Подоконник", "structure": "выгода, доказательство, оффер", "whyItWorks": "c" } ] }
+            """;
+        var chat = new FakeChatClient(concepts, concepts.Replace("\"hookText\": \"Листья желтеют?\"", "\"hookText\": \"Гарантия 30 дней на растение\""));
+
+        var result = await new ConceptsStage(Runner(chat), Prompts).RunAsync(Facts, LeadBrief, "run-brief", Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Contains("Гарантия 30 дней", chat.Calls[1].Messages[2].Text);
+    }
+
+    [Fact]
+    public async Task ScriptPutsTheLeadProofInTheFirstTwoSteps()
+    {
+        var late = ScriptV3.Replace("\"goal\": \"solution\"", "\"goal\": \"benefit\"");
+        var early = late.Replace("\"screenText\": \"Растение снова погибает\"", "\"screenText\": \"Гарантия 30 дней на растение\"");
+        var chat = new FakeChatClient(late, early);
+
+        var result = await new ScriptStage(Runner(chat), Prompts).RunAsync(Facts, LeadBrief, ParsedConcept, 15, "run-concepts", Model, ScriptPromptV3);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        var fix = chat.Calls[1].Messages[2].Text!;
+        Assert.Contains("Гарантия 30 дней", fix);
+        Assert.DoesNotContain("solution", fix);
+    }
+
     [Fact]
     public async Task ConceptsNeedExactlyThree()
     {

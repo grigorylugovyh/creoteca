@@ -16,6 +16,8 @@ public sealed record CallToAction(string Action, string ButtonText, bool Require
 
 public sealed record BriefGap(string Gap, string Recommendation);
 
+public sealed record BriefLead(string Benefit, string Proof, string Awareness);
+
 public sealed record Brief(
     string? ProductName = null,
     string? Category = null,
@@ -34,7 +36,8 @@ public sealed record Brief(
     Avatar? Avatar = null,
     CallToAction? CallToAction = null,
     List<string>? Facts = null,
-    List<BriefGap>? Missing = null)
+    List<BriefGap>? Missing = null,
+    BriefLead? Lead = null)
 {
     public bool IsV2 => Avatar is not null || Product is not null || CallToAction is not null;
 
@@ -182,6 +185,15 @@ public sealed class BriefStage(StageRunner runner, PromptRegistry prompts)
         for (var i = 0; i < (brief.Missing?.Count ?? 0); i++)
             if (string.IsNullOrWhiteSpace(brief.Missing![i].Gap) || string.IsNullOrWhiteSpace(brief.Missing[i].Recommendation))
                 errors.Add($"/missing/{i}: needs both gap and recommendation");
+        if (brief.Lead is { } lead)
+        {
+            if (string.IsNullOrWhiteSpace(lead.Benefit))
+                errors.Add("/lead/benefit: name what the viewer gets");
+            if (string.IsNullOrWhiteSpace(lead.Proof) || !haystack.Contains(Verbatim.Normalize(lead.Proof)))
+                errors.Add($"/lead/proof: \"{lead.Proof}\" must be the strongest fact copied word for word from the site text or user materials");
+            if (lead.Awareness is not ("aware" or "unaware"))
+                errors.Add($"/lead/awareness: \"{lead.Awareness}\" must be \"aware\" or \"unaware\"");
+        }
         return errors;
     }
 
@@ -212,6 +224,13 @@ public static partial class Verbatim
         lower = Dashes().Replace(lower, "-");
         return Spaces().Replace(lower, " ").Trim().TrimEnd('.', '!', ' ');
     }
+
+    public static string Squeeze(string text) => text.Replace(" ", "").Replace(" ", "").Replace(" ", "");
+
+    public static List<string> Numbers(string text) => [.. Number().Matches(text).Select(m => Squeeze(m.Value))];
+
+    [GeneratedRegex(@"\d[\d   ]*\d|\d")]
+    private static partial Regex Number();
 
     [GeneratedRegex("[«»“”„\"]")]
     private static partial Regex Quotes();
@@ -244,10 +263,10 @@ public sealed class ConceptsStage(StageRunner runner, PromptRegistry prompts)
             prompts.Latest("shared", "fix"),
             Temperature: 0.9,
             Schema: Schemas.Load(prompt.SchemaOr("concepts")));
-        return await runner.RunAsync(call, Check);
+        return await runner.RunAsync(call, reply => Check(reply, brief));
     }
 
-    static StageCheck<ConceptSet> Check(string reply)
+    static StageCheck<ConceptSet> Check(string reply, Brief brief)
     {
         var parsed = JsonReply.Parse<ConceptSet>(reply);
         if (parsed.Error is not null)
@@ -273,6 +292,9 @@ public sealed class ConceptsStage(StageRunner runner, PromptRegistry prompts)
             if (concepts[i].HookText is { } hookText && QualityRules.Words(hookText) > BriefStage.MaxHookWords)
                 errors.Add($"/concepts/{i}/hookText: {QualityRules.Words(hookText)} words, keep the first frame to {BriefStage.MaxHookWords} words");
         }
+        var lead = Verbatim.Numbers(brief.Lead?.Proof ?? "");
+        if (lead.Count > 0 && !concepts.Any(c => lead.Any(n => Verbatim.Squeeze(c.HookText ?? "").Contains(n))))
+            errors.Add($"/concepts: open at least one concept with the lead proof \"{brief.Lead!.Proof}\": put its number in hookText, it is the strongest reason to watch");
         return new(parsed.Value, errors);
     }
 }
@@ -281,7 +303,7 @@ public sealed partial class ScriptStage(StageRunner runner, PromptRegistry promp
 {
     public const string StageName = "Script";
     public const int MaxScreenText = 90;
-    static readonly string[] Goals = ["hook", "pain", "solution", "ease", "proof", "offer", "cta"];
+    static readonly string[] Goals = ["hook", "benefit", "pain", "solution", "ease", "proof", "offer", "cta"];
 
     public async Task<StageResult<VideoScript>> RunAsync(SiteFacts facts, Brief brief, Concept concept, int targetDuration, string sourceRunId, string model, PromptTemplate? prompt = null)
     {
@@ -331,12 +353,15 @@ public sealed partial class ScriptStage(StageRunner runner, PromptRegistry promp
         var goals = steps.Select(s => s.Goal).ToList();
         var solution = goals.IndexOf("solution");
         var offer = goals.IndexOf("offer");
-        if (solution < 0)
+        if (brief.Lead is null && solution < 0)
             errors.Add("/steps: add a solution step that shows what we do about the pain");
         if (offer < 0)
             errors.Add("/steps: add an offer step with the main offer");
-        else if (solution > offer)
+        else if (brief.Lead is null && solution > offer)
             errors.Add("/steps: the solution step must come before the offer step");
+        var lead = Verbatim.Numbers(brief.Lead?.Proof ?? "");
+        if (lead.Count > 0 && !steps.Take(2).Any(s => lead.Any(n => Verbatim.Squeeze(s.ScreenText ?? "").Contains(n))))
+            errors.Add($"/steps: put the lead proof \"{brief.Lead!.Proof}\" in the first two steps: it is the strongest reason to watch, viewers leave in 3 seconds");
         if (brief.RequiredCallToAction is { } call && steps.Count > 0)
         {
             if (goals[^1] != "cta")

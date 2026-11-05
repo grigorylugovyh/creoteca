@@ -1,0 +1,125 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "conceptId",
+    "summary",
+    "headline",
+    "firstFrame",
+    "offer",
+    "steps",
+    "whyEffective"
+  ],
+  "properties": {
+    "conceptId": {
+      "type": "string"
+    },
+    "summary": {
+      "type": "string"
+    },
+    "headline": {
+      "type": "string"
+    },
+    "firstFrame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "text",
+        "visual",
+        "pain"
+      ],
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "visual": {
+          "type": "string"
+        },
+        "pain": {
+          "type": "string"
+        }
+      }
+    },
+    "offer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "text",
+        "price"
+      ],
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "price": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      }
+    },
+    "steps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "goal",
+          "screenText",
+          "visualIdea",
+          "assets",
+          "illustration",
+          "duration",
+          "emotion"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "goal": {
+            "type": "string",
+            "enum": [
+              "hook",
+              "benefit",
+              "pain",
+              "solution",
+              "ease",
+              "proof",
+              "offer",
+              "cta"
+            ]
+          },
+          "screenText": {
+            "type": "string"
+          },
+          "visualIdea": {
+            "type": "string"
+          },
+          "assets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "illustration": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "duration": {
+            "type": "number"
+          },
+          "emotion": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "whyEffective": {
+      "type": "string"
+    }
+  }
+}

@@ -264,6 +264,20 @@ public class DirectionStageTests
         Assert.Contains("/palette/accent", await FixAfter(d => d["palette"]!["accent"] = "#333333"));
 
     [Fact]
+    public async Task MutedBrandAccentIsKept()
+    {
+        var direction = Valid();
+        direction["palette"]!["accent"] = "#a18265";
+        var chat = new FakeChatClient(direction.ToJsonString());
+        var (stage, _) = Create(chat);
+        var facts = Facts with { Colors = Facts.Colors with { Accent = "#A18265" } };
+
+        var result = await stage.RunAsync(facts, Brief, Script, "9x16", "run-script", Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+    }
+
+    [Fact]
     public async Task TextMustContrastWithBackground() =>
         Assert.Contains("/palette/text", await FixAfter(d => d["palette"]!["text"] = "#DDE5D9"));
 

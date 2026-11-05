@@ -112,10 +112,10 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
             Temperature: 0.9,
             Schema: Schemas.Load(prompt.SchemaOr("direction")),
             MaxOutputTokens: MaxOutputTokens);
-        return await runner.RunAsync(call, reply => Check(reply, script, catalog, duration));
+        return await runner.RunAsync(call, reply => Check(reply, script, catalog, duration, facts.Colors.Accent));
     }
 
-    static StageCheck<CreativeDirection> Check(string reply, VideoScript script, IReadOnlyDictionary<string, string> catalog, int duration)
+    static StageCheck<CreativeDirection> Check(string reply, VideoScript script, IReadOnlyDictionary<string, string> catalog, int duration, string brandAccent)
     {
         var parsed = JsonReply.Parse<CreativeDirection>(reply);
         if (parsed.Error is not null)
@@ -131,7 +131,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
             errors.Add("/palette: background, text and accent must be colors like #1A2B3C");
         else if (QualityRules.Contrast(palette.Text, palette.Background) < MinTextContrast)
             errors.Add($"/palette/text: contrast with the background is {QualityRules.Contrast(palette.Text, palette.Background):0.0}:1, it must be at least {MinTextContrast}:1");
-        if (direction.Palette is { Accent: { } accent } && Hex().IsMatch(accent) && Saturation(accent) < MinAccentSaturation)
+        if (direction.Palette is { Accent: { } accent } && Hex().IsMatch(accent) && Saturation(accent) < MinAccentSaturation && !string.Equals(accent, brandAccent, StringComparison.OrdinalIgnoreCase))
             errors.Add($"/palette/accent: {accent} is grey; the accent must be a saturated color that draws the eye, taken from the brand or the product world");
 
         if (!Fonts.Contains(direction.Fonts?.Heading))

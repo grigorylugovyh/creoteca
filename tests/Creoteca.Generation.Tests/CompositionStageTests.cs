@@ -142,6 +142,30 @@ public class CompositionStageTests
     }
 
     [Fact]
+    public async Task FinaleMustShowTheOfferTerms()
+    {
+        var chat = new FakeChatClient(Reply(), Reply(), Reply());
+        var (stage, _) = Create(chat);
+
+        await stage.RunAsync(Facts, Brief with { MainOffer = Brief.MainOffer! with { Terms = "первая доставка, далее 590 ₽" } }, Script, Target, "run-script", Model);
+
+        var fix = chat.Calls[1].Messages[2].Text!;
+        Assert.Contains("offer terms \"первая доставка, далее 590 ₽\"", fix);
+        Assert.Contains("590", fix);
+    }
+
+    [Fact]
+    public async Task OfferTermsMayBeShortenedWhenEveryNumberIsShown()
+    {
+        var chat = new FakeChatClient(Reply());
+        var (stage, _) = Create(chat);
+
+        var result = await stage.RunAsync(Facts, Brief with { MainOffer = Brief.MainOffer! with { Terms = "при заказе на сайте, доставка 490 рублей" } }, Script, Target, "run-script", Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+    }
+
+    [Fact]
     public async Task EveryScriptTextMustBeShown()
     {
         var script = Script with { Steps = [Script.Steps[0], Script.Steps[1] with { ScreenText = "Гарантия 30 дней на растения" }, Script.Steps[2]] };

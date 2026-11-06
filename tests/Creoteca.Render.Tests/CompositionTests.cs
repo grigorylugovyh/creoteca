@@ -39,6 +39,31 @@ public class CompositionTests
         Assert.Single(errors, e => e.Code == "subject.small");
     }
 
+    [Theory]
+    [InlineData(".hand { transform-origin: 100px 100px; }", "")]
+    [InlineData(".hand { transform-origin: 100px 100px; }", "svgOrigin: '100 100', ")]
+    [InlineData("", "svgOrigin: '100 100', ")]
+    [InlineData(".hand { transform-box: fill-box; transform-origin: 50% 100%; }", "")]
+    public async Task SvgPartRotatesAroundItsCssTransformOrigin(string css, string origin)
+    {
+        var sample = Sample();
+        var clock = sample with
+        {
+            Html = sample.Html + "<svg class=\"dial\" viewBox=\"0 0 200 200\"><line class=\"hand\" x1=\"100\" y1=\"100\" x2=\"100\" y2=\"20\" stroke=\"#000\" stroke-width=\"4\"/></svg>",
+            Css = sample.Css + ".dial { position: absolute; left: 0; top: 0; width: 200px; height: 200px; } " + css,
+            Js = sample.Js + "\nCreative.timeline((tl) => { tl.fromTo('.hand', { " + origin + "rotation: -30 }, { " + origin + "rotation: 90, duration: 1, ease: 'none' }, 5); });",
+        };
+        await using var session = await Open(clock);
+
+        await session.SeekAsync(15);
+        await session.SeekAsync(6);
+        var box = await session.EvaluateAsync<double[]>("() => { const d = document.querySelector('.dial').getBoundingClientRect(); const h = document.querySelector('.hand').getBoundingClientRect(); return [h.left - d.left, h.right - d.left, (h.top + h.bottom) / 2 - d.top]; }");
+
+        Assert.InRange(box[0], 96, 101);
+        Assert.InRange(box[1], 180, 184);
+        Assert.InRange(box[2], 98, 102);
+    }
+
     [Fact]
     public async Task MarkedSubjectsMustMatchPlannedScale()
     {

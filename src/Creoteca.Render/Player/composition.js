@@ -39,7 +39,8 @@
     for (const [key, value] of Object.entries(safe)) root.style.setProperty(`--safe-${key}`, `${value}px`);
 
     const style = document.createElement('style');
-    style.textContent = composition.css;
+    style.textContent = `${composition.css}
+[data-svg-origin] { transform-origin: 0 0 !important; transform-box: view-box !important; }`;
     document.head.append(style);
     const stage = document.getElementById('stage');
     stage.innerHTML = composition.html;
@@ -50,6 +51,13 @@
 
     total = target.duration;
     master = gsap.timeline({ paused: true });
+    for (const part of stage.querySelectorAll('svg *')) {
+      const style = getComputedStyle(part);
+      const origin = style.transformOrigin.split(' ').slice(0, 2).map(parseFloat);
+      if (origin.length < 2 || (origin[0] === 0 && origin[1] === 0)) continue;
+      const box = style.transformBox === 'fill-box' ? part.getBBox() : { x: 0, y: 0 };
+      part.setAttribute('data-svg-origin', `${box.x + origin[0]} ${box.y + origin[1]}`);
+    }
     const script = document.createElement('script');
     script.textContent = composition.js;
     document.body.append(script);

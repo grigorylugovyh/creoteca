@@ -157,6 +157,8 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
         foreach (var (what, text) in required)
             if (!Squeeze(finaleText).Contains(Squeeze(Verbatim.Normalize(text))) && !(what == "brand" && finaleRoles.Contains("brand")))
                 yield return $"finale: the {what} \"{text}\" must stay visible during the last {Number(FinaleSeconds)} s together with the brand and the offer price";
+        if (brief.MainOffer?.Terms is { Length: > 0 } terms && Verbatim.Numbers(terms).Except(Verbatim.Numbers(finaleText)).ToList() is { Count: > 0 } missing)
+            yield return $"finale: the offer terms \"{terms}\" must stay visible next to the price during the last {Number(FinaleSeconds)} s, shortened if needed but with every number; missing: {string.Join(", ", missing)}";
 
         var factsText = FactCheck.FactsText(facts);
         var steady = new Dictionary<string, (string Id, int Run)>();

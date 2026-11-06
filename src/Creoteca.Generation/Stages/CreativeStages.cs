@@ -8,7 +8,7 @@ namespace Creoteca.Generation.Stages;
 
 public sealed record BriefProduct(string Name, string Description);
 
-public sealed record BriefOffer(string Text, decimal? Price, string? Currency);
+public sealed record BriefOffer(string Text, decimal? Price, string? Currency, string? Terms = null);
 
 public sealed record Avatar(string Who, string Situation, string MainPain, List<string> Hooks);
 
@@ -101,7 +101,7 @@ public static partial class FactCheck
     private static partial Regex Separators();
 }
 
-public sealed class BriefStage(StageRunner runner, PromptRegistry prompts)
+public sealed partial class BriefStage(StageRunner runner, PromptRegistry prompts)
 {
     public const string StageName = "Brief";
 
@@ -131,7 +131,7 @@ public sealed class BriefStage(StageRunner runner, PromptRegistry prompts)
             Schema: Schemas.Load(prompt.SchemaOr("brief")));
         return await runner.RunAsync(call, async (_, reply) =>
         {
-            var check = Check(reply, factsText, source);
+            var check = Check(reply, facts, factsText, source);
             if (check.Errors.Count > 0 || check.Value?.Lead is null)
                 return check;
             var failures = await new HookTest(runner, prompts).FailuresAsync(check.Value, model);
@@ -157,17 +157,29 @@ public sealed class BriefStage(StageRunner runner, PromptRegistry prompts)
         return File.Exists(snapshot) ? SiteSnapshot.Load(facts.SnapshotDirectory).Page.Text : "";
     }
 
-    static StageCheck<Brief> Check(string reply, string facts, string source)
+    public static List<string> PriceConditions(SiteFacts facts, decimal price)
+    {
+        var number = price.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return [.. facts.Prices.Where(p => p.Value == price).Select(p => p.Label)
+            .Concat(facts.Offers.Where(o => Verbatim.Numbers(o).Contains(number)))
+            .Where(t => Condition().IsMatch(t))
+            .Distinct()];
+    }
+
+    [GeneratedRegex(@"пробн|далее|затем|после|списан|подписк|первы[йеха]|\bот\s+\d|\*", RegexOptions.IgnoreCase)]
+    private static partial Regex Condition();
+
+    static StageCheck<Brief> Check(string reply, SiteFacts site, string facts, string source)
     {
         var parsed = JsonReply.Parse<Brief>(reply);
         if (parsed.Error is not null)
             return new(null, [parsed.Error]);
 
         var brief = parsed.Value!;
-        return new(brief, brief.IsV2 ? CheckV2(brief, facts, source) : CheckV1(brief, facts));
+        return new(brief, brief.IsV2 ? CheckV2(brief, site, facts, source) : CheckV1(brief, facts));
     }
 
-    static List<string> CheckV2(Brief brief, string facts, string source)
+    static List<string> CheckV2(Brief brief, SiteFacts site, string facts, string source)
     {
         var errors = new List<string>();
         void Required(string? value, string path)
@@ -182,6 +194,11 @@ public sealed class BriefStage(StageRunner runner, PromptRegistry prompts)
         Required(brief.MainOffer?.Text, "/mainOffer/text");
         if (brief.MainOffer?.Price is { } price)
             FactCheck.Check(price.ToString(System.Globalization.CultureInfo.InvariantCulture), "/mainOffer/price", facts, errors);
+        var haystack = Verbatim.Normalize($"{source}\n{facts}");
+        if (brief.MainOffer is { Price: { } offered } offer && string.IsNullOrWhiteSpace(offer.Terms) && PriceConditions(site, offered) is { Count: > 0 } conditions)
+            errors.Add($"/mainOffer/terms: the price {offered.ToString(System.Globalization.CultureInfo.InvariantCulture)} comes with conditions on the site: \"{string.Join("\" | \"", conditions)}\"; copy the conditions into terms word for word: a price shown without its conditions misleads the viewer, and the platform rejects the ad");
+        if (brief.MainOffer?.Terms is { Length: > 0 } terms && !haystack.Contains(Verbatim.Normalize(terms)))
+            errors.Add($"/mainOffer/terms: \"{terms}\" is not in the site text or user materials word for word; copy the conditions exactly");
         Required(brief.Avatar?.Who, "/avatar/who");
         Required(brief.Avatar?.MainPain, "/avatar/mainPain");
         var hooks = brief.Avatar?.Hooks ?? [];
@@ -200,7 +217,6 @@ public sealed class BriefStage(StageRunner runner, PromptRegistry prompts)
         for (var i = 0; i < (brief.Benefits?.Count ?? 0); i++)
             FactCheck.Check(brief.Benefits![i], $"/benefits/{i}", facts, errors);
 
-        var haystack = Verbatim.Normalize($"{source}\n{facts}");
         for (var i = 0; i < (brief.Facts?.Count ?? 0); i++)
             if (!haystack.Contains(Verbatim.Normalize(brief.Facts![i])))
                 errors.Add($"/facts/{i}: \"{brief.Facts[i]}\" is not in the site text or user materials word for word; copy the phrase exactly or remove it");
@@ -399,6 +415,8 @@ public sealed partial class ScriptStage(StageRunner runner, PromptRegistry promp
             errors.Add("/steps: add an offer step with the main offer");
         else if (brief.Lead is null && solution > offer)
             errors.Add("/steps: the solution step must come before the offer step");
+        if (brief.MainOffer?.Terms is { Length: > 0 } terms && offer >= 0 && Verbatim.Numbers(terms).Except(Verbatim.Numbers(steps[offer].ScreenText ?? "")).ToList() is { Count: > 0 } absent)
+            errors.Add($"/steps/{offer}/screenText: the offer step must show the price conditions \"{terms}\" next to the price, shortened if needed but with every number; missing: {string.Join(", ", absent)}");
         var lead = Verbatim.Numbers(brief.Lead?.Proof ?? "");
         if (lead.Count > 0 && !steps.Take(2).Any(s => lead.Any(n => Verbatim.Squeeze(s.ScreenText ?? "").Contains(n))))
             errors.Add($"/steps: put the lead proof \"{brief.Lead!.Proof}\" in the first two steps: it is the strongest reason to watch, viewers leave in 3 seconds");

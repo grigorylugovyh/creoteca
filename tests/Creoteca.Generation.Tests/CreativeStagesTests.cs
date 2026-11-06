@@ -347,6 +347,38 @@ public class CreativeStagesTests
         Assert.Contains("/strengths/1/fact", fix);
     }
 
+    static string TrialBrief(string terms) => BriefV2.Replace(
+        "\"mainOffer\": { \"text\": \"Подберём растение под ваш подоконник с гарантией 30 дней\", \"price\": null, \"currency\": null }",
+        "\"mainOffer\": { \"text\": \"Подбор растения за 1 ₽\", \"price\": 1, \"currency\": \"RUB\", \"terms\": " + terms + " }");
+
+    [Fact]
+    public async Task PriceWithConditionsNeedsItsTermsInTheOffer()
+    {
+        var facts = Facts with
+        {
+            Offers = ["1 руб. первые 3 дня, далее 800 рублей каждые 7 дней"],
+            Prices = [new SitePrice("Пробный доступ первые 3 дня", 1, "RUB", null), new SitePrice("Доставка", 490, "RUB", null)],
+        };
+        var chat = new FakeChatClient(TrialBrief("null"), TrialBrief("\"1 руб. первые 3 дня, далее 800 рублей каждые 7 дней\""));
+
+        var result = await new BriefStage(Runner(chat), Prompts).RunAsync(facts, "run-ingest", Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Contains("/mainOffer/terms", chat.Calls[1].Messages[2].Text);
+        Assert.Equal("1 руб. первые 3 дня, далее 800 рублей каждые 7 дней", result.Value!.MainOffer!.Terms);
+    }
+
+    [Fact]
+    public async Task PlainPriceNeedsNoTerms()
+    {
+        var chat = new FakeChatClient(TrialBrief("null"));
+
+        var result = await new BriefStage(Runner(chat), Prompts).RunAsync(Facts with { Prices = [new SitePrice("Подбор", 1, "RUB", null)] }, "run-ingest", Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Single(chat.Calls);
+    }
+
     static SiteFacts SegmentFacts => Facts with
     {
         Segments = [new("segment-1", "Владельцы офисов", "Растения в офисе засыхают", "Гарантия 30 дней", 3), new("segment-2", "Новосёлы", "Пустой подоконник в новой квартире", "Доставка за 2 часа", 2)],
@@ -455,6 +487,21 @@ public class CreativeStagesTests
         var fix = chat.Calls[2].Messages[2].Text!;
         Assert.Contains("/steps/3/screenText", fix);
         Assert.Contains("на сайте нет обещания доставки за 2 часа", fix);
+    }
+
+    [Fact]
+    public async Task OfferStepShowsEveryNumberOfTheOfferTerms()
+    {
+        var brief = ParsedBriefV2 with { MainOffer = new("Подбор за 490 ₽", 490, "RUB", "первые 30 дней, далее 490 ₽") };
+        var fixedScript = ScriptV3.Replace("\"screenText\": \"Гарантия 30 дней на растение\"", "\"screenText\": \"Гарантия 30 дней, далее 490 ₽\"");
+        var chat = new FakeChatClient(ScriptV3, fixedScript);
+
+        var result = await new ScriptStage(Runner(chat), Prompts).RunAsync(Facts, brief, ParsedConcept, 15, "run-concepts", Model, ScriptPromptV3);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        var fix = chat.Calls[1].Messages[2].Text!;
+        Assert.Contains("/steps/4/screenText", fix);
+        Assert.Contains("490", fix);
     }
 
     [Fact]

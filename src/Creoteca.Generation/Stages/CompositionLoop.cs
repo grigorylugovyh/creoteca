@@ -31,10 +31,16 @@ public sealed class CompositionLoop(CompositionStage composer, ArtReviewStage re
             cost += review.Cost;
             rounds.Add(new(current.RunId, review.Value));
             log?.Invoke($"round {rounds.Count}: composition {current.RunId}, review {review.RunId}: {(review.Value is null ? "failed" : review.Value.Overall.ToString("0.0"))}");
-            if (bestReview is null || review.Value is not null && review.Value.Overall > bestReview.Overall)
+            var improved = bestReview is null || review.Value is not null && review.Value.Overall > bestReview.Overall;
+            if (improved)
                 (best, bestReview) = (current, review.Value);
             if (review.Value is not { } critique || critique.Overall >= ArtReviewStage.PassScore || revision == MaxRevisions)
                 break;
+            if (!improved)
+            {
+                log?.Invoke($"round {rounds.Count} did not improve on {bestReview!.Overall:0.0}, stopping");
+                break;
+            }
 
             var revised = await composer.ReviseAsync(current.Value.Composition, critique, facts, brief, script, target, review.RunId, composeModel, direction, reasoningEffort: reviseReasoningEffort);
             cost += revised.Cost;

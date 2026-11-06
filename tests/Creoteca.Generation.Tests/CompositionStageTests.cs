@@ -335,6 +335,18 @@ public class CompositionStageTests
     }
 
     [Fact]
+    public async Task LoopStopsWhenARevisionDoesNotImprove()
+    {
+        var chat = new FakeChatClient(Reply(), Review(3), Reply(), Review(3));
+
+        var result = await Loop(chat).RunAsync(Facts, Brief, Script, Target, "run-direction", Model, Model, Direction());
+
+        Assert.Equal(2, result.Rounds.Count);
+        Assert.Equal(4, chat.Calls.Count);
+        Assert.Equal(result.Rounds[0].RunId, result.Best.RunId);
+    }
+
+    [Fact]
     public async Task LoopStopsWhenReviewPasses()
     {
         var chat = new FakeChatClient(Reply(), Review(5));

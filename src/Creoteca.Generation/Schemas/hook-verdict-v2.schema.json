@@ -1,0 +1,36 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "verdicts"
+  ],
+  "properties": {
+    "verdicts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "hook",
+          "understood",
+          "answers",
+          "reason"
+        ],
+        "properties": {
+          "hook": {
+            "type": "string"
+          },
+          "understood": {
+            "type": "boolean"
+          },
+          "answers": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

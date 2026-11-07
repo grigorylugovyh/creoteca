@@ -140,7 +140,7 @@ public sealed partial class BriefStage(StageRunner runner, PromptRegistry prompt
                 return check with { Value = check.Value with { Avatar = check.Value.Avatar with { Hooks = [.. hooks.Where((_, i) => failures.All(f => f.Index != i))] } } };
             return check with
             {
-                Errors = [.. failures.Select(f => $"/avatar/hooks/{f.Index}: a viewer who knows nothing about the site reads \"{f.Reading.Hook}\" as \"{f.Reading.About}\", offer: \"{f.Reading.Offer}\" — {f.Verdict.Reason}; rewrite it as a situation the viewer recognizes plus a promise")],
+                Errors = [.. failures.Select(f => $"/avatar/hooks/{f.Index}: a viewer who knows nothing about the site reads \"{f.Reading.Hook}\" as \"{f.Reading.About}\", offer: \"{f.Reading.Offer}\" — {f.Verdict.Reason}; rewrite it as a situation the viewer recognizes plus a promise that solves this very situation")],
             };
         });
     }

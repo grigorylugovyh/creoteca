@@ -8,7 +8,7 @@ public sealed record HookReading(string Hook, string About, string Audience, str
 
 public sealed record HookReadings(List<HookReading> Readings);
 
-public sealed record HookVerdict(string Hook, bool Understood, string Reason);
+public sealed record HookVerdict(string Hook, bool Understood, string Reason, bool Answers = true);
 
 public sealed record HookVerdicts(List<HookVerdict> Verdicts);
 
@@ -51,7 +51,7 @@ public sealed class HookTest(StageRunner runner, PromptRegistry prompts)
             return [];
 
         return [.. hooks.Select((hook, i) => (Index: i, Reading: readings.Readings.First(r => r.Hook == hook), Verdict: verdicts.Verdicts.First(v => v.Hook == hook)))
-            .Where(x => !x.Verdict.Understood)];
+            .Where(x => !x.Verdict.Understood || !x.Verdict.Answers)];
     }
 
     static StageCheck<T> Check<T>(string reply, Func<T, IEnumerable<string>> hooksOf, IReadOnlyList<string> hooks) where T : class

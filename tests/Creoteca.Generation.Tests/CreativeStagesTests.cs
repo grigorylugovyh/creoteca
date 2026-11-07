@@ -457,6 +457,19 @@ public class CreativeStagesTests
     }
 
     [Fact]
+    public async Task HookWhosePromiseDoesNotAnswerItsSituationIsDropped()
+    {
+        var verdicts = HookVerdicts().Replace("""{ "hook": "Листья желтеют?", "understood": true, "reason": "" }""", """{ "hook": "Листья желтеют?", "understood": true, "answers": false, "reason": "подарок не помогает с жёлтыми листьями" }""");
+        var chat = new FakeChatClient(LeadBriefJson, HookReadings, verdicts);
+
+        var result = await new BriefStage(Runner(chat), Prompts).RunAsync(Facts, "run-ingest", Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Equal(["Опять засохло растение?", "Цветы не живут у вас?"], result.Value!.Avatar!.Hooks);
+        Assert.Contains("answers", chat.Calls[2].Messages[0].Text);
+    }
+
+    [Fact]
     public async Task BriefIsSentBackWhenFewerThanTwoHooksAreUnderstood()
     {
         var chat = new FakeChatClient(LeadBriefJson, HookReadings, HookVerdicts(true, false, false), LeadBriefJson, HookReadings, HookVerdicts());

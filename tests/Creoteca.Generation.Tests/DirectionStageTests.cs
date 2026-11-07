@@ -181,6 +181,32 @@ public class DirectionStageTests
     }
 
     [Fact]
+    public async Task ConditionsOnReleaseAreSentBack()
+    {
+        var fix = await FixAfter(d =>
+        {
+            d["motion"] = "Перед производством уточнить зону доставки; до получения этих данных версия не допускается к публикации.";
+            d["storyboard"]![1]!["frame"] = "цена, условия согласовать с владельцем";
+        });
+
+        Assert.Contains("/motion", fix);
+        Assert.Contains("/storyboard/1/frame", fix);
+        Assert.Contains("brief's missing list", fix);
+    }
+
+    [Fact]
+    public async Task UserWishesReachTheDirectionPrompt()
+    {
+        var chat = new FakeChatClient(Valid().ToJsonString());
+        var (stage, _) = Create(chat);
+
+        var result = await stage.RunAsync(Facts, Brief, Script, "9x16", "run-script", Model, wishes: "в финале название и роллы катятся");
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Contains("в финале название и роллы катятся", chat.Calls[0].Messages[0].Text);
+    }
+
+    [Fact]
     public async Task EveryBeatNeedsKnownScale()
     {
         var fix = await FixAfter(d =>

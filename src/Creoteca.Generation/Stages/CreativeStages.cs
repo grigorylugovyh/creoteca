@@ -147,7 +147,7 @@ public sealed partial class BriefStage(StageRunner runner, PromptRegistry prompt
 
     public static AudienceSegment? Segment(SiteFacts facts, string? id) =>
         facts.Segments?.FirstOrDefault(s => s.Id == id)
-        ?? facts.Segments?.OrderBy(s => s.Level).ThenBy(s => s.Proof.Any(char.IsDigit) ? 0 : 1).ThenBy(s => s.EntryPrice ?? decimal.MaxValue).FirstOrDefault();
+        ?? facts.Segments?.OrderBy(s => s.Primary ? 0 : 1).ThenBy(s => s.Level).ThenBy(s => s.Proof.Any(char.IsDigit) ? 0 : 1).ThenBy(s => s.EntryPrice ?? decimal.MaxValue).FirstOrDefault();
 
     public static string SourceText(SiteFacts facts)
     {
@@ -354,7 +354,7 @@ public sealed partial class ScriptStage(StageRunner runner, PromptRegistry promp
     public const int MaxScreenText = 90;
     static readonly string[] Goals = ["hook", "benefit", "pain", "solution", "ease", "proof", "offer", "cta"];
 
-    public async Task<StageResult<VideoScript>> RunAsync(SiteFacts facts, Brief brief, Concept concept, int targetDuration, string sourceRunId, string model, PromptTemplate? prompt = null)
+    public async Task<StageResult<VideoScript>> RunAsync(SiteFacts facts, Brief brief, Concept concept, int targetDuration, string sourceRunId, string model, PromptTemplate? prompt = null, string? wishes = null)
     {
         prompt ??= prompts.Latest("script", "default");
         var factsText = FactCheck.FactsText(facts);
@@ -370,9 +370,10 @@ public sealed partial class ScriptStage(StageRunner runner, PromptRegistry promp
                 ["brief"] = JsonSerializer.Serialize(brief, PromptJson.Options),
                 ["assets"] = JsonSerializer.Serialize(assets, PromptJson.Options),
                 ["facts"] = factsText,
+                ["wishes"] = string.IsNullOrWhiteSpace(wishes) ? "нет" : wishes,
             },
             model,
-            new { sourceRun = sourceRunId, targetDuration, concept, brief, facts },
+            new { sourceRun = sourceRunId, targetDuration, concept, brief, facts, wishes },
             prompts.Latest("shared", "fix"),
             Temperature: 0.7,
             Schema: Schemas.Load(prompt.SchemaOr("script")));

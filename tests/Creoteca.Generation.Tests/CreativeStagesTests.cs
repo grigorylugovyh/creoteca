@@ -415,6 +415,22 @@ public class CreativeStagesTests
     }
 
     [Fact]
+    public void PrimarySegmentIsRecommendedOverAStrongerProof()
+    {
+        var facts = Facts with
+        {
+            Segments =
+            [
+                new("segment-1", "Художники уровня middle", "Хочу выйти на коммерческий уровень", "Первый гонорар за 3 месяца", 1),
+                new("segment-2", "Начинающие", "Хочу рисовать, но не знаю, с чего начать", "Учитесь у художников-практиков", 3, Primary: true),
+            ],
+        };
+
+        Assert.Equal("segment-2", BriefStage.Segment(facts, null)!.Id);
+        Assert.Equal("segment-1", BriefStage.Segment(facts, "segment-1")!.Id);
+    }
+
+    [Fact]
     public async Task BriefIsWrittenForTheChosenSegment()
     {
         var chat = new FakeChatClient(BriefV2);
@@ -572,6 +588,17 @@ public class CreativeStagesTests
         Assert.Contains("Идея 2", prompt);
         Assert.Contains("video-1", prompt);
         Assert.Contains("15", prompt);
+    }
+
+    [Fact]
+    public async Task UserWishesReachTheScriptPrompt()
+    {
+        var chat = new FakeChatClient(Script());
+
+        var result = await new ScriptStage(Runner(chat), Prompts).RunAsync(Facts, ParsedBrief, ParsedConcept, 15, "run-concepts", Model, wishes: "меню сменяется: рамен, роллы, нигири");
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Contains("меню сменяется: рамен, роллы, нигири", chat.Calls[0].Messages[0].Text);
     }
 
     [Fact]

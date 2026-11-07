@@ -163,7 +163,7 @@ public class IngestTests
     }
 
     static string WithSegments(string proof) => LandingDraft.Replace("\"palette\":",
-        "\"segments\": [ { \"id\": \"segment-1\", \"who\": \"Владельцы офисов\", \"situation\": \"Растения в офисе засыхают\", \"proof\": \"" + proof + "\", \"level\": 3 } ], \"palette\":");
+        "\"segments\": [ { \"id\": \"segment-1\", \"who\": \"Владельцы офисов\", \"situation\": \"Растения в офисе засыхают\", \"proof\": \"" + proof + "\", \"level\": 3, \"primary\": true } ], \"palette\":");
 
     [Fact]
     public async Task SegmentsReachFactsWithVerbatimProof()
@@ -183,7 +183,7 @@ public class IngestTests
     [Fact]
     public async Task SegmentEntryPriceMustBeOnThePage()
     {
-        string Draft(int price) => WithSegments("Гарантия 30 дней").Replace("\"level\": 3 }", "\"level\": 3, \"entryPrice\": " + price + " }");
+        string Draft(int price) => WithSegments("Гарантия 30 дней").Replace("\"level\": 3,", "\"level\": 3, \"entryPrice\": " + price + ",");
         var chat = new FakeChatClient(Draft(777), Draft(490));
         var snapshot = Snapshot("sample-landing", "https://green.example.com/");
 
@@ -192,6 +192,21 @@ public class IngestTests
         Assert.True(result.Success, string.Join("; ", result.Errors));
         Assert.Contains("/segments/0/entryPrice", chat.Calls[1].Messages[2].Text);
         Assert.Equal(490, Assert.Single(result.Value!.Segments!).EntryPrice);
+    }
+
+    [Fact]
+    public async Task ExactlyOneSegmentIsPrimary()
+    {
+        var two = LandingDraft.Replace("\"palette\":",
+            "\"segments\": [ { \"id\": \"segment-1\", \"who\": \"Владельцы офисов\", \"situation\": \"Растения в офисе засыхают\", \"proof\": \"Гарантия 30 дней\", \"level\": 3, \"primary\": false }, { \"id\": \"segment-2\", \"who\": \"Новосёлы\", \"situation\": \"Пустой подоконник\", \"proof\": \"Гарантия 30 дней\", \"level\": 3, \"primary\": false } ], \"palette\":");
+        var chat = new FakeChatClient(two, two.Replace("\"level\": 3, \"primary\": false }, {", "\"level\": 3, \"primary\": true }, {"));
+        var snapshot = Snapshot("sample-landing", "https://green.example.com/");
+
+        var result = await Stage(chat).RunAsync(snapshot, Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Contains("/segments: mark exactly one segment as primary", chat.Calls[1].Messages[2].Text);
+        Assert.Equal("segment-1", Assert.Single(result.Value!.Segments!, s => s.Primary).Id);
     }
 
     [Fact]

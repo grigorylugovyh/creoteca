@@ -80,7 +80,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
 
     public static readonly string[] Fonts = ["Inter", "Manrope", "Golos Text", "Onest", "Montserrat", "PT Serif", "Unbounded", "Oswald", "Comfortaa", "Cormorant Garamond", "Playfair Display"];
 
-    public async Task<StageResult<CreativeDirection>> RunAsync(SiteFacts facts, Brief brief, VideoScript script, string format, string sourceRunId, string model, PromptTemplate? prompt = null, int duration = 15)
+    public async Task<StageResult<CreativeDirection>> RunAsync(SiteFacts facts, Brief brief, VideoScript script, string format, string sourceRunId, string model, PromptTemplate? prompt = null, int duration = 15, string? wishes = null)
     {
         var needed = script.Steps.Sum(s => QualityRules.BeatSeconds(s.ScreenText));
         if (needed > duration)
@@ -105,9 +105,10 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
                 ["fonts"] = string.Join(", ", Fonts),
                 ["devices"] = devices,
                 ["maxDevices"] = MaxDevices.ToString(),
+                ["wishes"] = string.IsNullOrWhiteSpace(wishes) ? "нет" : wishes,
             },
             model,
-            new { sourceRun = sourceRunId, format, duration, script, brief, facts },
+            new { sourceRun = sourceRunId, format, duration, script, brief, facts, wishes },
             prompts.Latest("shared", "fix"),
             Temperature: 0.9,
             Schema: Schemas.Load(prompt.SchemaOr("direction")),
@@ -174,6 +175,9 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
         foreach (var (path, text) in texts)
             if (text is not null && Interface().Match(text) is { Success: true } match)
                 errors.Add($"{path}: mentions \"{match.Value}\"; ad platforms reject interface elements (buttons, cursors, checkboxes, switches, app windows) as clickbait, show the idea with objects, people and type instead");
+        foreach (var (path, text) in texts)
+            if (text is not null && Condition().Match(text) is { Success: true } match)
+                errors.Add($"{path}: \"{match.Value}\" sets a condition outside the video; work only with the facts of the brief and the site, missing facts already wait for the user in the brief's missing list");
         return new(direction, errors);
     }
 
@@ -234,6 +238,9 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
 
     [GeneratedRegex(@"(?i)(кнопк\w*|курсор\w*|чекбокс\w*|переключател\w*|ползун\w*|интерфейс\w*|уведомлени\w*|(окн|экран)\w* приложени\w*)")]
     private static partial Regex Interface();
+
+    [GeneratedRegex(@"(?i)(уточнить|уточните|согласовать|согласуйте|не допуска\w*|до получения|перед производством|перед публикацией)")]
+    private static partial Regex Condition();
 
     [GeneratedRegex("^#[0-9A-Fa-f]{6}$")]
     private static partial Regex Hex();

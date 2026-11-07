@@ -1,0 +1,216 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "pageType",
+    "brandName",
+    "language",
+    "valueProposition",
+    "offers",
+    "benefits",
+    "audience",
+    "tone",
+    "prices",
+    "product",
+    "contacts",
+    "palette",
+    "segments"
+  ],
+  "properties": {
+    "pageType": {
+      "type": "string",
+      "enum": [
+        "landing",
+        "product"
+      ]
+    },
+    "brandName": {
+      "type": "string"
+    },
+    "language": {
+      "type": "string"
+    },
+    "valueProposition": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "offers": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "benefits": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "audience": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "tone": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "prices": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "label",
+          "value",
+          "currency",
+          "oldValue"
+        ],
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "value": {
+            "type": "number"
+          },
+          "currency": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "oldValue": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "product": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "price",
+        "oldPrice",
+        "currency",
+        "features"
+      ],
+      "properties": {
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "price": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "oldPrice": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "currency": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "features": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "contacts": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "palette": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "background",
+        "text",
+        "accent"
+      ],
+      "properties": {
+        "background": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "accent": {
+          "type": "string"
+        }
+      }
+    },
+    "segments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "who",
+          "situation",
+          "proof",
+          "level",
+          "entryPrice",
+          "primary"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "who": {
+            "type": "string"
+          },
+          "situation": {
+            "type": "string"
+          },
+          "proof": {
+            "type": "string"
+          },
+          "level": {
+            "type": "integer",
+            "enum": [
+              1,
+              2,
+              3
+            ]
+          },
+          "entryPrice": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "primary": {
+            "type": "boolean"
+          }
+        }
+      }
+    }
+  }
+}

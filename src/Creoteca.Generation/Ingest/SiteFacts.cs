@@ -62,4 +62,4 @@ public sealed record SiteFacts(
     string SourceText = "",
     IReadOnlyList<AudienceSegment>? Segments = null);
 
-public sealed record AudienceSegment(string Id, string Who, string Situation, string Proof, int Level, decimal? EntryPrice = null);
+public sealed record AudienceSegment(string Id, string Who, string Situation, string Proof, int Level, decimal? EntryPrice = null, bool Primary = false);

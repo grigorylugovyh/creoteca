@@ -104,6 +104,8 @@ public sealed partial class IngestStage(StageRunner runner, PromptRegistry promp
         var segments = draft.Segments ?? [];
         if (segments.Count > MaxSegments)
             errors.Add($"/segments: keep the {MaxSegments} largest audiences, got {segments.Count}");
+        if (segments.Count > 0 && segments.Count(s => s.Primary) != 1)
+            errors.Add($"/segments: mark exactly one segment as primary, the buyers the first screen and the main offer speak to, got {segments.Count(s => s.Primary)}");
         var haystack = Verbatim.Normalize(sourceText);
         for (var i = 0; i < segments.Count; i++)
         {

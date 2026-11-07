@@ -107,7 +107,7 @@ static async Task<int> Creative(IConfiguration config, string[] args, string sta
         {
             var r = await new DirectionStage(runner, prompts).RunAsync(
                 runs.LoadInput<SiteFacts>(sourceRun, "facts"), runs.LoadInput<Brief>(sourceRun, "brief"), runs.LoadOutput<VideoScript>(sourceRun), Option(args, "--format") ?? "9x16", sourceRun, model ?? stageModels[DirectionStage.StageName],
-                duration: int.Parse(durationArg ?? runs.LoadInput<int>(sourceRun, "targetDuration").ToString()));
+                duration: int.Parse(durationArg ?? runs.LoadInput<int>(sourceRun, "targetDuration").ToString()), wishes: Option(args, "--wishes"));
             result = (r.Success, r.RunId, r.Cost, r.Errors, r.Value);
             break;
         }
@@ -173,7 +173,8 @@ static async Task<int> Creative(IConfiguration config, string[] args, string sta
                 concept,
                 int.Parse(durationArg ?? "15"),
                 sourceRun,
-                model ?? stageModels[ScriptStage.StageName]);
+                model ?? stageModels[ScriptStage.StageName],
+                wishes: Option(args, "--wishes"));
             result = (r.Success, r.RunId, r.Cost, r.Errors, r.Value);
             break;
         }
@@ -269,11 +270,11 @@ static int Usage()
     Console.Error.WriteLine("  creoteca ingest <url | snapshot-dir> [--materials file] [--model id]");
     Console.Error.WriteLine("  creoteca brief <ingest-run> [--segment segment-N] [--model id]");
     Console.Error.WriteLine("  creoteca concepts <brief-run> [--model id]");
-    Console.Error.WriteLine("  creoteca script <concepts-run> [--concept 1..3] [--duration 15] [--model id]");
+    Console.Error.WriteLine("  creoteca script <concepts-run> [--concept 1..3] [--duration 15] [--wishes text] [--model id]");
     Console.Error.WriteLine("  creoteca scene-plan <script-run> [--platforms yandex-direct,vk] [--formats 1x1,9x16] [--duration 15,30] [--model id]");
     Console.Error.WriteLine("  creoteca review <script-run> [--model id]");
     Console.Error.WriteLine("  creoteca illustrate <scene-plan-run> [--model id]");
-    Console.Error.WriteLine("  creoteca direct <script-run> [--format 9x16] [--model id]");
+    Console.Error.WriteLine("  creoteca direct <script-run> [--format 9x16] [--wishes text] [--model id]");
     Console.Error.WriteLine("  creoteca compose <direction-run | script-run> [--platform vk] [--duration 15] [--model id] [--review-model id] [--reasoning none|low|medium|default] [--no-review]");
     Console.Error.WriteLine("  creoteca generate <url | snapshot-dir> [--concept 1..3] [--platforms ...] [--formats ...] [--duration 15,30] [--materials file] [--models Stage=id,...] [--render]");
     return 1;

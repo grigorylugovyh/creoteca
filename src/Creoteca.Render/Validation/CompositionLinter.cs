@@ -41,6 +41,7 @@ public static class CompositionLinter
     const int MaxSamePlace = 2;
     const double MinSustainedSeconds = 1;
     const double MaxEmptySeconds = 1;
+    const double QueueTolerance = 1;
 
     public static double MinFontSize(RenderTarget target) => 40.0 * target.Width / 1080;
 
@@ -56,6 +57,7 @@ public static class CompositionLinter
     {
         var frames = sampled ?? await SampleAsync(session);
         var errors = Lint(session.Target, composition, frames);
+        errors.AddRange(Reading(frames));
         errors.AddRange(await LintPixelsAsync(session, frames));
         errors.AddRange(Shapes(await session.ShapesAsync()));
         errors.AddRange(Motion(await SampleBoxesAsync(session), session.Target));
@@ -139,6 +141,42 @@ public static class CompositionLinter
         }
         return errors;
     }
+
+    public static List<ValidationError> Reading(IReadOnlyList<(double Time, IReadOnlyList<FrameText> Texts)> frames)
+    {
+        var ids = frames.SelectMany(f => f.Texts).Select(t => t.Id).OfType<string>().ToHashSet();
+        var runs = new List<(string Id, string Text, double Start, double End, double Y, double X, int Words)>();
+        foreach (var id in ids)
+        {
+            var samples = frames.Select(f => (f.Time, Text: f.Texts.FirstOrDefault(t => t.Id == id))).ToList();
+            var first = samples.FindIndex(s => Readable(s.Text) && !(s.Text!.Ancestors ?? []).Any(ids.Contains));
+            if (first < 0)
+                continue;
+            var last = first;
+            while (last + 1 < samples.Count && Readable(samples[last + 1].Text))
+                last++;
+            var text = samples[first].Text!;
+            if (last + 1 == samples.Count)
+                continue;
+            var end = samples[last + 1].Time;
+            runs.Add((id, text.Text, samples[first].Time, end, text.Y, text.X, Words(text.Text)));
+        }
+        var errors = new List<ValidationError>();
+        var cursor = 0.0;
+        foreach (var run in runs.OrderBy(r => r.Start).ThenBy(r => r.Y).ThenBy(r => r.X))
+        {
+            var begin = Math.Max(run.Start, cursor);
+            var finish = begin + run.Words / WordsPerSecond;
+            if (begin > run.Start && finish > run.End + QueueTolerance)
+                errors.Add(new($"#{run.Id}", "text.queue", $"from {Seconds(run.Start)} s \"{run.Text}\" appears while the viewer is still reading other texts; read one after another they need until {Seconds(finish)} s, but it leaves at {Seconds(run.End)} s; show one message at a time: let the texts of the previous step leave before it enters, drop extra labels, or hold it longer"));
+            cursor = Math.Max(cursor, Math.Min(finish, run.End));
+        }
+        return errors;
+    }
+
+    static bool Readable(FrameText? text) => text is { Opacity: >= VisibleOpacity, Partial: false } && text.Role != "ticker";
+
+    static int Words(string text) => text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Count(w => w.Any(char.IsLetterOrDigit));
 
     public static List<ValidationError> Shapes(IReadOnlyList<ShapeChange> shapes)
     {

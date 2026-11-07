@@ -164,6 +164,29 @@ public class CompositionTests
         Assert.Contains(end, t => t.Id == "cta" && t.Role == "cta");
     }
 
+    static IReadOnlyList<(double Time, IReadOnlyList<FrameText> Texts)> Timeline(params (string Id, string Text, double From, double To)[] texts) =>
+        [.. Enumerable.Range(0, 60).Select(i => i * CompositionLinter.Step).Select(t => (t, (IReadOnlyList<FrameText>)[.. texts.Where(x => t >= x.From && t < x.To).Select(x => new FrameText(x.Id, null, x.Text, 108, 300, 600, 80, 60, 1))]))];
+
+    [Fact]
+    public void TextsShownTogetherAreReadOneAfterAnother()
+    {
+        var errors = CompositionLinter.Reading(Timeline(
+            ("menu", "Рамен 490 ₽, роллы 590 ₽, нигири 390 ₽, поке 450 ₽", 5, 9),
+            ("ramen", "Рамен с курицей 490 ₽", 5, 6.5),
+            ("rolls", "Роллы Филадельфия 8 шт 590 ₽", 6.5, 8)));
+
+        Assert.All(errors, e => Assert.Equal("text.queue", e.Code));
+        Assert.Equal(["#ramen", "#rolls"], errors.Select(e => e.Path));
+    }
+
+    [Fact]
+    public void TextsShownOneByOneAreReadInTime() =>
+        Assert.Empty(CompositionLinter.Reading(Timeline(
+            ("hook", "Хочется роллов? Привезём за 45 минут", 0, 3),
+            ("ramen", "Рамен", 3, 4.2),
+            ("rolls", "Роллы", 4.2, 5.4),
+            ("brand", "Рисовый кот", 5.4, 15))));
+
     [Fact]
     public async Task SampleCompositionPassesLinter()
     {

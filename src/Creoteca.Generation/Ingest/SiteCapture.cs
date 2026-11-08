@@ -11,7 +11,7 @@ public sealed record CaptureOptions(
     long MaxImageBytes = 10 * 1024 * 1024,
     int MaxVideos = 2,
     long MaxVideoBytes = 100 * 1024 * 1024,
-    int MinImageSide = 300);
+    int MinImageSide = 150);
 
 public static class SiteCapture
 {
@@ -201,6 +201,15 @@ public static class SiteCapture
         return allowed;
     }
 
+    public static string? Rejection(string role, int? width, int? height, long renderedArea, CaptureOptions options)
+    {
+        if (role != "content")
+            return null;
+        if (width is { } w && height is { } h)
+            return Math.Min(w, h) < options.MinImageSide ? $"too small: {w}×{h}, the short side must be at least {options.MinImageSide} px to fit a card or a thumbnail" : null;
+        return renderedArea < (long)options.MinImageSide * options.MinImageSide ? $"too small on the page: {renderedArea} px², size unknown" : null;
+    }
+
     static async Task DownloadImagesAsync(PageFacts facts, List<(string Url, long Area, string? Alt)> rendered, string directory, GuardedHttp http, CaptureOptions options, List<SiteAsset> assets, List<string> warnings)
     {
         var minArea = (long)options.MinImageSide * options.MinImageSide;
@@ -240,10 +249,10 @@ public static class SiteCapture
                 await File.WriteAllBytesAsync(path, bytes);
 
                 var size = extension == ".svg" ? null : await MediaProbe.ImageSizeAsync(path);
-                var tooSmall = size is { } s ? Math.Min(s.Width, s.Height) < options.MinImageSide : areas.GetValueOrDefault(candidate.Url) < minArea;
-                if (candidate.Role == "content" && tooSmall)
+                if (Rejection(candidate.Role, size?.Width, size?.Height, areas.GetValueOrDefault(candidate.Url), options) is { } reason)
                 {
                     File.Delete(path);
+                    warnings.Add($"skipped {candidate.Url}: {reason}");
                     continue;
                 }
                 assets.Add(new SiteAsset(id, extension == ".svg" ? "svg" : "image", candidate.Role, file, candidate.Alt, size?.Width, size?.Height, null));

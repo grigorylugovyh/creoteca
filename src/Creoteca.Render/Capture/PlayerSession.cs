@@ -121,6 +121,12 @@ public sealed partial class PlayerSession : IAsyncDisposable
         return opacity.Deserialize<Dictionary<string, double>>(JsonSerializerOptions.Web)!;
     }
 
+    public async Task<IReadOnlyList<PhotoView>> PhotosAsync(double seconds)
+    {
+        var views = await page.EvaluateAsync<JsonElement>("s => window.__creoteca.photos(s)", seconds);
+        return views.Deserialize<List<PhotoView>>(JsonSerializerOptions.Web)!;
+    }
+
     public async Task<IReadOnlyList<string>> StraysAsync(IReadOnlyCollection<string> ids, double seconds)
     {
         var found = await page.EvaluateAsync<JsonElement>("([ids, s]) => window.__creoteca.strays(ids, s)", new object[] { ids, seconds });
@@ -226,6 +232,8 @@ public sealed record MotionSample(double Time, int Elements);
 public sealed record SubjectScale(string Step, double Start, double End, double MinShare);
 
 public sealed record PlannedEvent(string Id, double At, string Kind);
+
+public sealed record PhotoView(string Target, int NaturalWidth, int NaturalHeight, double Scale, double Shown);
 
 public sealed record SubjectMark(string Step, string Target, double Width);
 

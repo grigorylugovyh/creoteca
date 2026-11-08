@@ -372,6 +372,51 @@ public class DirectionStageTests
     }
 
     [Fact]
+    public async Task SitePhotosReachTheArtDirector()
+    {
+        var chat = new FakeChatClient(Valid().ToJsonString());
+        var (stage, _) = Create(chat);
+        var facts = Facts with { Assets = [new SiteAsset("image-4", "image", "content", "images/4.jpg", "Карточки товаров на маркетплейсе", 336, 200, null) { Description = "Планшет с каталогом свитеров" }] };
+
+        await stage.RunAsync(facts, Brief, Script, "9x16", "run-script", Model);
+
+        var prompt = chat.Calls[0].Messages[0].Text!;
+        Assert.Contains("image-4", prompt);
+        Assert.Contains("Планшет с каталогом свитеров", prompt);
+        Assert.Contains("336", prompt);
+    }
+
+    [Fact]
+    public async Task SmallSitePhotosAreShownWholeAndNotBlownUp()
+    {
+        var facts = Facts with
+        {
+            Assets =
+            [
+                new SiteAsset("image-5", "image", "content", "images/5.jpg", "каталог свитеров", 336, 200, null),
+                new SiteAsset("image-3", "image", "content", "images/3.jpg", "весы", 1646, 633, null),
+            ],
+        };
+        var planned = Valid();
+        var registry = Registry();
+        registry[1]!["what"] = "фрагмент фото image-5 со свитером";
+        registry[1]!["place"] = "центр, 60 % ширины";
+        registry.Add(JsonNode.Parse("""{ "id": "backdrop", "what": "фон: фрагмент фото image-3, затемнён", "purpose": "фон сцены", "place": "весь кадр, 100 % ширины", "enter": { "at": 0, "how": "стоит", "duration": 0 } }"""));
+        registry.Add(JsonNode.Parse("""{ "id": "small-whole", "what": "фото image-5 целиком", "purpose": "показывает каталог", "place": "низ по центру, 40 % ширины", "enter": { "at": 0, "how": "стоит", "duration": 0 }, "exit": { "at": 3.6, "how": "растворяется", "duration": 0.3 } }"""));
+        planned["elements"] = registry;
+        var chat = new FakeChatClient(planned.ToJsonString(), Valid().ToJsonString());
+        var (stage, _) = Create(chat);
+
+        await stage.RunAsync(facts, Brief, Script, "9x16", "run-script", Model);
+
+        var fix = chat.Calls[1].Messages[2].Text!;
+        Assert.Contains("/elements/1: image-5 is 336×200", fix);
+        Assert.Contains("/elements/1: image-5 is small", fix);
+        Assert.DoesNotContain("/elements/5", fix);
+        Assert.DoesNotContain("/elements/6", fix);
+    }
+
+    [Fact]
     public async Task EveryBeatNeedsKnownScale()
     {
         var fix = await FixAfter(d =>

@@ -111,7 +111,7 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
 
         await using var session = await PlayerSession.OpenCompositionAsync(composition, project, target);
         var frames = await CompositionLinter.SampleAsync(session);
-        var errors = (await CompositionLinter.LintAsync(session, composition, frames, Subjects(direction), Events(direction), direction?.Elements?.Select(e => e.Id).ToList())).Select(e => $"{e.Path}: {e.Code} {e.Message}").ToList();
+        var errors = (await CompositionLinter.LintAsync(session, composition, frames, Subjects(direction), Events(direction), direction?.Elements?.Select(e => e.Id).ToList(), Scenes(direction))).Select(e => $"{e.Path}: {e.Code} {e.Message}").ToList();
         var finaleRoles = new HashSet<string>(await session.VisibleRolesAsync(target.Duration - FinaleSeconds));
         foreach (var time in frames.Select(f => f.Time).Where(t => t > target.Duration - FinaleSeconds))
             finaleRoles.IntersectWith(await session.VisibleRolesAsync(time));
@@ -183,6 +183,11 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
     static List<SubjectScale>? Subjects(CreativeDirection? direction) =>
         direction?.Storyboard is { Count: > 0 } beats && beats.All(b => b is { Start: not null, End: not null } && DirectionStage.MinShare(b.Scale) is not null)
             ? [.. beats.Select(b => new SubjectScale(b.StepId, b.Start!.Value, b.End!.Value, DirectionStage.MinShare(b.Scale)!.Value))]
+            : null;
+
+    static Dictionary<string, int>? Scenes(CreativeDirection? direction) =>
+        direction is { Elements: { Count: > 0 } registry, Storyboard: { Count: > 0 } beats }
+            ? registry.Where(e => e.Text is not null).ToDictionary(e => e.Id, e => Math.Max(0, beats.FindLastIndex(b => b.Start is { } start && start <= e.Enter.At + 1e-6)))
             : null;
 
     static List<PlannedEvent>? Events(CreativeDirection? direction) =>

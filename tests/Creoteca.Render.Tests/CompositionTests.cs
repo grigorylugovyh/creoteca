@@ -282,6 +282,64 @@ public class CompositionTests
     }
 
     [Fact]
+    public void BlownUpOrCroppedSmallPhotosAreReported()
+    {
+        static IReadOnlyList<PhotoView> At(params PhotoView[] views) => views;
+        var frames = new (double, IReadOnlyList<PhotoView>)[]
+        {
+            (0, At(new("#card", 336, 200, 2.4, 1), new("#crop", 336, 200, 1, 0.3), new("#big", 1600, 1200, 0.9, 0.4))),
+            (0.5, At(new("#card", 336, 200, 2.4, 1), new("#crop", 336, 200, 1, 0.3), new("#big", 1600, 1200, 0.9, 0.4))),
+            (1, At(new("#card", 336, 200, 2.4, 1), new("#crop", 336, 200, 1, 0.3), new("#big", 1600, 1200, 0.9, 0.4))),
+        };
+
+        var errors = CompositionLinter.Photos(frames);
+
+        Assert.Equal(["#card image.upscaled", "#crop image.cropped"], errors.Select(e => $"{e.Path} {e.Code}"));
+    }
+
+    [Theory]
+    [InlineData("width: 300px; height: 180px;", null)]
+    [InlineData("width: 840px; height: 500px;", "image.upscaled")]
+    [InlineData("width: 300px; height: 300px; object-fit: cover;", "image.cropped")]
+    public async Task LinterMeasuresHowAPhotoIsShown(string size, string? code)
+    {
+        var sample = Sample();
+        var shown = sample with
+        {
+            Html = sample.Html + "<img class=\"small\" data-id=\"small\" src=\"assets/small-photo.jpg\" alt=\"\">",
+            Css = sample.Css + $".small {{ left: 600px; top: 1400px; {size} }}",
+        };
+
+        var errors = await Lint(shown);
+
+        Assert.Equal(code, errors.FirstOrDefault(e => e.Path == "#small" && e.Code.StartsWith("image."))?.Code);
+    }
+
+    static IReadOnlyList<(double Time, IReadOnlyList<FrameText> Texts)> Fades(params (string Id, Func<double, double> Opacity)[] tracks) =>
+        [.. Enumerable.Range(0, 40).Select(i => i * CompositionLinter.Step).Select(t => (t, (IReadOnlyList<FrameText>)[.. tracks.Select(x => (x.Id, Shown: x.Opacity(t))).Where(x => x.Shown > 0).Select(x => new FrameText(x.Id, null, x.Id, 0, 0, 100, 50, 60, x.Shown < 0.5 ? 1 : x.Shown, Partial: x.Shown < 0.5))]))];
+
+    [Fact]
+    public void TextsOfTwoScenesDoNotDissolveIntoEachOther()
+    {
+        var scenes = new Dictionary<string, int> { ["search-title"] = 1, ["ease-title"] = 2, ["practice-card"] = 3, ["term"] = 4 };
+        static double Ramp(double t, double from, double to) => Math.Clamp((t - from) / (to - from), 0, 1);
+
+        var crossfade = CompositionLinter.Crossfades(Fades(
+            ("search-title", t => 1 - Ramp(t, 5, 6)),
+            ("ease-title", t => Ramp(t, 5.2, 6.2))), scenes);
+        var build = CompositionLinter.Crossfades(Fades(
+            ("practice-card", t => t >= 2 ? 1 : 0),
+            ("term", t => Ramp(t, 4, 4.3))), scenes);
+        var clean = CompositionLinter.Crossfades(Fades(
+            ("search-title", t => 1 - Ramp(t, 5, 5.3)),
+            ("ease-title", t => Ramp(t, 5.4, 5.8))), scenes);
+
+        Assert.Equal("scene.crossfade", Assert.Single(crossfade).Code);
+        Assert.Empty(build);
+        Assert.Empty(clean);
+    }
+
+    [Fact]
     public async Task SampleCompositionPassesLinter()
     {
         Assert.Empty(await Lint(Sample()));

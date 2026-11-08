@@ -316,6 +316,32 @@
     return result;
   }
 
+  async function photos(seconds) {
+    await seek(seconds);
+    const stage = document.getElementById('stage');
+    const area = r => Math.max(0, r.right - r.left) * Math.max(0, r.bottom - r.top);
+    const list = [];
+    for (const img of stage.querySelectorAll('img')) {
+      if (!img.naturalWidth || opacityOf(img, stage) < 0.3) continue;
+      const r = img.getBoundingClientRect();
+      if (area(r) === 0) continue;
+      const nw = img.naturalWidth, nh = img.naturalHeight;
+      const fit = getComputedStyle(img).objectFit;
+      const sx = r.width / nw, sy = r.height / nh;
+      const scale = fit === 'contain' || fit === 'scale-down' ? Math.min(sx, sy) : fit === 'none' ? 1 : Math.max(sx, sy);
+      let shown = fit === 'cover' ? Math.min(1, (r.width / scale) * (r.height / scale) / (nw * nh)) : 1;
+      let clip = { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+      for (let node = img.parentElement; node && node !== stage.parentElement; node = node.parentElement) {
+        if (node !== stage && getComputedStyle(node).overflow === 'visible') continue;
+        const c = node.getBoundingClientRect();
+        clip = { left: Math.max(clip.left, c.left), top: Math.max(clip.top, c.top), right: Math.min(clip.right, c.right), bottom: Math.min(clip.bottom, c.bottom) };
+      }
+      shown *= area(clip) / area(r);
+      list.push({ target: describe(img), naturalWidth: nw, naturalHeight: nh, scale, shown });
+    }
+    return list;
+  }
+
   async function strays(ids, seconds) {
     await seek(seconds);
     const stage = document.getElementById('stage');
@@ -454,7 +480,7 @@
       ({ ...rest, x: left, y: top, width: right - left, height: bottom - top, partial: total > 0 && shown < total * 0.9 }));
   }
 
-  window.__creoteca = { load, seek, inspect, motion, shapes, subjects, visible, strays, boxes, roles, hideText, measure, signature, sheet, errors: () => errors };
+  window.__creoteca = { load, seek, inspect, motion, shapes, subjects, visible, strays, photos, boxes, roles, hideText, measure, signature, sheet, errors: () => errors };
 
   window.addEventListener('message', async e => {
     if (e.source !== window.parent || !e.data || !['ping', 'load', 'seek'].includes(e.data.method)) return;

@@ -47,6 +47,12 @@ public static class CompositionLinter
     const double EventTolerance = 0.4;
     const double EventOpacity = 0.5;
     const double ExtraStep = 0.5;
+    const double MaxPhotoScale = 1.5;
+    const int SmallPhotoSide = 300;
+    const double MinShownPhoto = 0.85;
+    const int FullFramePhoto = 1080;
+    const double FadeFloor = 0.02;
+    const double MaxCrossfadeSeconds = 0.3;
 
     public static double MinFontSize(RenderTarget target) => 40.0 * target.Width / 1080;
 
@@ -58,10 +64,12 @@ public static class CompositionLinter
         return frames;
     }
 
-    public static async Task<List<ValidationError>> LintAsync(PlayerSession session, Composition composition, IReadOnlyList<(double Time, IReadOnlyList<FrameText> Texts)>? sampled = null, IReadOnlyList<SubjectScale>? subjects = null, IReadOnlyList<PlannedEvent>? events = null, IReadOnlyCollection<string>? cast = null)
+    public static async Task<List<ValidationError>> LintAsync(PlayerSession session, Composition composition, IReadOnlyList<(double Time, IReadOnlyList<FrameText> Texts)>? sampled = null, IReadOnlyList<SubjectScale>? subjects = null, IReadOnlyList<PlannedEvent>? events = null, IReadOnlyCollection<string>? cast = null, IReadOnlyDictionary<string, int>? scenes = null)
     {
         var frames = sampled ?? await SampleAsync(session);
         var errors = Lint(session.Target, composition, frames);
+        if (scenes is { Count: > 0 })
+            errors.AddRange(Crossfades(frames, scenes));
         errors.AddRange(Reading(frames));
         errors.AddRange(await LintPixelsAsync(session, frames));
         errors.AddRange(Shapes(await session.ShapesAsync()));
@@ -76,6 +84,10 @@ public static class CompositionLinter
                 visibility.Add((i * MotionStep, await session.VisibilityAsync(ids, i * MotionStep)));
             errors.AddRange(Events(visibility, events));
         }
+        var photos = new List<(double, IReadOnlyList<PhotoView>)>();
+        for (var i = 0; i * ExtraStep < session.Target.Duration - 1e-9; i++)
+            photos.Add((i * ExtraStep, await session.PhotosAsync(i * ExtraStep)));
+        errors.AddRange(Photos(photos));
         if (cast is { Count: > 0 })
         {
             var strays = new List<(double, IReadOnlyList<string>)>();
@@ -369,6 +381,56 @@ public static class CompositionLinter
                 _ => track.Any(f => f.Shown) ? "it is not visible then" : "it never appears",
             };
             errors.Add(new($"#{planned.Id}", "plan.event", $"the plan says #{planned.Id} {saw} at {Seconds(planned.At)} s, but {actual}; follow the timing of the plan within {Seconds(EventTolerance)} s and keep data-id=\"{planned.Id}\" on that element"));
+        }
+        return errors;
+    }
+
+    public static List<ValidationError> Photos(IReadOnlyList<(double Time, IReadOnlyList<PhotoView> Views)> frames)
+    {
+        var errors = new List<ValidationError>();
+        var runs = new Dictionary<(string, string), int>();
+        foreach (var (time, views) in frames)
+        {
+            var seen = new HashSet<(string, string)>();
+            foreach (var view in views)
+            {
+                var small = Math.Min(view.NaturalWidth, view.NaturalHeight) < SmallPhotoSide;
+                foreach (var (code, bad) in new[] { ("image.upscaled", view.NaturalWidth < FullFramePhoto && view.Scale > MaxPhotoScale + 0.05), ("image.cropped", small && view.Shown < MinShownPhoto) })
+                {
+                    if (!bad || !seen.Add((view.Target, code)))
+                        continue;
+                    runs[(view.Target, code)] = runs.GetValueOrDefault((view.Target, code)) + 1;
+                    if (runs[(view.Target, code)] != SustainedFrames)
+                        continue;
+                    errors.Add(new(view.Target, code, code == "image.upscaled"
+                        ? $"at {Seconds(time)} s the {view.NaturalWidth}×{view.NaturalHeight} photo is shown {view.Scale:0.0}× its own size and looks blurry; show it at most {MaxPhotoScale}× ({Math.Floor(view.NaturalWidth * MaxPhotoScale)} px wide), or draw the object instead"
+                        : $"at {Seconds(time)} s only {view.Shown * 100:0}% of the small {view.NaturalWidth}×{view.NaturalHeight} photo is visible; show a small photo whole (object-fit: contain, no tight frame), never cut a fragment out of it"));
+                }
+            }
+            foreach (var key in runs.Keys.Where(k => !seen.Contains(k)).ToList())
+                runs[key] = 0;
+        }
+        return errors;
+    }
+
+    public static List<ValidationError> Crossfades(IReadOnlyList<(double Time, IReadOnlyList<FrameText> Texts)> frames, IReadOnlyDictionary<string, int> scenes)
+    {
+        var errors = new List<ValidationError>();
+        var runs = new Dictionary<(string, string), double>();
+        var reported = new HashSet<(int, int)>();
+        for (var i = 0; i < frames.Count; i++)
+        {
+            var partial = frames[i].Texts.Where(t => t.Id is not null && scenes.ContainsKey(t.Id) && t.Opacity > FadeFloor && (t.Opacity < VisibleOpacity || t.Partial)).Select(t => t.Id!).Distinct().ToList();
+            var pairs = partial.SelectMany(a => partial.Where(b => scenes[a] < scenes[b]).Select(b => (a, b))).ToHashSet();
+            foreach (var key in runs.Keys.Where(k => !pairs.Contains(k)).ToList())
+                runs.Remove(key);
+            foreach (var (a, b) in pairs)
+            {
+                runs[(a, b)] = runs.GetValueOrDefault((a, b), frames[i].Time);
+                var lasted = frames[i].Time - runs[(a, b)] + (i + 1 < frames.Count ? frames[i + 1].Time - frames[i].Time : 0);
+                if (lasted > MaxCrossfadeSeconds + 1e-6 && reported.Add((scenes[a], scenes[b])))
+                    errors.Add(new($"#{b}", "scene.crossfade", $"from {Seconds(runs[(a, b)])} s #{a} of the previous scene is still dissolving while #{b} of the next one appears, both half-transparent for more than {Seconds(MaxCrossfadeSeconds)} s; let the previous text leave first, then bring the next one"));
+            }
         }
         return errors;
     }

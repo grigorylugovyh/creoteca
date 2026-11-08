@@ -142,6 +142,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
                 ["devices"] = devices,
                 ["maxDevices"] = MaxDevices.ToString(),
                 ["wishes"] = string.IsNullOrWhiteSpace(wishes) ? "нет" : wishes,
+                ["assets"] = JsonSerializer.Serialize(facts.Assets.Where(x => x.Role != "logo").Select(x => new { x.Id, x.Kind, x.Description, x.Alt, x.Width, x.Height, x.Risk }), PromptJson.Options),
                 ["hero"] = hero is null ? "не задан: выбери сам один предмет, который несёт сюжет" : $"{hero.Object}: {string.Join(" → ", hero.States)}",
             },
             model,
@@ -150,10 +151,10 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
             Temperature: 0.9,
             Schema: Schemas.Load(prompt.SchemaOr("direction")),
             MaxOutputTokens: MaxOutputTokens);
-        return await runner.RunAsync(call, reply => Check(reply, script, catalog, duration, facts.Colors.Accent));
+        return await runner.RunAsync(call, reply => Check(reply, script, catalog, duration, facts.Colors.Accent, facts.Assets));
     }
 
-    static StageCheck<CreativeDirection> Check(string reply, VideoScript script, IReadOnlyDictionary<string, string> catalog, int duration, string brandAccent)
+    static StageCheck<CreativeDirection> Check(string reply, VideoScript script, IReadOnlyDictionary<string, string> catalog, int duration, string brandAccent, IReadOnlyList<SiteAsset> assets)
     {
         var parsed = JsonReply.Parse<CreativeDirection>(reply);
         if (parsed.Error is not null)
@@ -206,7 +207,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
         if (direction.Rhythm is not null)
             CheckBeats(storyboard, script, duration, errors, direction.Elements is not null);
         if (direction.Elements is { } registry)
-            CheckRegistry(registry, script, storyboard, duration, errors);
+            CheckRegistry(registry, script, storyboard, duration, assets, errors);
         for (var i = 0; i < storyboard.Count; i++)
         {
             var events = storyboard[i].Events ?? [];
@@ -242,9 +243,25 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
     const double MinEnterGap = 0.3;
     const int MaxTogether = 2;
     const double ReadSlack = 0.25;
+    const double FrameWidth = 1080;
+    const double MaxPhotoScale = 1.5;
+    const int SmallPhotoSide = 300;
 
-    static void CheckRegistry(List<PlanElement> elements, VideoScript script, List<StoryboardFrame> beats, int duration, List<string> errors)
+    static void CheckRegistry(List<PlanElement> elements, VideoScript script, List<StoryboardFrame> beats, int duration, IReadOnlyList<SiteAsset> assets, List<string> errors)
     {
+        for (var k = 0; k < elements.Count; k++)
+        {
+            var said = $"{elements[k].What} {elements[k].Place}";
+            foreach (var asset in AssetRef().Matches(said).Select(m => assets.FirstOrDefault(a => a.Id == m.Value)).OfType<SiteAsset>().Distinct())
+            {
+                if (asset is not { Width: { } w, Height: { } h })
+                    continue;
+                if (Share().Match(elements[k].Place ?? "") is { Success: true } share && double.Parse(share.Groups[1].Value.Replace(',', '.'), System.Globalization.CultureInfo.InvariantCulture) / 100 * FrameWidth > MaxPhotoScale * w)
+                    errors.Add($"/elements/{k}: {asset.Id} is {w}×{h}, at {share.Groups[1].Value} % of the frame width it is blown up more than {MaxPhotoScale}× and looks blurry; show it at most {Math.Floor(MaxPhotoScale * w / FrameWidth * 100)} % wide, or draw the object instead");
+                if (Math.Min(w, h) < SmallPhotoSide && Crop().IsMatch(elements[k].What ?? ""))
+                    errors.Add($"/elements/{k}: {asset.Id} is small ({w}×{h}); show it whole, never cut a fragment out of it; if you need one object from it, draw the object instead");
+            }
+        }
         var ids = elements.Select(e => e.Id).ToList();
         double Gone(PlanElement e) => e.Exit?.At ?? duration;
         for (var k = 0; k < elements.Count; k++)
@@ -370,6 +387,15 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
 
     [GeneratedRegex(@"^\W*(\w+\s+){0,2}(лини[яи]|рамк[аи]|подч[её]ркивани[ея]|обводк[аи]|разделител[ьи]|скоб[аы]|черт[аы])\b", RegexOptions.IgnoreCase)]
     private static partial Regex Line();
+
+    [GeneratedRegex(@"\bimage-\d+\b")]
+    private static partial Regex AssetRef();
+
+    [GeneratedRegex(@"(\d+(?:[.,]\d+)?)\s*%\s*ширин")]
+    private static partial Regex Share();
+
+    [GeneratedRegex(@"(?i)(фрагмент|вырез|кроп|обрез|часть фото|часть кадра|кусок)")]
+    private static partial Regex Crop();
 
     [GeneratedRegex("^#[0-9A-Fa-f]{6}$")]
     private static partial Regex Hex();

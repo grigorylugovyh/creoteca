@@ -16,6 +16,12 @@ public sealed record BeatElement(string What, string Verb);
 
 public sealed record BeatEvent(double At, string Id, string Element, string Action, string Kind);
 
+public sealed record PlanMove(double At, string How, double Duration);
+
+public sealed record PlanChange(double At, string What);
+
+public sealed record PlanElement(string Id, string What, string Purpose, string Place, PlanMove Enter, PlanMove? Exit = null, List<PlanChange>? Changes = null, string? Text = null, string? Highlights = null);
+
 public sealed record StoryboardFrame(
     string StepId,
     string Frame,
@@ -40,7 +46,8 @@ public sealed record CreativeDirection(
     List<DirectionDevice> Devices,
     List<StoryboardFrame> Storyboard,
     string? Rhythm = null,
-    string? Structure = null);
+    string? Structure = null,
+    List<PlanElement>? Elements = null);
 
 public static partial class DeviceCatalog
 {
@@ -92,6 +99,19 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
         {
             lines.Add($"{N(beat.Start)}–{N(beat.End)} с · {beat.StepId} · {script.Steps.FirstOrDefault(s => s.Id == beat.StepId)?.ScreenText}");
             lines.AddRange((beat.Events ?? []).OrderBy(e => e.At).Select(e => $"  {e.At.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}  {e.Element} — {e.Action}  #{e.Id}"));
+        }
+        if (direction.Elements is { Count: > 0 } registry)
+        {
+            lines.Add("Элементы:");
+            var end = direction.Storyboard?.LastOrDefault()?.End ?? 0;
+            foreach (var e in registry.OrderBy(e => e.Enter.At))
+            {
+                var parts = new List<string> { $"вход: {e.Enter.How}{(e.Enter.Duration > 0 ? $" {Seconds(e.Enter.Duration)} с" : "")}" };
+                parts.AddRange((e.Changes ?? []).Select(c => $"{Seconds(c.At)} {c.What}"));
+                if (e.Exit is { } exit)
+                    parts.Add($"уход: {exit.How} {Seconds(exit.Duration)} с");
+                lines.Add($"  {Seconds(e.Enter.At)}–{Seconds(e.Exit?.At ?? end)}  #{e.Id}  {e.What}{(e.Text is { } text ? $" «{text}»" : "")}{(e.Highlights is { } target ? $" → #{target}" : "")} — {e.Purpose} · {e.Place} · {string.Join(" · ", parts)}");
+            }
         }
         return string.Join("\n", lines);
     }
@@ -184,7 +204,9 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
                 errors.Add($"/storyboard/{i}/transition: describe how this frame turns into the next one");
         }
         if (direction.Rhythm is not null)
-            CheckBeats(storyboard, script, duration, errors);
+            CheckBeats(storyboard, script, duration, errors, direction.Elements is not null);
+        if (direction.Elements is { } registry)
+            CheckRegistry(registry, script, storyboard, duration, errors);
         for (var i = 0; i < storyboard.Count; i++)
         {
             var events = storyboard[i].Events ?? [];
@@ -212,12 +234,75 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
             if (text is not null && Interface().Match(text) is { Success: true } match)
                 errors.Add($"{path}: mentions \"{match.Value}\"; buttons, cursors and checkboxes invite a click, ad platforms reject them as clickbait; product cards, panels, screens and feeds are fine, but nothing that asks to be pressed");
         foreach (var (path, text) in texts)
-            if (text is not null && Condition().Match(text) is { Success: true } match)
+            if (text is not null && Condition().Matches(text).FirstOrDefault(m => !script.Steps.Any(st => (st.ScreenText ?? "").Contains(m.Value, StringComparison.OrdinalIgnoreCase))) is { } match)
                 errors.Add($"{path}: \"{match.Value}\" sets a condition outside the video; work only with the facts of the brief and the site, missing facts already wait for the user in the brief's missing list");
         return new(direction, errors);
     }
 
-    static void CheckBeats(List<StoryboardFrame> beats, VideoScript script, int duration, List<string> errors)
+    const double MinEnterGap = 0.3;
+    const int MaxTogether = 2;
+    const double ReadSlack = 0.25;
+
+    static void CheckRegistry(List<PlanElement> elements, VideoScript script, List<StoryboardFrame> beats, int duration, List<string> errors)
+    {
+        var ids = elements.Select(e => e.Id).ToList();
+        double Gone(PlanElement e) => e.Exit?.At ?? duration;
+        for (var k = 0; k < elements.Count; k++)
+        {
+            var e = elements[k];
+            var path = $"/elements/{k}";
+            if (!EventId().IsMatch(e.Id ?? "") || ids.Take(k).Contains(e.Id))
+                errors.Add($"{path}/id: \"{e.Id}\" must be a unique kebab-case data-id such as \"copy-badge\"");
+            foreach (var (field, value) in new[] { ("what", e.What), ("purpose", e.Purpose), ("place", e.Place) })
+                if (string.IsNullOrWhiteSpace(value))
+                    errors.Add($"{path}/{field}: {(field == "purpose" ? "say what this element means or what it is responsible for; an element without a purpose does not belong in the video" : "must not be empty")}");
+            if (e.Enter is null || e.Enter.At < -TimeTolerance || e.Enter.At > duration)
+                errors.Add($"{path}/enter: give the second it enters, how and for how long, within 0–{duration} s");
+            else if (e.Exit is { } exit && exit.At <= e.Enter.At)
+                errors.Add($"{path}/exit: it leaves at {exit.At} s, before it enters at {e.Enter.At} s");
+            foreach (var change in e.Changes ?? [])
+                if (e.Enter is not null && (change.At < e.Enter.At || change.At > Gone(e)))
+                    errors.Add($"{path}/changes: the change at {change.At} s is outside the time the element is on screen");
+            if (Line().IsMatch(e.What ?? "") && (e.Highlights is null || !ids.Contains(e.Highlights)))
+                errors.Add($"{path}/highlights: \"{e.What}\" is a line or frame; name the data-id of the element it underlines or frames, or remove it");
+            if (e is { Text: { } text, Enter: { } enter })
+            {
+                var shown = Gone(e) - enter.At - enter.Duration;
+                var need = Math.Max(1, QualityRules.Words(text) / QualityRules.WordsPerSecond);
+                if (shown + ReadSlack < need)
+                    errors.Add($"{path}: \"{text}\" is fully on screen for {Seconds(shown)} s, a viewer needs {Seconds(need)} s to read it; hold it longer");
+            }
+        }
+
+        var entering = elements.Where(e => e.Enter is { At: > TimeTolerance }).OrderBy(e => e.Enter.At).ToList();
+        var reported = new HashSet<string>();
+        foreach (var first in entering)
+        {
+            var together = entering.Where(e => e.Enter.At >= first.Enter.At && e.Enter.At < first.Enter.At + MinEnterGap).ToList();
+            if (together.Count > MaxTogether && together.All(e => reported.Add(e.Id)))
+                errors.Add($"/elements: {string.Join(", ", together.Select(e => e.Id))} enter together at {Seconds(first.Enter.At)} s; bring elements in one after another, at least {Seconds(MinEnterGap)} s apart, or make them one element");
+        }
+
+        foreach (var beat in beats.Where(b => b is { Start: not null, End: not null }))
+        {
+            var line = script.Steps.FirstOrDefault(st => st.Id == beat.StepId)?.ScreenText ?? "";
+            var shown = Words(string.Join(" ", elements.Where(e => e.Text is not null && e.Enter is not null && e.Enter.At < beat.End && Gone(e) > beat.Start).Select(e => e.Text)));
+            var missing = Words(line).Where(w => !shown.Contains(w)).ToList();
+            if (missing.Count > 0)
+                errors.Add($"/elements: during {beat.StepId} the script line \"{line}\" is not on screen word for word, missing: {string.Join(", ", missing)}; show the script text exactly, do not reword it");
+        }
+
+        var frames = new List<(double Time, IReadOnlyList<Creoteca.Render.Capture.FrameText> Texts)>();
+        for (var t = 0.0; t < duration - 1e-9; t += Creoteca.Render.Validation.CompositionLinter.Step)
+            frames.Add((t, [.. elements.Where(e => e is { Text: not null, Enter: not null } && t >= e.Enter.At + e.Enter.Duration - 1e-9 && t < Gone(e)).Select(e => new Creoteca.Render.Capture.FrameText(e.Id, null, e.Text!, 0, 0, 0, 0, 0, 1))]));
+        foreach (var error in Creoteca.Render.Validation.CompositionLinter.Reading(frames))
+            errors.Add($"/elements/{ids.IndexOf(error.Path.TrimStart('#'))}: {error.Message}");
+    }
+
+    static HashSet<string> Words(string text) =>
+        [.. Verbatim.Normalize(text).Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(w => w.Trim('?', '!', ',', '.', ':', '«', '»', '"', '—', '·')).Where(w => w.Any(char.IsLetterOrDigit))];
+
+    static void CheckBeats(List<StoryboardFrame> beats, VideoScript script, int duration, List<string> errors, bool registry)
     {
         for (var i = 0; i < beats.Count; i++)
         {
@@ -240,7 +325,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
             var elements = beat.Elements ?? [];
             if (beat.Events is not null && beat.Events.Count < MinElements)
                 errors.Add($"/storyboard/{i}/events: list at least {MinElements} timed events of this beat: what appears, changes or leaves and when, got {beat.Events.Count}");
-            else if (beat.Events is null && elements.Count < MinElements)
+            else if (!registry && beat.Events is null && elements.Count < MinElements)
                 errors.Add($"/storyboard/{i}/elements: list at least {MinElements} elements with their motion verbs, got {elements.Count}");
             for (var k = 0; k < elements.Count; k++)
                 if (string.IsNullOrWhiteSpace(elements[k].Verb))
@@ -282,6 +367,9 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
 
     [GeneratedRegex("^[a-z0-9]+(-[a-z0-9]+)*$")]
     private static partial Regex EventId();
+
+    [GeneratedRegex(@"^\W*(\w+\s+){0,2}(лини[яи]|рамк[аи]|подч[её]ркивани[ея]|обводк[аи]|разделител[ьи]|скоб[аы]|черт[аы])\b", RegexOptions.IgnoreCase)]
+    private static partial Regex Line();
 
     [GeneratedRegex("^#[0-9A-Fa-f]{6}$")]
     private static partial Regex Hex();

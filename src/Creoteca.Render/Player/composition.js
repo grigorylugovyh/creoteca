@@ -316,6 +316,28 @@
     return result;
   }
 
+  async function strays(ids, seconds) {
+    await seek(seconds);
+    const stage = document.getElementById('stage');
+    const frame = stage.getBoundingClientRect();
+    const min = frame.width * frame.height * 0.002;
+    const planned = new Set(ids);
+    const found = new Set();
+    for (const el of stage.querySelectorAll('*')) {
+      if (el instanceof SVGElement && !(el instanceof SVGSVGElement)) continue;
+      const text = [...el.childNodes].some(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim());
+      if (!text && !painted(el)) continue;
+      if (opacityOf(el, stage) < 0.3) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width * r.height < min && !text) continue;
+      if (r.right <= frame.left || r.left >= frame.right || r.bottom <= frame.top || r.top >= frame.bottom) continue;
+      let owner = el.closest('[data-id]');
+      while (owner && !planned.has(owner.dataset.id)) owner = owner.parentElement?.closest('[data-id]');
+      if (!owner) found.add(describe(el));
+    }
+    return [...found];
+  }
+
   async function subjects(seconds) {
     await seek(seconds);
     const stage = document.getElementById('stage');
@@ -432,7 +454,7 @@
       ({ ...rest, x: left, y: top, width: right - left, height: bottom - top, partial: total > 0 && shown < total * 0.9 }));
   }
 
-  window.__creoteca = { load, seek, inspect, motion, shapes, subjects, visible, boxes, roles, hideText, measure, signature, sheet, errors: () => errors };
+  window.__creoteca = { load, seek, inspect, motion, shapes, subjects, visible, strays, boxes, roles, hideText, measure, signature, sheet, errors: () => errors };
 
   window.addEventListener('message', async e => {
     if (e.source !== window.parent || !e.data || !['ping', 'load', 'seek'].includes(e.data.method)) return;

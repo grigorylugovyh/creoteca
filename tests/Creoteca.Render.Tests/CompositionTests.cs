@@ -241,6 +241,47 @@ public class CompositionTests
     }
 
     [Fact]
+    public void ElementsOutsideThePlanAreReportedOnce()
+    {
+        var frames = new (double, IReadOnlyList<string>)[] { (0, []), (0.5, ["div.grid"]), (1, ["div.grid", "#ticker"]), (1.5, ["div.grid"]), (2, []) };
+
+        var error = Assert.Single(CompositionLinter.Extras(frames));
+
+        Assert.Equal("plan.extra", error.Code);
+        Assert.Equal("div.grid", error.Path);
+    }
+
+    [Fact]
+    public async Task LinterFindsElementsThePlanDoesNotList()
+    {
+        var sample = Sample();
+        await using var session = await Open(sample);
+
+        var errors = await CompositionLinter.LintAsync(session, sample, cast: ["bg", "photo", "shade", "hook", "price", "brand", "cta"]);
+
+        Assert.Contains(errors, e => e is { Code: "plan.extra", Path: "#ticker" });
+    }
+
+    [Fact]
+    public void FaintElementsCountAsVisibleAtTheirOwnPeak()
+    {
+        var frames = Enumerable.Range(0, 150).Select(i => i * 0.1).Select(t => (t, (IReadOnlyDictionary<string, double>)new Dictionary<string, double> { ["paper-texture"] = 0.06 })).ToList();
+
+        Assert.Empty(CompositionLinter.Events(frames, [new PlannedEvent("paper-texture", 0, "hold"), new PlannedEvent("paper-texture", 6, "hold")]));
+    }
+
+    [Fact]
+    public async Task FinalCardMayBeNarrowerThanAStepLine()
+    {
+        var sample = Sample();
+        var narrow = sample with { Css = sample.Css + ".brand { font-size: 60px; width: 420px; }", Js = sample.Js + "Creative.timeline((tl) => { tl.to('.price, .cta', { opacity: 0, duration: 0.2 }, 11.6); });" };
+
+        var errors = await Lint(narrow);
+
+        Assert.DoesNotContain(errors, e => e.Code == "text.hero");
+    }
+
+    [Fact]
     public async Task SampleCompositionPassesLinter()
     {
         Assert.Empty(await Lint(Sample()));

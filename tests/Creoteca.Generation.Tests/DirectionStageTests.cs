@@ -266,6 +266,111 @@ public class DirectionStageTests
         Assert.Contains("0.8  карточка «Свитер · Чужой магазин» — въезжает справа  #copy-card", list);
     }
 
+    static JsonArray Registry() => JsonNode.Parse("""
+        [
+          { "id": "hook-title", "what": "заголовок", "text": "Листья желтеют?", "purpose": "называет ситуацию", "place": "верх по центру, 80 % ширины", "enter": { "at": 0, "how": "стоит с первого кадра", "duration": 0 }, "exit": { "at": 3.6, "how": "растворяется", "duration": 0.3 } },
+          { "id": "leaf", "what": "жёлтый лист", "purpose": "показывает проблему и зеленеет с решением", "place": "центр, 60 % ширины", "enter": { "at": 0, "how": "стоит с первого кадра", "duration": 0 }, "changes": [ { "at": 3, "what": "зеленеет" } ], "exit": { "at": 9.6, "how": "растворяется", "duration": 0.3 } },
+          { "id": "price", "what": "цена доставки", "text": "Доставка 490 ₽", "purpose": "оффер", "place": "центр, 70 % ширины", "enter": { "at": 4.2, "how": "проявляется", "duration": 0.4 }, "exit": { "at": 9.6, "how": "растворяется", "duration": 0.3 } },
+          { "id": "price-line", "what": "линия под ценой", "highlights": "price", "purpose": "подчёркивает цену", "place": "под ценой", "enter": { "at": 5, "how": "прорисовывается", "duration": 0.5 }, "exit": { "at": 9.6, "how": "растворяется", "duration": 0.3 } },
+          { "id": "cta", "what": "призыв", "text": "Подобрать растение", "purpose": "призыв", "place": "низ по центру", "enter": { "at": 10.2, "how": "проявляется", "duration": 0.4 } }
+        ]
+        """)!.AsArray();
+
+    [Fact]
+    public async Task RegistryWithMeaningfulElementsIsAccepted()
+    {
+        var planned = Valid();
+        planned["elements"] = Registry();
+        foreach (var beat in planned["storyboard"]!.AsArray())
+            beat!.AsObject().Remove("elements");
+        var chat = new FakeChatClient(planned.ToJsonString());
+        var (stage, _) = Create(chat);
+
+        var result = await stage.RunAsync(Facts, Brief, Script, "9x16", "run-script", Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Equal("price", result.Value!.Elements![3].Highlights);
+    }
+
+    [Fact]
+    public async Task ScriptWordsAndTitlesAreNotMistakenForConditionsOrLines()
+    {
+        var script = Script with { Steps = [Script.Steps[0], Script.Steps[1] with { ScreenText = "От вас — только согласовать" }, Script.Steps[2]] };
+        var planned = Valid();
+        var registry = Registry();
+        registry[0]!["what"] = "крупный заголовок; слово выделено отдельной строкой для подчёркивания";
+        registry[2]!["text"] = "От вас — только согласовать";
+        planned["elements"] = registry;
+        planned["storyboard"]![1]!["frame"] = "заголовок «От вас — только согласовать», слово согласовать подчёркнуто";
+        var chat = new FakeChatClient(planned.ToJsonString());
+        var (stage, _) = Create(chat);
+
+        var result = await stage.RunAsync(Facts, Brief, script, "9x16", "run-script", Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+    }
+
+    [Fact]
+    public async Task EveryElementHasAPurposeAndLinesNameWhatTheyHighlight()
+    {
+        var fix = await FixAfter(d =>
+        {
+            var registry = Registry();
+            registry[1]!["purpose"] = "";
+            registry[3]!.AsObject().Remove("highlights");
+            d["elements"] = registry;
+        });
+
+        Assert.Contains("/elements/1/purpose", fix);
+        Assert.Contains("/elements/3/highlights", fix);
+    }
+
+    [Fact]
+    public async Task ElementsShowTheScriptWordsAndEnterOneAfterAnother()
+    {
+        var fix = await FixAfter(d =>
+        {
+            var registry = Registry();
+            registry[2]!["text"] = "Привоз 490 ₽";
+            foreach (var k in new[] { 2, 3, 4 })
+                registry[k]!["enter"]!["at"] = 5;
+            registry[4]!["text"] = "Подобрать растение";
+            d["elements"] = registry;
+        });
+
+        Assert.Contains("Доставка", fix);
+        Assert.Contains("one after another", fix);
+    }
+
+    [Fact]
+    public async Task PlanLeavesTimeToReadEveryText()
+    {
+        var fix = await FixAfter(d =>
+        {
+            var registry = Registry();
+            registry[2]!["text"] = "Доставка 490 ₽ по всему городу в тот же день без выходных";
+            registry[2]!["exit"]!["at"] = 5.2;
+            d["elements"] = registry;
+        });
+
+        Assert.Contains("/elements/2", fix);
+        Assert.Contains("read", fix);
+    }
+
+    [Fact]
+    public void ShotListShowsEveryElementWithItsPurposePlaceAndTiming()
+    {
+        var planned = Valid();
+        planned["elements"] = Registry();
+        var direction = JsonSerializer.Deserialize<CreativeDirection>(planned.ToJsonString(), JsonSerializerOptions.Web)!;
+
+        var list = DirectionStage.ShotList(direction, Script);
+
+        Assert.Contains("5.0–9.6  #price-line  линия под ценой → #price — подчёркивает цену · под ценой · вход: прорисовывается 0.5 с · уход: растворяется 0.3 с", list);
+        Assert.Contains("0.0–9.6  #leaf  жёлтый лист — показывает проблему и зеленеет с решением · центр, 60 % ширины · вход: стоит с первого кадра · 3.0 зеленеет · уход: растворяется 0.3 с", list);
+        Assert.Contains("10.2–15.0  #cta  призыв «Подобрать растение»", list);
+    }
+
     [Fact]
     public async Task EveryBeatNeedsKnownScale()
     {

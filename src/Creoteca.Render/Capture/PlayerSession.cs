@@ -121,6 +121,12 @@ public sealed partial class PlayerSession : IAsyncDisposable
         return opacity.Deserialize<Dictionary<string, double>>(JsonSerializerOptions.Web)!;
     }
 
+    public async Task<IReadOnlyList<string>> StraysAsync(IReadOnlyCollection<string> ids, double seconds)
+    {
+        var found = await page.EvaluateAsync<JsonElement>("([ids, s]) => window.__creoteca.strays(ids, s)", new object[] { ids, seconds });
+        return found.Deserialize<List<string>>(JsonSerializerOptions.Web)!;
+    }
+
     public async Task<IReadOnlyList<SubjectMark>> SubjectsAsync(double seconds)
     {
         var marks = await page.EvaluateAsync<JsonElement>("s => window.__creoteca.subjects(s)", seconds);

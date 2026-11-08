@@ -46,6 +46,7 @@ public static class CompositionLinter
     const double MinKickerFont = 28;
     const double EventTolerance = 0.4;
     const double EventOpacity = 0.5;
+    const double ExtraStep = 0.5;
 
     public static double MinFontSize(RenderTarget target) => 40.0 * target.Width / 1080;
 
@@ -57,7 +58,7 @@ public static class CompositionLinter
         return frames;
     }
 
-    public static async Task<List<ValidationError>> LintAsync(PlayerSession session, Composition composition, IReadOnlyList<(double Time, IReadOnlyList<FrameText> Texts)>? sampled = null, IReadOnlyList<SubjectScale>? subjects = null, IReadOnlyList<PlannedEvent>? events = null)
+    public static async Task<List<ValidationError>> LintAsync(PlayerSession session, Composition composition, IReadOnlyList<(double Time, IReadOnlyList<FrameText> Texts)>? sampled = null, IReadOnlyList<SubjectScale>? subjects = null, IReadOnlyList<PlannedEvent>? events = null, IReadOnlyCollection<string>? cast = null)
     {
         var frames = sampled ?? await SampleAsync(session);
         var errors = Lint(session.Target, composition, frames);
@@ -74,6 +75,13 @@ public static class CompositionLinter
             for (var i = 0; i * MotionStep < session.Target.Duration - 1e-9; i++)
                 visibility.Add((i * MotionStep, await session.VisibilityAsync(ids, i * MotionStep)));
             errors.AddRange(Events(visibility, events));
+        }
+        if (cast is { Count: > 0 })
+        {
+            var strays = new List<(double, IReadOnlyList<string>)>();
+            for (var i = 0; i * ExtraStep < session.Target.Duration - 1e-9; i++)
+                strays.Add((i * ExtraStep, await session.StraysAsync(cast, i * ExtraStep)));
+            errors.AddRange(Extras(strays));
         }
         errors.InsertRange(0, (await session.RuntimeErrorsAsync()).Select(e => new ValidationError("js", e.Code, e.Message)));
         errors.AddRange(session.BlockedRequests.Distinct().Select(url => new ValidationError("html", "composition.network", $"{url} is outside the composition; use only assets from the catalog")));
@@ -277,7 +285,7 @@ public static class CompositionLinter
         foreach (var (time, texts) in frames)
         {
             var widest = texts.Where(t => t.Id is not null && t.Role != "ticker" && t.Opacity >= VisibleOpacity).MaxBy(t => t.Width);
-            narrow = widest is not null && widest.Width < safeWidth * MinHeroShare ? narrow + 1 : 0;
+            narrow = widest is not null && widest.Width < safeWidth * MinHeroShare && time < target.Duration - FinalHoldSeconds - 1e-6 ? narrow + 1 : 0;
             if (narrow != HeroFrames || !heroReported.Add(widest!.Id!))
                 continue;
             errors.Add(new($"#{widest.Id}", "text.hero", $"from {Seconds(time - (HeroFrames - 1) * Step)} s the main line \"{widest.Text}\" is {Seconds(widest.Width)} px wide, the main line of a step must fill at least {Seconds(MinHeroShare * 100)}% of the safe zone width ({Seconds(safeWidth * MinHeroShare)} of {Seconds(safeWidth)} px); make it larger or wider"));
@@ -342,7 +350,8 @@ public static class CompositionLinter
         var errors = new List<ValidationError>();
         foreach (var planned in plan)
         {
-            var track = frames.Select(f => (f.Time, Shown: f.Opacity.GetValueOrDefault(planned.Id) >= EventOpacity)).ToList();
+            var peak = frames.Max(f => f.Opacity.GetValueOrDefault(planned.Id));
+            var track = frames.Select(f => (f.Time, Shown: peak > 0 && f.Opacity.GetValueOrDefault(planned.Id) >= peak * EventOpacity)).ToList();
             bool Near(double time) => Math.Abs(time - planned.At) <= EventTolerance + 1e-6;
             var changes = track.Skip(1).Select((f, i) => (f.Time, Rise: f.Shown && !track[i].Shown, Fall: !f.Shown && track[i].Shown)).ToList();
             var (done, saw) = planned.Kind switch
@@ -361,6 +370,16 @@ public static class CompositionLinter
             };
             errors.Add(new($"#{planned.Id}", "plan.event", $"the plan says #{planned.Id} {saw} at {Seconds(planned.At)} s, but {actual}; follow the timing of the plan within {Seconds(EventTolerance)} s and keep data-id=\"{planned.Id}\" on that element"));
         }
+        return errors;
+    }
+
+    public static List<ValidationError> Extras(IReadOnlyList<(double Time, IReadOnlyList<string> Strays)> frames)
+    {
+        var errors = new List<ValidationError>();
+        var reported = new HashSet<string>();
+        for (var i = 1; i < frames.Count; i++)
+            foreach (var stray in frames[i].Strays.Where(frames[i - 1].Strays.Contains).Where(reported.Add))
+                errors.Add(new(stray, "plan.extra", $"from {Seconds(frames[i - 1].Time)} s {stray} is on screen, but the plan has no such element; every element must carry a meaning from the plan: remove it, or put it inside a planned element with its data-id"));
         return errors;
     }
 

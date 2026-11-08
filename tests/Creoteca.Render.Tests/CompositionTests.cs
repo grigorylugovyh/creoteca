@@ -214,6 +214,32 @@ public class CompositionTests
         Assert.Equal(small, errors.Any(e => e.Code == "text.small" && e.Path == "#kick"));
     }
 
+    static IReadOnlyList<(double Time, IReadOnlyDictionary<string, double> Opacity)> Visibility(params (string Id, double From, double To)[] shown) =>
+        [.. Enumerable.Range(0, 150).Select(i => i * 0.1).Select(t => (t, (IReadOnlyDictionary<string, double>)shown.ToDictionary(x => x.Id, x => t >= x.From - 1e-9 && t < x.To ? 1.0 : 0.0)))];
+
+    [Fact]
+    public void PlannedEventsHappenOnTime()
+    {
+        var plan = new PlannedEvent[] { new("own-card", 0, "hold"), new("copy-card", 0.8, "enter"), new("copy-badge", 1.4, "enter"), new("own-card", 3, "exit"), new("offer-plate", 2, "enter") };
+
+        Assert.Empty(CompositionLinter.Events(Visibility(("own-card", 0, 3), ("copy-card", 0.9, 3), ("copy-badge", 1.4, 3), ("offer-plate", 2.1, 3)), plan));
+
+        var errors = CompositionLinter.Events(Visibility(("own-card", 0, 5), ("copy-card", 0.8, 3), ("copy-badge", 2.5, 3)), plan);
+        Assert.All(errors, e => Assert.Equal("plan.event", e.Code));
+        Assert.Equal(["#copy-badge", "#own-card", "#offer-plate"], errors.Select(e => e.Path));
+    }
+
+    [Fact]
+    public async Task LinterChecksThePlanAgainstThePlayer()
+    {
+        var sample = Sample();
+        await using var session = await Open(sample);
+
+        var errors = await CompositionLinter.LintAsync(session, sample, events: [new PlannedEvent("hook", 0, "hold"), new PlannedEvent("missing-card", 2, "enter")]);
+
+        Assert.Equal("#missing-card", Assert.Single(errors, e => e.Code == "plan.event").Path);
+    }
+
     [Fact]
     public async Task SampleCompositionPassesLinter()
     {

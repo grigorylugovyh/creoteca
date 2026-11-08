@@ -44,6 +44,8 @@ public static class CompositionLinter
     const double QueueTolerance = 1;
     const double FinalHoldSeconds = 3.5;
     const double MinKickerFont = 28;
+    const double EventTolerance = 0.4;
+    const double EventOpacity = 0.5;
 
     public static double MinFontSize(RenderTarget target) => 40.0 * target.Width / 1080;
 
@@ -55,7 +57,7 @@ public static class CompositionLinter
         return frames;
     }
 
-    public static async Task<List<ValidationError>> LintAsync(PlayerSession session, Composition composition, IReadOnlyList<(double Time, IReadOnlyList<FrameText> Texts)>? sampled = null, IReadOnlyList<SubjectScale>? subjects = null)
+    public static async Task<List<ValidationError>> LintAsync(PlayerSession session, Composition composition, IReadOnlyList<(double Time, IReadOnlyList<FrameText> Texts)>? sampled = null, IReadOnlyList<SubjectScale>? subjects = null, IReadOnlyList<PlannedEvent>? events = null)
     {
         var frames = sampled ?? await SampleAsync(session);
         var errors = Lint(session.Target, composition, frames);
@@ -65,6 +67,14 @@ public static class CompositionLinter
         errors.AddRange(Motion(await SampleBoxesAsync(session), session.Target));
         if (subjects is not null)
             errors.AddRange(await SubjectsAsync(session, subjects));
+        if (events is { Count: > 0 })
+        {
+            var ids = events.Select(e => e.Id).Distinct().ToList();
+            var visibility = new List<(double, IReadOnlyDictionary<string, double>)>();
+            for (var i = 0; i * MotionStep < session.Target.Duration - 1e-9; i++)
+                visibility.Add((i * MotionStep, await session.VisibilityAsync(ids, i * MotionStep)));
+            errors.AddRange(Events(visibility, events));
+        }
         errors.InsertRange(0, (await session.RuntimeErrorsAsync()).Select(e => new ValidationError("js", e.Code, e.Message)));
         errors.AddRange(session.BlockedRequests.Distinct().Select(url => new ValidationError("html", "composition.network", $"{url} is outside the composition; use only assets from the catalog")));
         return errors;
@@ -323,6 +333,33 @@ public static class CompositionLinter
                     continue;
                 errors.Add(new($"#{a.Id}", "text.overlap", $"at {Seconds(time)} s text \"{a.Text}\" overlaps #{b.Id} \"{b.Text}\"; move one of them or let the first one leave before the second one enters"));
             }
+        }
+        return errors;
+    }
+
+    public static List<ValidationError> Events(IReadOnlyList<(double Time, IReadOnlyDictionary<string, double> Opacity)> frames, IReadOnlyList<PlannedEvent> plan)
+    {
+        var errors = new List<ValidationError>();
+        foreach (var planned in plan)
+        {
+            var track = frames.Select(f => (f.Time, Shown: f.Opacity.GetValueOrDefault(planned.Id) >= EventOpacity)).ToList();
+            bool Near(double time) => Math.Abs(time - planned.At) <= EventTolerance + 1e-6;
+            var changes = track.Skip(1).Select((f, i) => (f.Time, Rise: f.Shown && !track[i].Shown, Fall: !f.Shown && track[i].Shown)).ToList();
+            var (done, saw) = planned.Kind switch
+            {
+                "enter" => (changes.Any(c => c.Rise && Near(c.Time)) || track.Count > 0 && track[0].Shown && Near(0), "appears"),
+                "exit" => (changes.Any(c => c.Fall && Near(c.Time)), "leaves"),
+                _ => (track.Any(f => f.Shown && Near(f.Time)), "is visible"),
+            };
+            if (done)
+                continue;
+            var actual = planned.Kind switch
+            {
+                "enter" => changes.FirstOrDefault(c => c.Rise) is { Rise: true } r ? $"it appears at {Seconds(r.Time)} s" : track.Any(f => f.Shown) ? "it is already on screen" : "it never appears",
+                "exit" => changes.FirstOrDefault(c => c.Fall) is { Fall: true } f ? $"it leaves at {Seconds(f.Time)} s" : "it never leaves",
+                _ => track.Any(f => f.Shown) ? "it is not visible then" : "it never appears",
+            };
+            errors.Add(new($"#{planned.Id}", "plan.event", $"the plan says #{planned.Id} {saw} at {Seconds(planned.At)} s, but {actual}; follow the timing of the plan within {Seconds(EventTolerance)} s and keep data-id=\"{planned.Id}\" on that element"));
         }
         return errors;
     }

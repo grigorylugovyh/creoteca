@@ -14,6 +14,8 @@ public sealed record DirectionDevice(string Id, string Purpose, string Step);
 
 public sealed record BeatElement(string What, string Verb);
 
+public sealed record BeatEvent(double At, string Id, string Element, string Action, string Kind);
+
 public sealed record StoryboardFrame(
     string StepId,
     string Frame,
@@ -24,7 +26,8 @@ public sealed record StoryboardFrame(
     string? Layers = null,
     List<BeatElement>? Elements = null,
     string? TransitionType = null,
-    string? Scale = null);
+    string? Scale = null,
+    List<BeatEvent>? Events = null);
 
 public sealed record CreativeDirection(
     string Metaphor,
@@ -80,6 +83,18 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
     public static readonly string[] Transitions = ["cut", "crossfade", "push", "zoom-through", "blur", "iris", "wipe", "blinds", "color-dip", "light-leak", "morph", "carry", "hold"];
 
     public static readonly string[] Fonts = ["Inter", "Manrope", "Golos Text", "Onest", "Montserrat", "PT Serif", "Unbounded", "Oswald", "Comfortaa", "Cormorant Garamond", "Playfair Display"];
+
+    public static string ShotList(CreativeDirection direction, VideoScript script)
+    {
+        static string N(double? value) => value?.ToString("0.0#", System.Globalization.CultureInfo.InvariantCulture).TrimEnd('0').TrimEnd('.') ?? "?";
+        var lines = new List<string> { $"{direction.Structure ?? "one-scene"}: {direction.Signature}" };
+        foreach (var beat in direction.Storyboard ?? [])
+        {
+            lines.Add($"{N(beat.Start)}–{N(beat.End)} с · {beat.StepId} · {script.Steps.FirstOrDefault(s => s.Id == beat.StepId)?.ScreenText}");
+            lines.AddRange((beat.Events ?? []).OrderBy(e => e.At).Select(e => $"  {e.At.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}  {e.Element} — {e.Action}  #{e.Id}"));
+        }
+        return string.Join("\n", lines);
+    }
 
     public async Task<StageResult<CreativeDirection>> RunAsync(SiteFacts facts, Brief brief, VideoScript script, string format, string sourceRunId, string model, PromptTemplate? prompt = null, int duration = 15, string? wishes = null, HeroObject? hero = null)
     {
@@ -170,11 +185,28 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
         }
         if (direction.Rhythm is not null)
             CheckBeats(storyboard, script, duration, errors);
+        for (var i = 0; i < storyboard.Count; i++)
+        {
+            var events = storyboard[i].Events ?? [];
+            for (var k = 0; k < events.Count; k++)
+            {
+                var path = $"/storyboard/{i}/events/{k}";
+                if (storyboard[i] is { Start: { } from, End: { } to } && (events[k].At < from - TimeTolerance || events[k].At > to + TimeTolerance))
+                    errors.Add($"{path}/at: {events[k].At} s is outside the beat {from}–{to} s; an event happens inside its own beat");
+                if (!EventId().IsMatch(events[k].Id ?? ""))
+                    errors.Add($"{path}/id: \"{events[k].Id}\" must be a kebab-case data-id such as \"copy-badge\"; the composer puts it on the element");
+                if (events[k].Kind is not ("enter" or "exit" or "change" or "hold"))
+                    errors.Add($"{path}/kind: \"{events[k].Kind}\" must be enter, exit, change or hold");
+                if (string.IsNullOrWhiteSpace(events[k].Element) || string.IsNullOrWhiteSpace(events[k].Action))
+                    errors.Add($"{path}: name the element and what happens to it");
+            }
+        }
         var texts = new List<(string Path, string? Text)> { ("/metaphor", direction.Metaphor), ("/motif", direction.Motif), ("/motion", direction.Motion), ("/signature", direction.Signature) };
         for (var i = 0; i < storyboard.Count; i++)
         {
             texts.AddRange([($"/storyboard/{i}/frame", storyboard[i].Frame), ($"/storyboard/{i}/transition", storyboard[i].Transition), ($"/storyboard/{i}/subject", storyboard[i].Subject), ($"/storyboard/{i}/layers", storyboard[i].Layers)]);
             texts.AddRange((storyboard[i].Elements ?? []).Select((e, k) => ($"/storyboard/{i}/elements/{k}", (string?)$"{e.What} {e.Verb}")));
+            texts.AddRange((storyboard[i].Events ?? []).Select((e, k) => ($"/storyboard/{i}/events/{k}", (string?)$"{e.Element} {e.Action}")));
         }
         foreach (var (path, text) in texts)
             if (text is not null && Interface().Match(text) is { Success: true } match)
@@ -206,7 +238,9 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
             if (string.IsNullOrWhiteSpace(beat.Layers))
                 errors.Add($"/storyboard/{i}/layers: describe the background, main and accent layers");
             var elements = beat.Elements ?? [];
-            if (elements.Count < MinElements)
+            if (beat.Events is not null && beat.Events.Count < MinElements)
+                errors.Add($"/storyboard/{i}/events: list at least {MinElements} timed events of this beat: what appears, changes or leaves and when, got {beat.Events.Count}");
+            else if (beat.Events is null && elements.Count < MinElements)
                 errors.Add($"/storyboard/{i}/elements: list at least {MinElements} elements with their motion verbs, got {elements.Count}");
             for (var k = 0; k < elements.Count; k++)
                 if (string.IsNullOrWhiteSpace(elements[k].Verb))
@@ -245,6 +279,9 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
 
     [GeneratedRegex(@"(?i)(уточнить|уточните|согласовать|согласуйте|не допуска\w*|до получения|перед производством|перед публикацией)")]
     private static partial Regex Condition();
+
+    [GeneratedRegex("^[a-z0-9]+(-[a-z0-9]+)*$")]
+    private static partial Regex EventId();
 
     [GeneratedRegex("^#[0-9A-Fa-f]{6}$")]
     private static partial Regex Hex();

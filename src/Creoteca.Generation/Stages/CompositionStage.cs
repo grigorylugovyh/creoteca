@@ -111,7 +111,7 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
 
         await using var session = await PlayerSession.OpenCompositionAsync(composition, project, target);
         var frames = await CompositionLinter.SampleAsync(session);
-        var errors = (await CompositionLinter.LintAsync(session, composition, frames, Subjects(direction))).Select(e => $"{e.Path}: {e.Code} {e.Message}").ToList();
+        var errors = (await CompositionLinter.LintAsync(session, composition, frames, Subjects(direction), Events(direction))).Select(e => $"{e.Path}: {e.Code} {e.Message}").ToList();
         var finaleRoles = new HashSet<string>(await session.VisibleRolesAsync(target.Duration - FinaleSeconds));
         foreach (var time in frames.Select(f => f.Time).Where(t => t > target.Duration - FinaleSeconds))
             finaleRoles.IntersectWith(await session.VisibleRolesAsync(time));
@@ -184,6 +184,9 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
         direction?.Storyboard is { Count: > 0 } beats && beats.All(b => b is { Start: not null, End: not null } && DirectionStage.MinShare(b.Scale) is not null)
             ? [.. beats.Select(b => new SubjectScale(b.StepId, b.Start!.Value, b.End!.Value, DirectionStage.MinShare(b.Scale)!.Value))]
             : null;
+
+    static List<PlannedEvent>? Events(CreativeDirection? direction) =>
+        direction?.Storyboard?.SelectMany(b => b.Events ?? []).Select(e => new PlannedEvent(e.Id, e.At, e.Kind)).ToList() is { Count: > 0 } events ? events : null;
 
     static string AssetPath(SiteAsset a) => a.File.StartsWith("assets/") ? a.File : $"assets/{a.File}";
 

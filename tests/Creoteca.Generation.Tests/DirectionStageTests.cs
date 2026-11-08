@@ -238,6 +238,35 @@ public class DirectionStageTests
     }
 
     [Fact]
+    public async Task TimedEventsStayInsideTheirBeat()
+    {
+        static JsonArray Events(params (double At, string Id, string Kind)[] events) =>
+            [.. events.Select(e => (JsonNode)new JsonObject { ["at"] = e.At, ["id"] = e.Id, ["element"] = "элемент", ["action"] = "появляется", ["kind"] = e.Kind })];
+        var fix = await FixAfter(d =>
+        {
+            d["storyboard"]![0]!["events"] = Events((0, "hook-title", "hold"), (5.5, "own-card", "enter"));
+            d["storyboard"]![1]!["events"] = Events((4.5, "Price Tag", "enter"), (6, "price-tag", "jump"));
+            d["storyboard"]![2]!["events"] = Events((10, "brand", "enter"), (12, "brand-line", "enter"), (14, "brand", "hold"));
+        });
+
+        Assert.Contains("/storyboard/0/events/1/at", fix);
+        Assert.Contains("/storyboard/1/events/0/id", fix);
+        Assert.Contains("/storyboard/1/events/1/kind", fix);
+        Assert.DoesNotContain("/storyboard/2/events", fix);
+    }
+
+    [Fact]
+    public void ShotListShowsScenesAndEventsBySecond()
+    {
+        var direction = JsonSerializer.Deserialize<CreativeDirection>(Valid().ToJsonString(), JsonSerializerOptions.Web)!;
+        var beat = direction.Storyboard[0] with { Events = [new(0.8, "copy-card", "карточка «Свитер · Чужой магазин»", "въезжает справа", "enter")] };
+        var list = DirectionStage.ShotList(direction with { Storyboard = [beat, .. direction.Storyboard.Skip(1)] }, Script);
+
+        Assert.Contains("0–4 с · step-1 · Листья желтеют?", list);
+        Assert.Contains("0.8  карточка «Свитер · Чужой магазин» — въезжает справа  #copy-card", list);
+    }
+
+    [Fact]
     public async Task EveryBeatNeedsKnownScale()
     {
         var fix = await FixAfter(d =>

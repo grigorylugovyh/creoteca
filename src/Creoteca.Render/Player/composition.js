@@ -305,6 +305,17 @@
     return list;
   }
 
+  async function visible(ids, seconds) {
+    await seek(seconds);
+    const stage = document.getElementById('stage');
+    const result = {};
+    for (const id of ids) {
+      const el = stage.querySelector(`[data-id="${CSS.escape(id)}"]`);
+      result[id] = el ? opacityOf(el, stage) : 0;
+    }
+    return result;
+  }
+
   async function subjects(seconds) {
     await seek(seconds);
     const stage = document.getElementById('stage');
@@ -421,7 +432,7 @@
       ({ ...rest, x: left, y: top, width: right - left, height: bottom - top, partial: total > 0 && shown < total * 0.9 }));
   }
 
-  window.__creoteca = { load, seek, inspect, motion, shapes, subjects, boxes, roles, hideText, measure, signature, sheet, errors: () => errors };
+  window.__creoteca = { load, seek, inspect, motion, shapes, subjects, visible, boxes, roles, hideText, measure, signature, sheet, errors: () => errors };
 
   window.addEventListener('message', async e => {
     if (e.source !== window.parent || !e.data || !['ping', 'load', 'seek'].includes(e.data.method)) return;

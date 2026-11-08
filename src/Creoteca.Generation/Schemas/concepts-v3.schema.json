@@ -1,0 +1,92 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "concepts"
+  ],
+  "properties": {
+    "concepts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "title",
+          "approach",
+          "hook",
+          "structure",
+          "whyItWorks",
+          "hookText",
+          "painVisual",
+          "lines",
+          "hero"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "approach": {
+            "type": "string"
+          },
+          "hook": {
+            "type": "string"
+          },
+          "structure": {
+            "type": "string"
+          },
+          "whyItWorks": {
+            "type": "string"
+          },
+          "hookText": {
+            "type": "string"
+          },
+          "painVisual": {
+            "type": "string"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "text",
+                "short"
+              ],
+              "properties": {
+                "text": {
+                  "type": "string"
+                },
+                "short": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "hero": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "object",
+              "states"
+            ],
+            "properties": {
+              "object": {
+                "type": "string"
+              },
+              "states": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

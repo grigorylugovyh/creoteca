@@ -177,7 +177,7 @@ public class DirectionStageTests
 
         Assert.Contains("/storyboard/2/frame", fix);
         Assert.Contains("/signature", fix);
-        Assert.Contains("interface", fix);
+        Assert.Contains("clickbait", fix);
     }
 
     [Fact]
@@ -204,6 +204,37 @@ public class DirectionStageTests
 
         Assert.True(result.Success, string.Join("; ", result.Errors));
         Assert.Contains("в финале название и роллы катятся", chat.Calls[0].Messages[0].Text);
+    }
+
+    [Fact]
+    public async Task ProductInterfaceThatDoesNotInviteAClickIsAllowed()
+    {
+        var shown = Valid();
+        shown["storyboard"]![1]!["frame"] = "карточка товара на маркетплейсе, панель поиска находит совпадение, окно приложения с уведомлением";
+        var chat = new FakeChatClient(shown.ToJsonString());
+        var (stage, _) = Create(chat);
+
+        var result = await stage.RunAsync(Facts, Brief, Script, "9x16", "run-script", Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+    }
+
+    [Fact]
+    public async Task HeroObjectReachesThePromptAndStructureIsKnown()
+    {
+        var odd = Valid();
+        odd["structure"] = "slides";
+        var good = Valid();
+        good["structure"] = "scenes";
+        var chat = new FakeChatClient(odd.ToJsonString(), good.ToJsonString());
+        var (stage, _) = Create(chat);
+
+        var result = await stage.RunAsync(Facts, Brief, Script, "9x16", "run-script", Model, hero: new HeroObject("лист фикуса", ["зелёный", "жёлтый", "снова зелёный"]));
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Equal("scenes", result.Value!.Structure);
+        Assert.Contains("лист фикуса", chat.Calls[0].Messages[0].Text);
+        Assert.Contains("/structure", chat.Calls[1].Messages[2].Text);
     }
 
     [Fact]

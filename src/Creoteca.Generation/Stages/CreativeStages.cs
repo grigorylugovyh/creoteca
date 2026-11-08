@@ -49,7 +49,11 @@ public sealed record Brief(
     public string? RequiredCallToAction => CallToAction is { Required: true, ButtonText: { Length: > 0 } text } ? text : null;
 }
 
-public sealed record Concept(string Id, string Title, string Approach, string Hook, string Structure, string WhyItWorks, string? HookText = null, string? PainVisual = null);
+public sealed record ConceptLine(string Text, bool Short);
+
+public sealed record HeroObject(string Object, List<string> States);
+
+public sealed record Concept(string Id, string Title, string Approach, string Hook, string Structure, string WhyItWorks, string? HookText = null, string? PainVisual = null, List<ConceptLine>? Lines = null, HeroObject? Hero = null);
 
 public sealed record ConceptSet(List<Concept> Concepts);
 
@@ -321,10 +325,15 @@ public sealed class ConceptsStage(StageRunner runner, PromptRegistry prompts)
             prompts.Latest("shared", "fix"),
             Temperature: 0.9,
             Schema: Schemas.Load(prompt.SchemaOr("concepts")));
-        return await runner.RunAsync(call, Check);
+        var factsText = FactCheck.FactsText(facts);
+        return await runner.RunAsync(call, reply => Check(reply, factsText));
     }
 
-    static StageCheck<ConceptSet> Check(string reply)
+    public const int ShortSeconds = 15;
+    const int LongSeconds = 30;
+    const int MaxLineWords = 8;
+
+    static StageCheck<ConceptSet> Check(string reply, string facts)
     {
         var parsed = JsonReply.Parse<ConceptSet>(reply);
         if (parsed.Error is not null)
@@ -349,9 +358,38 @@ public sealed class ConceptsStage(StageRunner runner, PromptRegistry prompts)
                 errors.Add($"/concepts/{i}/hook: must not be empty");
             if (concepts[i].HookText is { } hookText && QualityRules.Words(hookText) > BriefStage.MaxHookWords)
                 errors.Add($"/concepts/{i}/hookText: {QualityRules.Words(hookText)} words, keep the first frame to {BriefStage.MaxHookWords} words");
+            if (concepts[i].Lines is { } lines)
+                CheckLines(lines, concepts[i], $"/concepts/{i}", facts, errors);
+            if (concepts[i].Hero is { } hero && (string.IsNullOrWhiteSpace(hero.Object) || (hero.States?.Count ?? 0) < 2))
+                errors.Add($"/concepts/{i}/hero: name one object that carries the story and at least 2 states it goes through with the plot, such as a leaf: green, yellow, green again");
         }
         return new(parsed.Value, errors);
     }
+
+    static void CheckLines(List<ConceptLine> lines, Concept concept, string path, string facts, List<string> errors)
+    {
+        if (lines.Count is < 4 or > 9)
+            errors.Add($"{path}/lines: give 4..9 screen lines, got {lines.Count}");
+        for (var k = 0; k < lines.Count; k++)
+        {
+            if (QualityRules.Words(lines[k].Text) > MaxLineWords)
+                errors.Add($"{path}/lines/{k}: {QualityRules.Words(lines[k].Text)} words, a screen line has at most {MaxLineWords}");
+            FactCheck.Check(lines[k].Text, $"{path}/lines/{k}", facts, errors);
+        }
+        if (lines.Count > 0 && concept.HookText is { } hook && Verbatim.Normalize(lines[0].Text) != Verbatim.Normalize(hook))
+            errors.Add($"{path}/lines/0: the first line is the first frame, it must be \"{hook}\"");
+        if (lines.Count > 0 && !lines[0].Short)
+            errors.Add($"{path}/lines/0: the first frame is in every version, mark it short");
+        var shortNeeded = lines.Where(l => l.Short).Sum(l => QualityRules.BeatSeconds(l.Text));
+        if (shortNeeded > ShortSeconds)
+            errors.Add($"{path}/lines: the lines marked short need {QualityRules.Seconds(shortNeeded)} s to read, the {ShortSeconds} s version has {ShortSeconds}; mark fewer lines short or shorten them");
+        var allNeeded = lines.Sum(l => QualityRules.BeatSeconds(l.Text));
+        if (allNeeded > LongSeconds)
+            errors.Add($"{path}/lines: all lines need {QualityRules.Seconds(allNeeded)} s to read, the {LongSeconds} s version has {LongSeconds}; drop or shorten lines");
+    }
+
+    public static List<string> LinesFor(Concept concept, int duration) =>
+        [.. (concept.Lines ?? []).Where(l => duration > ShortSeconds || l.Short).Select(l => l.Text)];
 }
 
 public sealed partial class ScriptStage(StageRunner runner, PromptRegistry prompts)
@@ -459,6 +497,8 @@ public sealed partial class ScriptStage(StageRunner runner, PromptRegistry promp
         var errors = new List<string>();
         if (script.ConceptId != concept.Id)
             errors.Add($"/conceptId: must be \"{concept.Id}\"");
+        if (ConceptsStage.LinesFor(concept, target) is { Count: > 0 } lines && !steps.Select(st => Verbatim.Normalize(st.ScreenText ?? "")).SequenceEqual(lines.Select(Verbatim.Normalize)))
+            errors.Add($"/steps: the concept fixes what is on screen; make one step per line, in this order, with screenText exactly the line: {string.Join(" | ", lines)}");
         if (steps.Count is < 3 or > 12)
             errors.Add($"/steps: must contain 3..12 steps, got {steps.Count}");
 

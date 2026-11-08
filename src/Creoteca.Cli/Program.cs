@@ -107,7 +107,7 @@ static async Task<int> Creative(IConfiguration config, string[] args, string sta
         {
             var r = await new DirectionStage(runner, prompts).RunAsync(
                 runs.LoadInput<SiteFacts>(sourceRun, "facts"), runs.LoadInput<Brief>(sourceRun, "brief"), runs.LoadOutput<VideoScript>(sourceRun), Option(args, "--format") ?? "9x16", sourceRun, model ?? stageModels[DirectionStage.StageName],
-                duration: int.Parse(durationArg ?? runs.LoadInput<int>(sourceRun, "targetDuration").ToString()), wishes: Option(args, "--wishes"));
+                duration: int.Parse(durationArg ?? runs.LoadInput<int>(sourceRun, "targetDuration").ToString()), wishes: Option(args, "--wishes"), hero: runs.LoadInput<Concept>(sourceRun, "concept").Hero);
             result = (r.Success, r.RunId, r.Cost, r.Errors, r.Value);
             break;
         }

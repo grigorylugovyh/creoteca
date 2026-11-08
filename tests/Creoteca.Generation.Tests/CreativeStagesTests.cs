@@ -590,6 +590,44 @@ public class CreativeStagesTests
         Assert.Contains("/concepts", chat.Calls[1].Messages[2].Text);
     }
 
+    const string ConceptLines = """[{"text":"Растения погибают?","short":true},{"text":"Подберём растение под ваш подоконник","short":true},{"text":"Доставка за 2 часа","short":false},{"text":"Гарантия 30 дней","short":true},{"text":"Подобрать растение","short":true}]""";
+
+    const string ConceptHero = """{"object":"лист фикуса","states":["зелёный","жёлтый","снова зелёный"]}""";
+
+    static string LinedConcepts(string lines = ConceptLines, string hero = ConceptHero) =>
+        Concepts(3).Replace("\"whyItWorks\":\"Потому что 1\"", "\"whyItWorks\":\"Потому что 1\",\"lines\":" + lines + ",\"hero\":" + hero);
+
+    [Fact]
+    public async Task ConceptLinesFitTheShortVideoAndTheHeroChangesState()
+    {
+        var crowded = "[" + string.Join(",", Enumerable.Range(0, 8).Select(i => "{\"text\":\"Растения погибают у вас каждый раз\",\"short\":true}")) + ",{\"text\":\"Скидка 70% на всё\",\"short\":true}]";
+        var chat = new FakeChatClient(LinedConcepts(crowded, """{"object":"лист","states":["зелёный"]}"""), LinedConcepts());
+
+        var result = await new ConceptsStage(Runner(chat), Prompts).RunAsync(Facts, ParsedBrief, "run-brief", Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        var fix = chat.Calls[1].Messages[2].Text!;
+        Assert.Contains("/concepts/0/lines: ", fix);
+        Assert.Contains("/concepts/0/lines/8", fix);
+        Assert.Contains("/concepts/0/hero", fix);
+        Assert.Equal(["зелёный", "жёлтый", "снова зелёный"], result.Value!.Concepts[0].Hero!.States);
+    }
+
+    [Theory]
+    [InlineData(15, true)]
+    [InlineData(30, false)]
+    public async Task ScriptShowsTheConceptLinesForItsDuration(int duration, bool fits)
+    {
+        var concept = JsonReply.Parse<ConceptSet>(LinedConcepts()).Value!.Concepts[0] with { Id = "concept-2" };
+        var chat = new FakeChatClient(Script(lastDuration: duration - 11), Script(lastDuration: duration - 11), Script(lastDuration: duration - 11));
+
+        var result = await new ScriptStage(Runner(chat), Prompts).RunAsync(Facts, ParsedBrief, concept, duration, "run-concepts", Model);
+
+        Assert.Equal(fits, chat.Calls.Count == 1);
+        if (!fits)
+            Assert.Contains("Доставка за 2 часа", chat.Calls[1].Messages[2].Text);
+    }
+
     [Fact]
     public async Task ConceptsMustDiffer()
     {

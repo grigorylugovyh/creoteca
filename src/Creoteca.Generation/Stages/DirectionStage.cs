@@ -36,7 +36,8 @@ public sealed record CreativeDirection(
     string Signature,
     List<DirectionDevice> Devices,
     List<StoryboardFrame> Storyboard,
-    string? Rhythm = null);
+    string? Rhythm = null,
+    string? Structure = null);
 
 public static partial class DeviceCatalog
 {
@@ -80,7 +81,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
 
     public static readonly string[] Fonts = ["Inter", "Manrope", "Golos Text", "Onest", "Montserrat", "PT Serif", "Unbounded", "Oswald", "Comfortaa", "Cormorant Garamond", "Playfair Display"];
 
-    public async Task<StageResult<CreativeDirection>> RunAsync(SiteFacts facts, Brief brief, VideoScript script, string format, string sourceRunId, string model, PromptTemplate? prompt = null, int duration = 15, string? wishes = null)
+    public async Task<StageResult<CreativeDirection>> RunAsync(SiteFacts facts, Brief brief, VideoScript script, string format, string sourceRunId, string model, PromptTemplate? prompt = null, int duration = 15, string? wishes = null, HeroObject? hero = null)
     {
         var needed = script.Steps.Sum(s => QualityRules.BeatSeconds(s.ScreenText));
         if (needed > duration)
@@ -106,9 +107,10 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
                 ["devices"] = devices,
                 ["maxDevices"] = MaxDevices.ToString(),
                 ["wishes"] = string.IsNullOrWhiteSpace(wishes) ? "нет" : wishes,
+                ["hero"] = hero is null ? "не задан: выбери сам один предмет, который несёт сюжет" : $"{hero.Object}: {string.Join(" → ", hero.States)}",
             },
             model,
-            new { sourceRun = sourceRunId, format, duration, script, brief, facts, wishes },
+            new { sourceRun = sourceRunId, format, duration, script, brief, facts, wishes, hero },
             prompts.Latest("shared", "fix"),
             Temperature: 0.9,
             Schema: Schemas.Load(prompt.SchemaOr("direction")),
@@ -135,6 +137,8 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
         if (direction.Palette is { Accent: { } accent } && Hex().IsMatch(accent) && Saturation(accent) < MinAccentSaturation && !string.Equals(accent, brandAccent, StringComparison.OrdinalIgnoreCase))
             errors.Add($"/palette/accent: {accent} is grey; the accent must be a saturated color that draws the eye, taken from the brand or the product world");
 
+        if (direction.Structure is { } structure && structure is not ("scenes" or "one-scene"))
+            errors.Add($"/structure: \"{structure}\" must be \"scenes\" or \"one-scene\"");
         if (!Fonts.Contains(direction.Fonts?.Heading))
             errors.Add($"/fonts/heading: \"{direction.Fonts?.Heading}\" is not available, choose from: {string.Join(", ", Fonts)}");
         if (!Fonts.Contains(direction.Fonts?.Body))
@@ -174,7 +178,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
         }
         foreach (var (path, text) in texts)
             if (text is not null && Interface().Match(text) is { Success: true } match)
-                errors.Add($"{path}: mentions \"{match.Value}\"; ad platforms reject interface elements (buttons, cursors, checkboxes, switches, app windows) as clickbait, show the idea with objects, people and type instead");
+                errors.Add($"{path}: mentions \"{match.Value}\"; buttons, cursors and checkboxes invite a click, ad platforms reject them as clickbait; product cards, panels, screens and feeds are fine, but nothing that asks to be pressed");
         foreach (var (path, text) in texts)
             if (text is not null && Condition().Match(text) is { Success: true } match)
                 errors.Add($"{path}: \"{match.Value}\" sets a condition outside the video; work only with the facts of the brief and the site, missing facts already wait for the user in the brief's missing list");
@@ -236,7 +240,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
         return max == min ? 0 : (max - min) / (1 - Math.Abs(2 * lightness - 1));
     }
 
-    [GeneratedRegex(@"(?i)(кнопк\w*|курсор\w*|чекбокс\w*|переключател\w*|ползун\w*|интерфейс\w*|уведомлени\w*|(окн|экран)\w* приложени\w*)")]
+    [GeneratedRegex(@"(?i)(кнопк\w*|курсор\w*|чекбокс\w*)")]
     private static partial Regex Interface();
 
     [GeneratedRegex(@"(?i)(уточнить|уточните|согласовать|согласуйте|не допуска\w*|до получения|перед производством|перед публикацией)")]

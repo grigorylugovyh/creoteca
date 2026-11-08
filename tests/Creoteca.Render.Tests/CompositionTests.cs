@@ -188,6 +188,33 @@ public class CompositionTests
             ("brand", "Рисовый кот", 5.4, 15))));
 
     [Fact]
+    public void FinalCardMayHoldStillButTheMiddleMayNot()
+    {
+        var frames = Enumerable.Range(0, 60).Select(i => i * CompositionLinter.Step).Select(t => (t, t < 11.5 ? $"move-{t}" : "final")).ToList();
+        Assert.Empty(CompositionLinter.Frozen(frames, 15));
+
+        var stuck = frames.Select(f => (f.t, f.t is >= 5 and < 7 ? "middle" : f.Item2)).ToList();
+        Assert.Equal("composition.frozen", Assert.Single(CompositionLinter.Frozen(stuck, 15)).Code);
+    }
+
+    [Theory]
+    [InlineData("полный цикл", false)]
+    [InlineData("120 заданий", true)]
+    public async Task KickerMayBeSmallUnlessItCarriesANumber(string text, bool small)
+    {
+        var sample = Sample();
+        var kicker = sample with
+        {
+            Html = sample.Html + $"<div class=\"kick\" data-id=\"kick\" data-role=\"kicker\">{text}</div>",
+            Css = sample.Css + ".kick { left: 108px; top: 1500px; font: 500 30px/1 \"Manrope\", sans-serif; color: #F4EFE6; }",
+        };
+
+        var errors = await Lint(kicker);
+
+        Assert.Equal(small, errors.Any(e => e.Code == "text.small" && e.Path == "#kick"));
+    }
+
+    [Fact]
     public async Task SampleCompositionPassesLinter()
     {
         Assert.Empty(await Lint(Sample()));

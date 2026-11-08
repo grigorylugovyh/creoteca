@@ -42,6 +42,8 @@ public static class CompositionLinter
     const double MinSustainedSeconds = 1;
     const double MaxEmptySeconds = 1;
     const double QueueTolerance = 1;
+    const double FinalHoldSeconds = 3.5;
+    const double MinKickerFont = 28;
 
     public static double MinFontSize(RenderTarget target) => 40.0 * target.Width / 1080;
 
@@ -203,8 +205,10 @@ public static class CompositionLinter
         {
             var samples = frames.Select(f => (f.Time, Text: f.Texts.FirstOrDefault(t => t.Id == id))).ToList();
             var largest = samples.Max(s => s.Text?.FontSize ?? 0);
-            if (largest < minFont)
-                errors.Add(new($"#{id}", "text.small", $"text is {Seconds(largest)} px at most, it must be at least {Seconds(minFont)} px to be read on a phone"));
+            var kicker = samples.FirstOrDefault(s => s.Text is not null).Text is { Role: "kicker" } label && !label.Text.Any(char.IsDigit);
+            var limit = kicker ? MinKickerFont * target.Width / 1080 : minFont;
+            if (largest < limit)
+                errors.Add(new($"#{id}", "text.small", $"text is {Seconds(largest)} px at most, it must be at least {Seconds(limit)} px to be read on a phone{(kicker ? "" : "; only a kicker (data-role=\"kicker\") without numbers may be as small as " + Seconds(MinKickerFont * target.Width / 1080) + " px")}"));
 
             var run = 0;
             foreach (var (time, text) in samples)
@@ -323,29 +327,37 @@ public static class CompositionLinter
         return errors;
     }
 
+    public static List<ValidationError> Frozen(IReadOnlyList<(double Time, string Signature)> frames, double duration)
+    {
+        var errors = new List<ValidationError>();
+        var since = 0.0;
+        for (var i = 1; i < frames.Count; i++)
+        {
+            if (frames[i].Signature != frames[i - 1].Signature)
+            {
+                since = frames[i].Time;
+                continue;
+            }
+            if (since >= duration - FinalHoldSeconds - 1e-6 || frames[i].Time - since < MaxFrozenSeconds - 1e-6)
+                continue;
+            errors.Add(new("timeline", "composition.frozen", $"from {Seconds(since)} s to {Seconds(frames[i].Time)} s nothing moves; keep the frame alive with a slow drift, a zoom on the photo or a small motion of the motif; only the final card in the last {Seconds(FinalHoldSeconds)} s may stand still"));
+            while (i + 1 < frames.Count && frames[i + 1].Signature == frames[i].Signature)
+                i++;
+        }
+        return errors;
+    }
+
     static async Task<List<ValidationError>> LintPixelsAsync(PlayerSession session, IReadOnlyList<(double Time, IReadOnlyList<FrameText> Texts)> frames)
     {
         var errors = new List<ValidationError>();
         var runs = new Dictionary<string, int>();
-        string? previous = null;
-        var frozenSince = 0.0;
-        var frozenReported = false;
+        var signatures = new List<(double Time, string Signature)>();
         for (var i = 0; i < frames.Count; i++)
         {
             var (time, texts) = frames[i];
             await session.SeekAsync(time);
             var signature = await session.EvaluateAsync<string>("() => window.__creoteca.signature()");
-            if (signature != previous)
-            {
-                frozenSince = time;
-                frozenReported = false;
-            }
-            else if (!frozenReported && time - frozenSince >= MaxFrozenSeconds - 1e-6)
-            {
-                errors.Add(new("timeline", "composition.frozen", $"from {Seconds(frozenSince)} s to {Seconds(time)} s nothing moves; keep the frame alive with a slow drift, a zoom on the photo or a small motion of the motif"));
-                frozenReported = true;
-            }
-            previous = signature;
+            signatures.Add((time, signature));
             if (i % ContrastEvery != 0)
                 continue;
 
@@ -380,6 +392,7 @@ public static class CompositionLinter
             foreach (var id in runs.Where(r => r.Value > 0 && !low.Contains(r.Key)).Select(r => r.Key).ToList())
                 runs[id] = 0;
         }
+        errors.InsertRange(0, Frozen(signatures, session.Target.Duration));
         return errors;
     }
 

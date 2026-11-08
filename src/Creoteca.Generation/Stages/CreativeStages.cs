@@ -326,14 +326,14 @@ public sealed class ConceptsStage(StageRunner runner, PromptRegistry prompts)
             Temperature: 0.9,
             Schema: Schemas.Load(prompt.SchemaOr("concepts")));
         var factsText = FactCheck.FactsText(facts);
-        return await runner.RunAsync(call, reply => Check(reply, factsText));
+        return await runner.RunAsync(call, reply => Check(reply, factsText, brief));
     }
 
     public const int ShortSeconds = 15;
     const int LongSeconds = 30;
     const int MaxLineWords = 8;
 
-    static StageCheck<ConceptSet> Check(string reply, string facts)
+    static StageCheck<ConceptSet> Check(string reply, string facts, Brief brief)
     {
         var parsed = JsonReply.Parse<ConceptSet>(reply);
         if (parsed.Error is not null)
@@ -359,15 +359,24 @@ public sealed class ConceptsStage(StageRunner runner, PromptRegistry prompts)
             if (concepts[i].HookText is { } hookText && QualityRules.Words(hookText) > BriefStage.MaxHookWords)
                 errors.Add($"/concepts/{i}/hookText: {QualityRules.Words(hookText)} words, keep the first frame to {BriefStage.MaxHookWords} words");
             if (concepts[i].Lines is { } lines)
-                CheckLines(lines, concepts[i], $"/concepts/{i}", facts, errors);
+                CheckLines(lines, concepts[i], $"/concepts/{i}", facts, brief, errors);
             if (concepts[i].Hero is { } hero && (string.IsNullOrWhiteSpace(hero.Object) || (hero.States?.Count ?? 0) < 2))
                 errors.Add($"/concepts/{i}/hero: name one object that carries the story and at least 2 states it goes through with the plot, such as a leaf: green, yellow, green again");
         }
         return new(parsed.Value, errors);
     }
 
-    static void CheckLines(List<ConceptLine> lines, Concept concept, string path, string facts, List<string> errors)
+    static void CheckLines(List<ConceptLine> lines, Concept concept, string path, string facts, Brief brief, List<string> errors)
     {
+        var shown = lines.Where(l => l.Short).Select(l => l.Text).ToList();
+        var lead = Verbatim.Numbers(brief.Lead?.Proof ?? "");
+        bool Early(IEnumerable<string> texts) => texts.Take(2).Any(t => lead.Any(n => Verbatim.Squeeze(t).Contains(n)));
+        if (lead.Count > 0 && (!Early(shown) || !Early(lines.Select(l => l.Text))))
+            errors.Add($"{path}/lines: put the lead proof \"{brief.Lead!.Proof}\" with its number in the first two short lines: it is the strongest reason to watch");
+        if (brief.MainOffer?.Terms is { Length: > 0 } terms && Verbatim.Numbers(terms).Except(shown.SelectMany(Verbatim.Numbers)).ToList() is { Count: > 0 } absent)
+            errors.Add($"{path}/lines: the offer line must show the price conditions \"{terms}\" with every number; missing: {string.Join(", ", absent)}");
+        if (brief.RequiredCallToAction is { } call && (shown.Count == 0 || !Verbatim.Normalize(shown[^1]).Contains(Verbatim.Normalize(call))))
+            errors.Add($"{path}/lines: the brief requires a call to action, end the short lines with \"{call}\"");
         if (lines.Count is < 4 or > 9)
             errors.Add($"{path}/lines: give 4..9 screen lines, got {lines.Count}");
         for (var k = 0; k < lines.Count; k++)

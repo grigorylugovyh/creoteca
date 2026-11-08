@@ -613,6 +613,18 @@ public class CreativeStagesTests
         Assert.Equal(["зелёный", "жёлтый", "снова зелёный"], result.Value!.Concepts[0].Hero!.States);
     }
 
+    [Fact]
+    public async Task ConceptLinesCarryTheLeadProofEarly()
+    {
+        var early = ConceptLines.Replace("Подберём растение под ваш подоконник", "Гарантия 30 дней на каждое растение");
+        var chat = new FakeChatClient(LinedConcepts(), LinedConcepts(early));
+
+        var result = await new ConceptsStage(Runner(chat), Prompts).RunAsync(Facts, LeadBrief, "run-brief", Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Contains("Гарантия 30 дней", chat.Calls[1].Messages[2].Text);
+    }
+
     [Theory]
     [InlineData(15, true)]
     [InlineData(30, false)]

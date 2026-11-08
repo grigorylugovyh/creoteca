@@ -10,7 +10,7 @@ public sealed record BriefProduct(string Name, string Description);
 
 public sealed record BriefOffer(string Text, decimal? Price, string? Currency, string? Terms = null);
 
-public sealed record Avatar(string Who, string Situation, string MainPain, List<string> Hooks);
+public sealed record Avatar(string Who, string Situation, string MainPain, List<string> Hooks, string? HookStyle = null);
 
 public sealed record CallToAction(string Action, string ButtonText, bool Required = false);
 
@@ -140,7 +140,7 @@ public sealed partial class BriefStage(StageRunner runner, PromptRegistry prompt
                 return check with { Value = check.Value with { Avatar = check.Value.Avatar with { Hooks = [.. hooks.Where((_, i) => failures.All(f => f.Index != i))] } } };
             return check with
             {
-                Errors = [.. failures.Select(f => $"/avatar/hooks/{f.Index}: a viewer who knows nothing about the site reads \"{f.Reading.Hook}\" as \"{f.Reading.About}\", offer: \"{f.Reading.Offer}\" — {f.Verdict.Reason}; rewrite it as a situation the viewer recognizes plus a promise that solves this very situation")],
+                Errors = [.. failures.Select(f => $"/avatar/hooks/{f.Index}: a viewer who knows nothing about the site reads \"{f.Reading.Hook}\" as \"{f.Reading.About}\", offer: \"{f.Reading.Offer}\" — {f.Verdict.Reason}; {(check.Value.Avatar.HookStyle == "product" ? "rewrite it as what is offered plus its strongest fact" : "rewrite it as a situation the viewer recognizes plus a promise that solves this very situation")}")],
             };
         });
     }
@@ -200,7 +200,11 @@ public sealed partial class BriefStage(StageRunner runner, PromptRegistry prompt
         if (brief.MainOffer?.Terms is { Length: > 0 } terms && !haystack.Contains(Verbatim.Normalize(terms)))
             errors.Add($"/mainOffer/terms: \"{terms}\" is not in the site text or user materials word for word; copy the conditions exactly");
         Required(brief.Avatar?.Who, "/avatar/who");
-        Required(brief.Avatar?.MainPain, "/avatar/mainPain");
+        var product = brief.Avatar?.HookStyle == "product";
+        if (brief.Avatar?.HookStyle is { } style && style is not ("situation" or "product"))
+            errors.Add($"/avatar/hookStyle: \"{style}\" must be \"situation\" or \"product\"");
+        if (!product)
+            Required(brief.Avatar?.MainPain, "/avatar/mainPain");
         var hooks = brief.Avatar?.Hooks ?? [];
         if (hooks.Count is < 2 or > 5)
             errors.Add($"/avatar/hooks: give 2..5 hooks, got {hooks.Count}");
@@ -209,6 +213,8 @@ public sealed partial class BriefStage(StageRunner runner, PromptRegistry prompt
             if (QualityRules.Words(hooks[i]) > MaxHookWords)
                 errors.Add($"/avatar/hooks/{i}: {QualityRules.Words(hooks[i])} words, keep the hook to {MaxHookWords} words so the viewer reads it at once");
             FactCheck.Check(hooks[i], $"/avatar/hooks/{i}", facts, errors);
+            if (product && hooks[i].Contains('?'))
+                errors.Add($"/avatar/hooks/{i}: \"{hooks[i]}\" asks about a problem, but hookStyle is product: name what is offered and its strongest fact, such as \"Стрижка и укладка за 60 минут\"");
         }
         Required(brief.CallToAction?.Action, "/callToAction/action");
         Required(brief.CallToAction?.ButtonText, "/callToAction/buttonText");

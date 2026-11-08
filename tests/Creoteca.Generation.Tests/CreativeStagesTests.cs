@@ -469,6 +469,36 @@ public class CreativeStagesTests
         Assert.Contains("answers", chat.Calls[2].Messages[0].Text);
     }
 
+    static string ProductBrief(params string[] hooks) => LeadBriefJson
+        .Replace("\"hooks\": [\"Опять засохло растение?\", \"Листья желтеют?\", \"Цветы не живут у вас?\"]", "\"hooks\": [" + string.Join(", ", hooks.Select(h => $"\"{h}\"")) + "], \"hookStyle\": \"product\"");
+
+    [Fact]
+    public async Task ProductHooksAreNotCheckedForASituation()
+    {
+        var verdicts = HookVerdicts().Replace("\"understood\": true,", "\"understood\": true, \"answers\": false,");
+        var chat = new FakeChatClient(ProductBrief("Опять засохло растение?", "Листья желтеют?", "Цветы не живут у вас?").Replace("?", ""), HookReadings.Replace("?", ""), verdicts.Replace("?", ""));
+
+        var result = await new BriefStage(Runner(chat), Prompts).RunAsync(Facts, "run-ingest", Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Equal("product", result.Value!.Avatar!.HookStyle);
+        Assert.Equal(3, result.Value.Avatar.Hooks.Count);
+        Assert.Contains("product", chat.Calls[2].Messages[0].Text);
+    }
+
+    [Fact]
+    public async Task ProductHookDoesNotAskAboutAProblem()
+    {
+        var fixedBrief = ProductBrief("Опять засохло растение", "Листья желтеют", "Цветы не живут у вас");
+        var chat = new FakeChatClient(ProductBrief("Опять засохло растение?", "Листья желтеют", "Цветы не живут у вас"), fixedBrief, HookReadings.Replace("?", ""), HookVerdicts().Replace("?", ""));
+
+        await new BriefStage(Runner(chat), Prompts).RunAsync(Facts, "run-ingest", Model);
+
+        var fix = chat.Calls[1].Messages[2].Text!;
+        Assert.Contains("/avatar/hooks/0", fix);
+        Assert.DoesNotContain("/avatar/hooks/1", fix);
+    }
+
     [Fact]
     public async Task BriefIsSentBackWhenFewerThanTwoHooksAreUnderstood()
     {

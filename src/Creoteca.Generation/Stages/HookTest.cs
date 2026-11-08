@@ -33,7 +33,7 @@ public sealed class HookTest(StageRunner runner, PromptRegistry prompts)
             return [];
 
         var judge = prompts.Latest("hook-test", "judge");
-        var intent = new { product = brief.Product?.Description, audience = brief.Avatar?.Who, benefit = brief.Lead?.Benefit, offer = brief.MainOffer?.Text };
+        var intent = new { product = brief.Product?.Description, audience = brief.Avatar?.Who, benefit = brief.Lead?.Benefit, offer = brief.MainOffer?.Text, hookStyle = brief.Avatar?.HookStyle ?? "situation" };
         var verdict = await runner.RunAsync(new StageCall(
             StageName,
             judge,
@@ -51,7 +51,7 @@ public sealed class HookTest(StageRunner runner, PromptRegistry prompts)
             return [];
 
         return [.. hooks.Select((hook, i) => (Index: i, Reading: readings.Readings.First(r => r.Hook == hook), Verdict: verdicts.Verdicts.First(v => v.Hook == hook)))
-            .Where(x => !x.Verdict.Understood || !x.Verdict.Answers)];
+            .Where(x => !x.Verdict.Understood || !x.Verdict.Answers && brief.Avatar?.HookStyle != "product")];
     }
 
     static StageCheck<T> Check<T>(string reply, Func<T, IEnumerable<string>> hooksOf, IReadOnlyList<string> hooks) where T : class

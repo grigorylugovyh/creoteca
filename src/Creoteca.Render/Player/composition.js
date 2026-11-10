@@ -82,6 +82,8 @@
   function scrub(t) {
     try {
       master.seek(t, false);
+      for (const el of document.getElementById('stage').querySelectorAll('[style*="visibility"]'))
+        if (el.style.visibility === 'hidden' && el.style.opacity !== '0' && parseFloat(getComputedStyle(el).opacity) > 0) el.style.visibility = 'inherit';
     } catch (e) {
       const message = `at ${t.toFixed(2)} s: ${e.message || String(e)}`;
       if (!errors.some(x => x.code === 'composition.error' && x.message.endsWith(e.message || String(e)))) errors.push({ code: 'composition.error', message });
@@ -455,7 +457,8 @@
       y += node.offsetTop;
       node = node.offsetParent;
     }
-    return { placed: node === stage, x, y, width: el.offsetWidth, height: el.offsetHeight };
+    const visible = getComputedStyle(el).visibility === 'visible' ? opacityOf(el, stage) : 0;
+    return { placed: node === stage, x, y, width: el.offsetWidth, height: el.offsetHeight, visible };
   }
 
   window.__creoteca = { load, seek, inspect, textLayout, placement, motion, shapes, boxes, hideText, measure, sheet, errors: () => errors };

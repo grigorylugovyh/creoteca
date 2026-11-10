@@ -167,6 +167,19 @@ public class CompositionTests
         Assert.Empty(errors);
     }
 
+    [Fact]
+    public async Task FadeThenAutoAlphaDoesNotHideTheElementBeforeIt()
+    {
+        var sample = Sample();
+        var faded = sample with { Js = sample.Js + "Creative.timeline((tl) => { tl.to('.brand', { opacity: 0, duration: 0.4 }, 13.5); tl.set('.brand', { autoAlpha: 0 }, 14); });" };
+
+        await using var session = await Open(faded);
+
+        Assert.Contains(await session.InspectAsync(13), t => t.Id == "brand" && t.Opacity > 0.9);
+        Assert.Equal("visible", await session.EvaluateAsync<string>("() => getComputedStyle(document.querySelector('.brand')).visibility"));
+        Assert.DoesNotContain(await session.InspectAsync(14.5), t => t.Id == "brand" && t.Opacity > 0.1);
+    }
+
     public static TheoryData<string, string, string, string, string> Broken => new()
     {
         { "", "", "throw new Error('boom');", "composition.error", "js" },

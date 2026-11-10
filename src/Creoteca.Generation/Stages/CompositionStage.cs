@@ -118,8 +118,9 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
 
         await using var session = await PlayerSession.OpenCompositionAsync(composition, project, target);
         var frames = await CompositionLinter.SampleAsync(session);
-        var warnings = await PlanLayout.CheckAsync(session, PlanLayout.Placed(direction));
-        var errors = new List<string>();
+        var placement = await PlanLayout.CheckAsync(session, PlanLayout.Placed(direction));
+        var warnings = placement.Where(e => !e.Contains(" layout.visible ")).ToList();
+        var errors = placement.Where(e => e.Contains(" layout.visible ")).ToList();
         foreach (var e in await CompositionLinter.LintAsync(session, composition, frames))
             (VisualDefects.Contains(e.Code) ? warnings : errors).Add($"{e.Path}: {e.Code} {e.Message}");
         var notes = new List<string>();

@@ -35,8 +35,11 @@ public static class PlanLayout
         var errors = new List<string>();
         foreach (var e in placed)
         {
-            var at = await session.PlacementAsync(e.Id, e.Enter.At + e.Enter.Duration);
+            var shown = e.Enter.At + e.Enter.Duration + 0.1;
+            var at = await session.PlacementAsync(e.Id, e.Exit is { } exit ? Math.Min(shown, (e.Enter.At + e.Enter.Duration + exit.At) / 2) : shown);
             var box = e.Box!;
+            if (at is { Visible: < 0.5 })
+                errors.Add($"#{e.Id}: layout.visible #{e.Id} is invisible at {N(shown)} s (opacity {N(at.Visible)}), the plan shows it from {N(e.Enter.At)} s; check that its tweens end visible and that no autoAlpha or visibility setting hides it before it leaves");
             if (at is null)
                 errors.Add($"#{e.Id}: layout.box the plan element #{e.Id} is missing; put an element with data-id=\"{e.Id}\" in the html");
             else if (at.Placed && (Math.Abs(at.X - box.X) > Tolerance || Math.Abs(at.Y - box.Y) > Tolerance || Math.Abs(at.Width - box.W) > Tolerance || Math.Abs(at.Height - box.H) > Tolerance))

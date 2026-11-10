@@ -233,6 +233,19 @@ public class CompositionStageTests
     }
 
     [Fact]
+    public async Task PlanElementHiddenWhenThePlanShowsItIsSentBack()
+    {
+        var hidden = Reply(js: "Creative.timeline((tl) => { tl.set('[data-id=\"hook\"]', { autoAlpha: 0 }, 0); });");
+        var chat = new FakeChatClient(hidden, Reply());
+        var (stage, _) = Create(chat);
+        var direction = Direction() with { Elements = [Placed("hook", "Листья желтеют?", new(120, 420, 800, 240), 90, 3)] };
+
+        await stage.RunAsync(Facts, Brief, Script, Target, "run-direction", Model, direction: direction);
+
+        Assert.Contains("layout.visible", chat.Calls[1].Messages[2].Text);
+    }
+
+    [Fact]
     public async Task PlanElementNestedOffItsBoxIsSentBack()
     {
         var nested = Reply("<div class=\"holder\"><div class=\"tag\" data-id=\"tag\">Подобрать</div></div>", ".holder { position: absolute; left: 300px; top: 1000px; width: 500px; height: 200px; }");

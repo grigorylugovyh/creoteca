@@ -219,7 +219,7 @@ public sealed record ElementBox(int Key, string Target, double X, double Y, doub
 
 public sealed record TextSpec(string Text, string Family, int Weight, double Size, double Width, double LineHeight);
 
-public sealed record Placement(bool Placed, double X, double Y, double Width, double Height);
+public sealed record Placement(bool Placed, double X, double Y, double Width, double Height, double Visible = 1);
 
 public sealed record TextLayout(int Lines, double Height, double Width);
 

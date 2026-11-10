@@ -86,6 +86,8 @@ public class CompositionStageTests
         Assert.Contains("Листья желтеют?", prompt);
         Assert.Contains("assets/photo-greenhouse.jpg", prompt);
         Assert.Contains("x 108–864", prompt);
+        Assert.Contains(Creoteca.Render.Validation.HardRules.Text(Creoteca.Render.Validation.HardRules.Composition(Target)), prompt);
+        Assert.DoesNotContain("90–160 px", prompt);
         Assert.NotNull(chat.Calls[0].Options!.MaxOutputTokens);
         var raw = Assert.IsType<OpenAI.Chat.ChatCompletionOptions>(chat.Calls[0].Options!.RawRepresentationFactory!(chat));
         Assert.Equal(OpenAI.Chat.ChatReasoningEffortLevel.Low, raw.ReasoningEffortLevel);

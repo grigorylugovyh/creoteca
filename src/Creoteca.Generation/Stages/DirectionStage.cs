@@ -22,8 +22,10 @@ public sealed record PlanMove(double At, string How, double Duration, double? Dx
 
 public sealed record PlanChange(double At, string What, PlanBox? Box = null, double? Duration = null);
 
+public sealed record PlanGap(double From, double To);
+
 public sealed record PlanElement(string Id, string What, string Purpose, string? Place, PlanMove Enter, PlanMove? Exit = null, List<PlanChange>? Changes = null, string? Text = null, string? Highlights = null,
-    PlanBox? Box = null, string? Role = null, string? Font = null, double? FontSize = null, int? MaxLines = null, int? Layer = null);
+    PlanBox? Box = null, string? Role = null, string? Font = null, double? FontSize = null, int? MaxLines = null, int? Layer = null, List<PlanGap>? Gaps = null);
 
 public sealed record StoryboardFrame(
     string StepId,
@@ -141,12 +143,14 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
                 ["assets"] = JsonSerializer.Serialize(facts.Assets.Where(x => x.Role != "logo").Select(x => new { x.Id, x.Kind, x.Description, x.Alt, x.Width, x.Height, x.Risk }), PromptJson.Options),
                 ["schema"] = prompt.Format == "json-text" ? JsonSerializer.Serialize(Schemas.Load(prompt.SchemaOr("direction"))) : "",
                 ["frame"] = target is null ? format : $"{target.Width}×{target.Height}",
-                ["safe"] = target is null ? "площадки" : SafeZone(target),
+                ["safe"] = target is null ? "площадки" : Creoteca.Render.Validation.HardRules.SafeZone(target),
+                ["rules"] = target is null ? "" : Creoteca.Render.Validation.HardRules.Text(Creoteca.Render.Validation.HardRules.Plan(target)),
                 ["minFont"] = Px(40.0 * (target?.Width ?? 1080) / 1080),
                 ["minKicker"] = Px(28.0 * (target?.Width ?? 1080) / 1080),
                 ["minOffer"] = Px(44.0 * (target?.Width ?? 1080) / 1080),
                 ["lineHeight"] = PlanGeometry.LineHeight.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 ["adFormat"] = adFormat is null ? "не задан" : DeviceCatalog.Sections(prompts.Latest("shared", "formats").Body, [adFormat]),
+                ["numbers"] = string.Join("\n", Numbers(brief, script).Select(n => $"- {n}")),
                 ["hero"] = hero is null ? "не задан: выбери сам один предмет, который несёт сюжет" : $"{hero.Object}: {string.Join(" → ", hero.States)}",
             },
             model,
@@ -199,6 +203,8 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
                 return (check with { Errors = [.. elements.Select((e, k) => (e, k)).Where(x => x.e.Box is null).Select(x => $"/elements/{x.k}/box: give the box x, y, w, h of #{x.e.Id} in px")] }, false);
             if (!PlanGeometry.Placed(elements))
                 return (check, false);
+            var repairs = new List<string>();
+            elements = PlanGeometry.Repair(elements, target, repairs);
             var specs = PlanGeometry.Specs(elements, check.Value.Fonts);
             var layouts = new Dictionary<int, Creoteca.Render.Capture.TextLayout>();
             if (specs.Count > 0)
@@ -207,7 +213,23 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
                 var measured = await session.TextLayoutAsync([.. specs.Select(s => s.Spec)]);
                 for (var i = 0; i < specs.Count; i++)
                     layouts[specs[i].Index] = measured[i];
+                var smaller = specs.Where(x => !PlanGeometry.Fits(elements[x.Index], layouts[x.Index]))
+                    .SelectMany(x => SmallerFonts(elements[x.Index], target).Select(size => (x.Index, Size: size, Spec: x.Spec with { Size = size }))).ToList();
+                if (smaller.Count > 0)
+                {
+                    var tried = await session.TextLayoutAsync([.. smaller.Select(x => x.Spec)]);
+                    foreach (var group in smaller.Select((x, i) => (x.Index, x.Size, Layout: tried[i])).GroupBy(x => x.Index))
+                        if (group.FirstOrDefault(x => PlanGeometry.Fits(elements[x.Index], x.Layout)) is { Layout: not null } fit)
+                        {
+                            repairs.Add($"#{elements[fit.Index].Id}: font {elements[fit.Index].FontSize} px → {fit.Size} px to fit its box");
+                            elements[fit.Index] = elements[fit.Index] with { FontSize = fit.Size };
+                            layouts[fit.Index] = fit.Layout;
+                        }
+                }
             }
+            if (repairs.Count > 0)
+                File.WriteAllText(Path.Combine(run.Directory, $"repairs-{attempt}.txt"), string.Join("\n", repairs));
+            check = check with { Value = check.Value with { Elements = elements } };
             var errors = PlanGeometry.Check(elements, target, duration, layouts);
             if (errors.Count > 0)
                 return (check with { Errors = errors }, false);
@@ -357,8 +379,29 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
 
     static int Words(VideoScript script, string stepId) => QualityRules.Words(script.Steps.FirstOrDefault(s => s.Id == stepId)?.ScreenText);
 
-    public static string SafeZone(Creoteca.Render.Capture.RenderTarget target) =>
-        $"x {Px(target.Width * target.SafeInsets.Left)}–{Px(target.Width * (1 - target.SafeInsets.Right))}, y {Px(target.Height * target.SafeInsets.Top)}–{Px(target.Height * (1 - target.SafeInsets.Bottom))}";
+    static IEnumerable<string> Numbers(Brief brief, VideoScript script)
+    {
+        var strings = new List<string>();
+        void Walk(System.Text.Json.Nodes.JsonNode? node)
+        {
+            if (node is System.Text.Json.Nodes.JsonObject o)
+                foreach (var (_, child) in o) Walk(child);
+            else if (node is System.Text.Json.Nodes.JsonArray a)
+                foreach (var child in a) Walk(child);
+            else if (node is System.Text.Json.Nodes.JsonValue v && v.TryGetValue<string>(out var text))
+                strings.Add(text);
+        }
+        Walk(JsonSerializer.SerializeToNode(brief, PromptJson.Options));
+        return script.Steps.Select(s => s.ScreenText ?? "").Concat(strings).Where(t => t.Any(char.IsDigit)).Select(t => t.Trim()).Distinct();
+    }
+
+    static IEnumerable<double> SmallerFonts(PlanElement e, Creoteca.Render.Capture.RenderTarget target)
+    {
+        var minimum = Math.Ceiling(PlanGeometry.MinimumFont(e, target));
+        for (var size = Math.Floor(e.FontSize!.Value) - 2; size > minimum; size -= 2)
+            yield return size;
+        yield return minimum;
+    }
 
     static string Px(double value) => Math.Round(value).ToString(System.Globalization.CultureInfo.InvariantCulture);
 

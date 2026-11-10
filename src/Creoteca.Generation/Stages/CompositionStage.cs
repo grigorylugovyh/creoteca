@@ -20,7 +20,7 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
     public const int MaxOutputTokens = 64000;
     public const int MaxFixAttempts = 1;
     static readonly HashSet<string> VisualDefects = ["text.covered", "text.clipped", "text.overlap", "text.contrast", "text.wrap", "shape.attr"];
-    const double FinaleSeconds = 2;
+    const double FinaleSeconds = Creoteca.Render.Validation.HardRules.FinaleSeconds;
     const double VisibleOpacity = 0.95;
     const int MaxPhotos = 6;
     const double MinShownWords = 0.8;
@@ -64,6 +64,7 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
                 ["duration"] = Number(target.Duration),
                 ["safe"] = $"x {Number(safe.Left)}–{Number(safe.Right)}, y {Number(safe.Top)}–{Number(safe.Bottom)}",
                 ["minFont"] = Number(CompositionLinter.MinFontSize(target)),
+                ["rules"] = HardRules.Text(HardRules.Composition(target)),
                 ["direction"] = direction is null ? "" : JsonSerializer.Serialize(direction, PromptJson.Options),
                 ["layout"] = PlanLayout.Css(direction) is { Length: > 0 } layout ? layout : "нет",
                 ["devices"] = direction is null ? "" : DeviceCatalog.Sections(prompts.Latest("shared", "devices").Body, direction.Devices.Select(d => d.Id)),

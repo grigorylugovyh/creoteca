@@ -4,7 +4,7 @@ namespace Creoteca.Generation.Stages;
 
 public static class QualityRules
 {
-    public const double WordsPerSecond = 3;
+    public const double WordsPerSecond = Creoteca.Render.Validation.HardRules.WordsPerSecond;
     public const double MinSceneSeconds = 1.5;
     public const double TransitionSeconds = 0.5;
     public const double MinBeatSeconds = 1;

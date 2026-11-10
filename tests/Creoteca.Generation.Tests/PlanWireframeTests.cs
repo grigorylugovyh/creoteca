@@ -23,7 +23,7 @@ public class PlanWireframeTests
         [new("step-1", "вопрос", "растворение", 0, 5), new("step-2", "фото", "финал", 5, 15)],
         Elements:
         [
-            new("hook", "вопрос", "ситуация", null, new(0, "стоит", 0), new(4, "растворяется", 0.3), Text: "Листья желтеют?", Box: new(120, 400, 800, 200), Font: "heading", FontSize: 80, MaxLines: 2, Layer: 3),
+            new("hook", "вопрос", "ситуация", null, new(0, "стоит", 0), new(4, "растворяется", 0.3), Text: "Листья желтеют?", Box: new(120, 400, 800, 200), Font: "heading", FontSize: 80, MaxLines: 2, Layer: 3, Gaps: [new(2, 3)]),
             new("photo", "фото оранжереи image-2", "доказательство", null, new(5, "проявляется", 0.5), Box: new(120, 700, 840, 600), Layer: 1),
             new("leaf", "нарисованный лист", "мотив", null, new(5, "проявляется", 0.5), Box: new(700, 400, 200, 200), Layer: 2),
         ]);
@@ -41,6 +41,8 @@ public class PlanWireframeTests
         Assert.Equal(1, await session.EvaluateAsync<int>("() => document.querySelectorAll('[data-id=photo] img').length"));
         Assert.True(File.Exists(Path.Combine(project, "assets", "photo-greenhouse.jpg")));
         Assert.Equal(0, (await session.PlacementAsync("leaf", 6))!.X - 700, 1);
+        Assert.DoesNotContain((await session.InspectAsync(2.5)), t => t.Id == "hook" && t.Opacity > 0.1);
+        Assert.Contains((await session.InspectAsync(3.5)), t => t.Id == "hook" && t.Opacity > 0.9);
 
         var sheet = await PlanWireframe.SheetAsync(Direction, Facts, Target, project);
         Assert.True(sheet.Length > 1000);

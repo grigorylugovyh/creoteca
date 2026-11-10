@@ -9,23 +9,23 @@ public static class CompositionLinter
     public const double Step = 0.25;
     const double MotionStep = 0.1;
     const int MotionWindow = 3;
-    const double MaxSpeed = 0.5;
-    const double MaxZoom = 2;
+    const double MaxSpeed = HardRules.MaxSpeed;
+    const double MaxZoom = HardRules.MaxZoom;
     const double MinZoomArea = 0.01;
-    const double PulseGrowth = 1.25;
-    const double PulseSeconds = 1.2;
+    const double PulseGrowth = HardRules.PulseGrowth;
+    const double PulseSeconds = HardRules.PulseSeconds;
     public const int SustainedFrames = 3;
     const double VisibleOpacity = 0.95;
     const double Tolerance = 2;
     const double OverlapOpacity = 0.3;
     const double OverlapTolerance = 4;
-    const double MinContrast = 3;
+    const double MinContrast = HardRules.MinContrast;
     const int ContrastEvery = 2;
     const int ContrastSustained = 2;
-    const double MinOfferDetailFont = 44;
-    const double MinKickerFont = 28;
+    const double MinOfferDetailFont = HardRules.MinOfferFont;
+    const double MinKickerFont = HardRules.MinKickerFont;
 
-    public static double MinFontSize(RenderTarget target) => 40.0 * target.Width / 1080;
+    public static double MinFontSize(RenderTarget target) => HardRules.Px(HardRules.MinFont, target);
 
     public static async Task<IReadOnlyList<(double Time, IReadOnlyList<FrameText> Texts)>> SampleAsync(PlayerSession session)
     {

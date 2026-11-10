@@ -88,17 +88,16 @@ public class PlanGeometryTests
     {
         var (_, chat) = await Reviewed(Judge, Placed().ToJsonString(), PlanReview(5));
 
-        var prompt = chat.Calls[1].Messages[0].Text;
-        Assert.Contains("1080×1920", prompt);
-        Assert.Contains(DirectionStage.SafeZone(Target), prompt);
-        Assert.Contains("40 px", prompt);
+        var rules = Creoteca.Render.Validation.HardRules.Text(Creoteca.Render.Validation.HardRules.Plan(Target));
+        Assert.Contains(rules, chat.Calls[0].Messages[0].Text);
+        Assert.Contains(rules, chat.Calls[1].Messages[0].Text);
     }
 
     [Fact]
     public async Task RevisionThatBreaksAHardCheckFallsBackToThePlanThatPassed()
     {
         var broken = Placed();
-        Element(broken, "hook-title")["box"]!["y"] = 60;
+        Element(broken, "hook-title")["box"]!["h"] = 1300;
 
         var (result, chat) = await Reviewed(Judge, Placed().ToJsonString(), PlanReview(2), broken.ToJsonString(), broken.ToJsonString());
 
@@ -106,6 +105,16 @@ public class PlanGeometryTests
         Assert.Equal(4, chat.Calls.Count);
         Assert.Equal(320, result.Value!.Elements![0].Box!.Y);
         Assert.Contains(result.Warnings!, w => w.Contains("сделай лист вдвое крупнее"));
+    }
+
+    [Fact]
+    public async Task ArtDirectorGetsEveryNumberWithItsWords()
+    {
+        var (_, chat) = await Run(Placed().ToJsonString());
+
+        var prompt = chat.Calls[0].Messages[0].Text!;
+        Assert.Contains("- Доставка 490 ₽\n", prompt);
+        Assert.Contains("в одном элементе", prompt);
     }
 
     [Fact]
@@ -160,7 +169,7 @@ public class PlanGeometryTests
     {
         var fix = await FixAfter(p =>
         {
-            Element(p, "hook-title")["box"]!["y"] = 60;
+            Element(p, "hook-title")["box"]!["h"] = 1300;
             Element(p, "price")["fontSize"] = 30;
         });
 
@@ -177,6 +186,30 @@ public class PlanGeometryTests
         Assert.Contains("#cta", fix);
         Assert.Contains("#price", fix);
         Assert.Contains("overlap", fix);
+    }
+
+    [Fact]
+    public async Task ElementAwayForAWhileDoesNotClashWithWhatIsShownMeanwhile()
+    {
+        var plan = Placed();
+        Element(plan, "cta")["enter"]!["at"] = 9;
+        Element(plan, "price")["gaps"] = JsonNode.Parse("""[{ "from": 8.8, "to": 9.9 }]""");
+
+        var (result, chat) = await Run(plan.ToJsonString());
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Single(chat.Calls);
+        Assert.Equal(8.8, result.Value!.Elements![2].Gaps![0].From);
+    }
+
+    [Fact]
+    public void NumberAndCurrencyAreMeasuredAsOneWord()
+    {
+        var element = new PlanElement("sum", "сумма", "козырь", null, new(0, "стоит", 0), Text: "в среднем 41 543 ₽", Box: new(120, 400, 400, 200), Font: "heading", FontSize: 60, MaxLines: 2);
+
+        var spec = PlanGeometry.Specs([element], new("Manrope", "Inter")).Single().Spec;
+
+        Assert.Equal("в среднем 41 543 ₽", spec.Text);
     }
 
     [Fact]
@@ -197,7 +230,7 @@ public class PlanGeometryTests
     {
         var fix = await FixAfter(p =>
         {
-            Element(p, "hook-title")["box"]!["w"] = 300;
+            Element(p, "hook-title")["box"]!["w"] = 120;
             Element(p, "hook-title")["maxLines"] = 1;
         });
 
@@ -205,19 +238,48 @@ public class PlanGeometryTests
         Assert.Contains("does not fit", fix);
     }
 
-    [Fact]
-    public async Task MovesAreSlowEnoughForThePlatforms()
+    static async Task<CreativeDirection> RepairedByCode(Action<JsonObject> breakIt)
     {
-        var fix = await FixAfter(p =>
+        var broken = Placed();
+        breakIt(broken);
+        var (result, chat) = await Run(broken.ToJsonString());
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Single(chat.Calls);
+        return result.Value!;
+    }
+
+    [Fact]
+    public async Task CodeSlowsDownMovesThatAreTooFastForThePlatforms()
+    {
+        var plan = await RepairedByCode(p =>
         {
             Element(p, "leaf")["changes"]![0]!["box"] = JsonNode.Parse("""{ "x": 300, "y": 1200, "w": 480, "h": 480 }""");
             Element(p, "leaf")["changes"]![0]!["duration"] = 0.3;
             Element(p, "price")["enter"]!["dy"] = 900;
         });
 
-        Assert.Contains("/elements/1/changes/0", fix);
-        Assert.Contains("/elements/2/enter", fix);
-        Assert.Contains("frame heights per second", fix);
+        Assert.True(plan.Elements![1].Changes![0].Duration >= 560 / (0.5 * 1920));
+        Assert.True(plan.Elements[2].Enter.Duration >= 900 / (0.5 * 1920));
+    }
+
+    [Fact]
+    public async Task CodeShrinksTheFontOfTextThatDoesNotFitItsBox()
+    {
+        var plan = await RepairedByCode(p =>
+        {
+            Element(p, "hook-title")["box"]!["w"] = 500;
+            Element(p, "hook-title")["maxLines"] = 1;
+        });
+
+        Assert.InRange(plan.Elements![0].FontSize!.Value, 40, 79);
+    }
+
+    [Fact]
+    public async Task CodeMovesABoxThatSticksOutOfTheSafeZoneInside()
+    {
+        var plan = await RepairedByCode(p => Element(p, "hook-title")["box"]!["y"] = 260);
+
+        Assert.Equal(288, plan.Elements![0].Box!.Y);
     }
 
     [Fact]

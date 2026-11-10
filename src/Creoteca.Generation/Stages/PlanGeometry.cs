@@ -5,16 +5,16 @@ namespace Creoteca.Generation.Stages;
 
 public static class PlanGeometry
 {
-    public const double LineHeight = 1.15;
+    public const double LineHeight = Creoteca.Render.Validation.HardRules.LineHeight;
     public const int HeadingWeight = 700;
     public const int BodyWeight = 400;
     const double Tolerance = 2;
     const double OverlapTolerance = 4;
-    const double MaxSpeed = 0.5;
-    const double MaxZoom = 2;
-    const double MinFont = 40;
-    const double MinKickerFont = 28;
-    const double MinOfferFont = 44;
+    const double MaxSpeed = Creoteca.Render.Validation.HardRules.MaxSpeed;
+    const double MaxZoom = Creoteca.Render.Validation.HardRules.MaxZoom;
+    const double MinFont = Creoteca.Render.Validation.HardRules.MinFont;
+    const double MinKickerFont = Creoteca.Render.Validation.HardRules.MinKickerFont;
+    const double MinOfferFont = Creoteca.Render.Validation.HardRules.MinOfferFont;
     const double VisibleShare = 0.3;
 
     public static bool Placed(IReadOnlyList<PlanElement> elements) => elements.Count > 0 && elements.All(e => e.Box is not null);
@@ -22,7 +22,69 @@ public static class PlanGeometry
     public static List<(int Index, TextSpec Spec)> Specs(IReadOnlyList<PlanElement> elements, DirectionFonts fonts) =>
         [.. elements.Select((e, k) => (e, k))
             .Where(x => x.e is { Text: not null, Box: not null, FontSize: > 0 })
-            .Select(x => (x.k, new TextSpec(x.e.Text!, x.e.Font == "body" ? fonts.Body : fonts.Heading, x.e.Font == "body" ? BodyWeight : HeadingWeight, x.e.FontSize!.Value, x.e.Box!.W, LineHeight)))];
+            .Select(x => (x.k, new TextSpec(NoBreak(x.e.Text!),x.e.Font == "body" ? fonts.Body : fonts.Heading, x.e.Font == "body" ? BodyWeight : HeadingWeight, x.e.FontSize!.Value, x.e.Box!.W, LineHeight)))];
+
+    public static string NoBreak(string text) =>
+        System.Text.RegularExpressions.Regex.Replace(text, @"(?<=\d)[  ]+(?=\d|[₽$€%]|руб)", " ");
+
+    public static double MinimumFont(PlanElement e, RenderTarget target) =>
+        (e.Role == "kicker" && !(e.Text ?? "").Any(char.IsDigit) ? MinKickerFont : e.Role == "offer" ? MinOfferFont : MinFont) * target.Width / 1080.0;
+
+    public static bool Fits(PlanElement e, TextLayout layout) =>
+        layout.Lines <= (e.MaxLines ?? int.MaxValue) && layout.Height <= e.Box!.H + Tolerance && layout.Width <= e.Box.W + Tolerance;
+
+    public static List<PlanElement> Repair(IReadOnlyList<PlanElement> elements, RenderTarget target, List<string> notes)
+    {
+        var safe = (Left: target.Width * target.SafeInsets.Left, Top: target.Height * target.SafeInsets.Top, Right: target.Width * (1 - target.SafeInsets.Right), Bottom: target.Height * (1 - target.SafeInsets.Bottom));
+        var repaired = new List<PlanElement>();
+        foreach (var e in elements)
+        {
+            var box = e.Box!;
+            var changes = (e.Changes ?? []).ToList();
+            if (e.Text is not null)
+            {
+                var horizontal = e.Role != "ticker";
+                box = Inside(box, safe, horizontal);
+                changes = [.. changes.Select(c => c.Box is { } b ? c with { Box = Inside(b, safe, horizontal) } : c)];
+            }
+            var from = box;
+            for (var i = 0; i < changes.Count; i++)
+            {
+                if (changes[i].Box is not { } to)
+                    continue;
+                var distance = Math.Sqrt(Math.Pow(Cx(to) - Cx(from), 2) + Math.Pow(Cy(to) - Cy(from), 2));
+                var zoom = Math.Abs(Math.Log(to.W * to.H / (from.W * from.H))) / 2;
+                var need = Need(distance, zoom, target);
+                if ((changes[i].Duration ?? 0) < need)
+                    changes[i] = changes[i] with { Duration = need };
+                from = to;
+            }
+            var next = e with { Box = box, Changes = e.Changes is null && changes.Count == 0 ? e.Changes : changes, Enter = Slow(e.Enter, target), Exit = e.Exit is { } exit ? Slow(exit, target) : null };
+            if (next.Box != e.Box || next.Enter != e.Enter || next.Exit != e.Exit || !(next.Changes ?? []).SequenceEqual(e.Changes ?? []))
+                notes.Add($"#{e.Id}: moved inside the safe zone or slowed down to the platform limits");
+            repaired.Add(next);
+        }
+        return repaired;
+    }
+
+    static PlanMove Slow(PlanMove move, RenderTarget target)
+    {
+        var need = Need(Math.Sqrt(Math.Pow(move.Dx ?? 0, 2) + Math.Pow(move.Dy ?? 0, 2)), move.Scale is { } scale && scale > 0 ? Math.Abs(Math.Log(scale)) : 0, target);
+        return move.Duration < need ? move with { Duration = need } : move;
+    }
+
+    static double Need(double distance, double zoom, RenderTarget target)
+    {
+        var seconds = Math.Max(distance > 1 ? distance / (MaxSpeed * target.Height) : 0, zoom > 0.01 ? zoom / MaxZoom : 0);
+        return seconds <= 0 ? 0 : Math.Ceiling(seconds * 10) / 10;
+    }
+
+    static PlanBox Inside(PlanBox box, (double Left, double Top, double Right, double Bottom) safe, bool horizontal)
+    {
+        var y = box.H <= safe.Bottom - safe.Top ? Math.Clamp(box.Y, safe.Top, safe.Bottom - box.H) : box.Y;
+        var x = horizontal && box.W <= safe.Right - safe.Left ? Math.Clamp(box.X, safe.Left, safe.Right - box.W) : box.X;
+        return x == box.X && y == box.Y ? box : box with { X = x, Y = y };
+    }
 
     public static List<string> Check(IReadOnlyList<PlanElement> elements, RenderTarget target, int duration, IReadOnlyDictionary<int, TextLayout> layouts)
     {
@@ -95,6 +157,24 @@ public static class PlanGeometry
     }
 
     static IEnumerable<(double From, double To, PlanBox Box)> Segments(PlanElement e, double duration)
+    {
+        foreach (var segment in Shown(e, duration))
+        {
+            var from = segment.From;
+            foreach (var gap in (e.Gaps ?? []).OrderBy(g => g.From))
+            {
+                if (gap.To <= from || gap.From >= segment.To)
+                    continue;
+                if (gap.From > from)
+                    yield return (from, gap.From, segment.Box);
+                from = Math.Max(from, gap.To);
+            }
+            if (segment.To > from)
+                yield return (from, segment.To, segment.Box);
+        }
+    }
+
+    static IEnumerable<(double From, double To, PlanBox Box)> Shown(PlanElement e, double duration)
     {
         var start = e.Enter.At + VisibleShare * e.Enter.Duration;
         var end = e.Exit is { } exit ? exit.At + (1 - VisibleShare) * exit.Duration : duration;

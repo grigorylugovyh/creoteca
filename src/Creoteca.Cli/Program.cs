@@ -25,6 +25,7 @@ return args.FirstOrDefault() switch
     "models" => await Models(config),
     "plan" when args.Length >= 2 => await Plan(args[1], Option(args, "--platform")),
     "lint-corpus" => await LintCorpusCommand(Option(args, "--since")),
+    "attempts" => Attempts(Option(args, "--since")),
     "ingest" when args.Length >= 2 => await Ingest(config, args[1], Option(args, "--model"), Materials(args)),
     "generate" when args.Length >= 2 => await Generate(config, args),
     "brief" or "concepts" or "script" or "review" or "scene-plan" or "illustrate" or "compose" or "direct" when args.Length >= 2 => await Creative(config, args, args[0], args[1], Option(args, "--model"), Option(args, "--concept"), Option(args, "--duration")),
@@ -35,6 +36,13 @@ static string Scores(string name, string runId, ArtReview? review) =>
     review is null
         ? $"{name} {runId}: failed"
         : $"{name} {runId}: {review.Overall:0.0} (harmony {review.Harmony.Score}, flow {review.Flow.Score}, devices {review.Devices.Score}, composition {review.Composition.Score}, readability {review.Readability.Score}, density {review.Density?.Score}, distinctness {review.Distinctness?.Score}, tone {review.Tone?.Score}, signature {review.Signature?.Status})" + string.Concat(review.Fixes.Select(f => $"\n  {f.Target}: {f.Problem} → {f.Fix}"));
+
+static int Attempts(string? since)
+{
+    var runs = new RunStore(Path.Combine(WorkspaceRoot(), "runs")).List().Where(r => since is null || string.CompareOrdinal(r.RunId, since) >= 0);
+    Console.Write(AttemptReport.Summary(runs));
+    return 0;
+}
 
 static async Task<int> LintCorpusCommand(string? since)
 {

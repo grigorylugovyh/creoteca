@@ -1,0 +1,70 @@
+using System.Globalization;
+using System.Net;
+using System.Text;
+using System.Text.RegularExpressions;
+using Creoteca.Generation.Ingest;
+using Creoteca.Render.Capture;
+using Creoteca.Render.Model;
+
+namespace Creoteca.Generation.Stages;
+
+public static partial class PlanWireframe
+{
+    public const int Frames = 12;
+
+    public static Composition Build(CreativeDirection direction, SiteFacts facts, RenderTarget target, string project)
+    {
+        var html = new StringBuilder();
+        var js = new StringBuilder("Creative.timeline((tl) => {\n");
+        foreach (var e in PlanLayout.Placed(direction))
+        {
+            var id = WebUtility.HtmlEncode(e.Id);
+            if (e.Text is not null)
+                html.Append($"<div data-id=\"{id}\" class=\"w-text\">{WebUtility.HtmlEncode(e.Text)}</div>\n");
+            else if (Asset(e, facts) is { } asset)
+            {
+                var file = asset.File.StartsWith("assets/") ? asset.File : $"assets/{asset.File}";
+                var target_ = Path.Combine(project, file);
+                Directory.CreateDirectory(Path.GetDirectoryName(target_)!);
+                File.Copy(Path.Combine(facts.SnapshotDirectory, asset.File), target_, true);
+                html.Append($"<div data-id=\"{id}\" class=\"w-photo\"><img src=\"{file}\" alt=\"\"></div>\n");
+            }
+            else
+                html.Append($"<div data-id=\"{id}\" class=\"w-shape\"><span>{WebUtility.HtmlEncode(e.What)}</span></div>\n");
+
+            var selector = $"[data-id=\"{e.Id}\"]";
+            js.Append($"  tl.set('{selector}', {{ autoAlpha: {(e.Enter.At <= 0 ? 1 : 0)} }}, 0);\n");
+            if (e.Enter.At > 0)
+                js.Append($"  tl.set('{selector}', {{ autoAlpha: 1 }}, {N(e.Enter.At)});\n");
+            foreach (var change in (e.Changes ?? []).Where(c => c.Box is not null))
+                js.Append($"  tl.set('{selector}', {{ x: {N(change.Box!.X - e.Box!.X)}, y: {N(change.Box.Y - e.Box.Y)}, scaleX: {N(change.Box.W / e.Box.W)}, scaleY: {N(change.Box.H / e.Box.H)}, transformOrigin: '0 0' }}, {N(change.At + (change.Duration ?? 0))});\n");
+            if (e.Exit is { } exit)
+                js.Append($"  tl.set('{selector}', {{ autoAlpha: 0 }}, {N(exit.At + exit.Duration)});\n");
+        }
+        js.Append($"  tl.set({{}}, {{}}, {N(target.Duration)});\n}});\n");
+        var palette = direction.Palette;
+        var css = $"#stage {{ background: {palette.Background}; color: {palette.Text}; }}\n"
+            + $".w-shape {{ border: 3px dashed {palette.Accent}; background: color-mix(in srgb, {palette.Accent} 14%, transparent); display: flex; align-items: flex-start; justify-content: flex-start; text-align: left; padding: 10px; font: 500 22px/1.2 \"Inter\", sans-serif; color: {palette.Text}; overflow: hidden; }}\n"
+            + $".w-photo {{ overflow: hidden; outline: 3px solid {palette.Accent}; }}\n.w-photo img {{ width: 100%; height: 100%; object-fit: cover; display: block; }}\n"
+            + PlanLayout.Css(direction);
+        return new Composition(target.Format, target.Duration, html.ToString(), css, js.ToString());
+    }
+
+    public static async Task<byte[]> SheetAsync(CreativeDirection direction, SiteFacts facts, RenderTarget target, string project)
+    {
+        var composition = Build(direction, facts, target, project);
+        await using var session = await PlayerSession.OpenCompositionAsync(composition, project, target);
+        return await session.ContactSheetAsync(Times(target), columns: 4, cellWidth: target.Width >= target.Height ? 360 : 270);
+    }
+
+    public static double[] Times(RenderTarget target) =>
+        [.. Enumerable.Range(0, Frames).Select(i => Math.Round(i * (target.Duration - 0.5) / (Frames - 1), 1))];
+
+    static SiteAsset? Asset(PlanElement e, SiteFacts facts) =>
+        AssetRef().Matches($"{e.What} {e.Place}").Select(m => facts.Assets.FirstOrDefault(a => a.Id == m.Value && a.Kind == "image")).OfType<SiteAsset>().FirstOrDefault();
+
+    static string N(double value) => Math.Round(value, 3).ToString(CultureInfo.InvariantCulture);
+
+    [GeneratedRegex(@"\bimage-\d+\b")]
+    private static partial Regex AssetRef();
+}

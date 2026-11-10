@@ -23,7 +23,7 @@ return args.FirstOrDefault() switch
 {
     "render" when args.Length is 3 or 4 => await Render(args[1], args[2], args.Length > 3 ? args[3] : null),
     "models" => await Models(config),
-    "plan" when args.Length == 2 => Plan(args[1]),
+    "plan" when args.Length >= 2 => await Plan(args[1], Option(args, "--platform")),
     "lint-corpus" => await LintCorpusCommand(Option(args, "--since")),
     "ingest" when args.Length >= 2 => await Ingest(config, args[1], Option(args, "--model"), Materials(args)),
     "generate" when args.Length >= 2 => await Generate(config, args),
@@ -48,10 +48,21 @@ static async Task<int> LintCorpusCommand(string? since)
     return 0;
 }
 
-static int Plan(string directionRun)
+static async Task<int> Plan(string directionRun, string? platform)
 {
     var runs = new RunStore(Path.Combine(WorkspaceRoot(), "runs"));
-    Console.WriteLine(DirectionStage.ShotList(runs.LoadOutput<CreativeDirection>(directionRun), runs.LoadInput<VideoScript>(directionRun, "script")));
+    var direction = runs.LoadOutput<CreativeDirection>(directionRun);
+    Console.WriteLine(DirectionStage.ShotList(direction, runs.LoadInput<VideoScript>(directionRun, "script")));
+    if (!PlanLayout.Placed(direction).Any())
+        return 0;
+    var input = JsonDocument.Parse(File.ReadAllText(Path.Combine(runs.Root, directionRun, "input.json"))).RootElement;
+    platform ??= input.TryGetProperty("target", out var saved) && saved.ValueKind == JsonValueKind.Object ? saved.GetProperty("platform").GetString() : "vk";
+    var target = RenderTargets.Resolve(new Creoteca.Render.Model.Targets([platform!], [runs.LoadInput<string>(directionRun, "format")], [runs.LoadInput<int>(directionRun, "duration")]), PlatformProfiles.Default).Targets.Single();
+    var project = Path.Combine(runs.Root, directionRun, "wireframe");
+    var sheet = await PlanWireframe.SheetAsync(direction, runs.LoadInput<SiteFacts>(directionRun, "facts"), target, project);
+    var file = Path.Combine(runs.Root, directionRun, "wireframe.png");
+    File.WriteAllBytes(file, sheet);
+    Console.WriteLine($"wireframe {file}: frames at {string.Join(", ", PlanWireframe.Times(target).Select(t => t.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)))} s");
     return 0;
 }
 
@@ -134,7 +145,7 @@ static async Task<int> Creative(IConfiguration config, string[] args, string sta
             var target = RenderTargets.Resolve(new Creoteca.Render.Model.Targets([Option(args, "--platform") ?? "vk"], [format], [duration]), PlatformProfiles.Default).Targets.Single();
             var r = await new DirectionStage(runner, prompts).RunAsync(
                 runs.LoadInput<SiteFacts>(sourceRun, "facts"), runs.LoadInput<Brief>(sourceRun, "brief"), runs.LoadOutput<VideoScript>(sourceRun), format, sourceRun, model ?? stageModels[DirectionStage.StageName],
-                duration: duration, wishes: Option(args, "--wishes"), hero: concept.Hero, adFormat: concept.Format, target: target, judgeModel: stageModels.GetValueOrDefault(ClaimCheck.StageName));
+                duration: duration, wishes: Option(args, "--wishes"), hero: concept.Hero, adFormat: concept.Format, target: target, judgeModel: stageModels.GetValueOrDefault(ClaimCheck.StageName), reviewModel: args.Contains("--no-review") ? null : stageModels[ArtReviewStage.StageName]);
             result = (r.Success, r.RunId, r.Cost, r.Errors, r.Value);
             break;
         }
@@ -300,7 +311,7 @@ static int Usage()
     Console.Error.WriteLine("  creoteca scene-plan <script-run> [--platforms yandex-direct,vk] [--formats 1x1,9x16] [--duration 15,30] [--model id]");
     Console.Error.WriteLine("  creoteca review <script-run> [--model id]");
     Console.Error.WriteLine("  creoteca illustrate <scene-plan-run> [--model id]");
-    Console.Error.WriteLine("  creoteca direct <script-run> [--platform vk] [--format 9x16] [--wishes text] [--model id]");
+    Console.Error.WriteLine("  creoteca direct <script-run> [--platform vk] [--format 9x16] [--no-review] [--wishes text] [--model id]");
     Console.Error.WriteLine("  creoteca plan <direction-run>");
     Console.Error.WriteLine("  creoteca lint-corpus [--since 20261101]");
     Console.Error.WriteLine("  creoteca compose <direction-run | script-run> [--platform vk] [--duration 15] [--model id] [--review-model id] [--reasoning none|low|medium|default] [--no-review]");

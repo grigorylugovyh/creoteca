@@ -115,7 +115,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
         return string.Join("\n", lines);
     }
 
-    public async Task<StageResult<CreativeDirection>> RunAsync(SiteFacts facts, Brief brief, VideoScript script, string format, string sourceRunId, string model, PromptTemplate? prompt = null, int duration = 15, string? wishes = null, HeroObject? hero = null, string? adFormat = null, Creoteca.Render.Capture.RenderTarget? target = null, string? judgeModel = null)
+    public async Task<StageResult<CreativeDirection>> RunAsync(SiteFacts facts, Brief brief, VideoScript script, string format, string sourceRunId, string model, PromptTemplate? prompt = null, int duration = 15, string? wishes = null, HeroObject? hero = null, string? adFormat = null, Creoteca.Render.Capture.RenderTarget? target = null, string? judgeModel = null, string? reviewModel = null)
     {
         prompt ??= prompts.Latest("direction", "default");
         var devices = prompts.Latest("shared", "devices").Body;
@@ -150,12 +150,13 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
                 ["hero"] = hero is null ? "не задан: выбери сам один предмет, который несёт сюжет" : $"{hero.Object}: {string.Join(" → ", hero.States)}",
             },
             model,
-            new { sourceRun = sourceRunId, format, duration, script, brief, facts, wishes, hero, adFormat },
+            new { sourceRun = sourceRunId, format, duration, script, brief, facts, wishes, hero, adFormat, target },
             prompts.Latest("shared", "fix"),
             Temperature: 0.9,
             Schema: prompt.Format == "json-text" ? null : Schemas.Load(prompt.SchemaOr("direction")),
             JsonMode: prompt.Format == "json-text",
             MaxOutputTokens: MaxOutputTokens);
+        var reviewed = false;
         return await runner.RunAsync(call, async (run, reply) =>
         {
             var check = Check(reply, script, catalog, duration, adFormat is not null);
@@ -179,10 +180,21 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
                 return check with { Errors = errors };
             var lines = script.Steps.Select(s => Verbatim.Normalize(s.ScreenText ?? "")).ToList();
             var claims = elements.Select((e, k) => (e, k)).Where(x => x.e.Text is { } text && !lines.Any(l => l.Contains(Verbatim.Normalize(text)))).ToList();
-            if (claims.Count == 0)
+            if (claims.Count > 0)
+            {
+                var failures = await new ClaimCheck(runner, prompts).FailuresAsync(new VideoScript("plan", [.. claims.Select(x => new ScriptStep(x.e.Id, "claim", x.e.Text!, "", [], null, 0, ""))]), FactCheck.FactsText(facts), BriefStage.SourceText(facts), judgeModel ?? model);
+                if (failures.Count > 0)
+                    return check with { Errors = [.. failures.Select(f => $"/elements/{claims[f.Index].k}/text: \"{f.Step.ScreenText}\" — {f.Claim.Reason}; show only what the site says")] };
+            }
+            if (reviewModel is null || reviewed)
                 return check;
-            var failures = await new ClaimCheck(runner, prompts).FailuresAsync(new VideoScript("plan", [.. claims.Select(x => new ScriptStep(x.e.Id, "claim", x.e.Text!, "", [], null, 0, ""))]), FactCheck.FactsText(facts), BriefStage.SourceText(facts), judgeModel ?? model);
-            return check with { Errors = [.. failures.Select(f => $"/elements/{claims[f.Index].k}/text: \"{f.Step.ScreenText}\" — {f.Claim.Reason}; show only what the site says")] };
+            reviewed = true;
+            var sheet = await PlanWireframe.SheetAsync(check.Value, facts, target, Path.Combine(run.Directory, "wireframe"));
+            File.WriteAllBytes(Path.Combine(run.Directory, "wireframe.png"), sheet);
+            var review = await new PlanReviewStage(runner, prompts).RunAsync(sheet, ShotList(check.Value, script), target, sourceRunId, reviewModel);
+            if (review.Value is not { } verdict || verdict.Score >= PlanReviewStage.PassScore || verdict.Fixes.Count == 0)
+                return check;
+            return check with { Errors = [$"the art director looked at the wireframe of this plan: {verdict.Score}/5, {verdict.Comment}; improve the layout and keep every other check passing:", .. verdict.Fixes.Select(f => $"{f.Target}: {f.Problem} → {f.Fix}")] };
         });
     }
 

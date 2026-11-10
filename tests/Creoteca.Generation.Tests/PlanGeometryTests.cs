@@ -61,11 +61,35 @@ public class PlanGeometryTests
 
     static JsonObject Element(JsonObject plan, string id) => plan["elements"]!.AsArray().Select(e => e!.AsObject()).Single(e => (string?)e["id"] == id);
 
-    static async Task<(StageResult<CreativeDirection> Result, FakeChatClient Chat)> Run(params string[] replies)
+    static async Task<(StageResult<CreativeDirection> Result, FakeChatClient Chat)> Run(params string[] replies) => await Reviewed(null, replies);
+
+    static async Task<(StageResult<CreativeDirection> Result, FakeChatClient Chat)> Reviewed(string? reviewModel, params string[] replies)
     {
         var chat = new FakeChatClient(replies);
         var stage = new DirectionStage(new StageRunner(new LlmClient(chat, Catalog), new RunStore(Path.Combine(Path.GetTempPath(), $"creoteca-runs-{Guid.NewGuid():N}"))), Prompts);
-        return (await stage.RunAsync(Facts, Brief, Script, "9x16", "run-script", Model, target: Target, judgeModel: Judge), chat);
+        return (await stage.RunAsync(Facts, Brief, Script, "9x16", "run-script", Model, target: Target, judgeModel: Judge, reviewModel: reviewModel), chat);
+    }
+
+    static string PlanReview(int score) => $$"""{ "score": {{score}}, "comment": "лист теряется", "fixes": {{(score >= 4 ? "[]" : """[{ "target": "#leaf", "problem": "лист мелкий и висит в пустоте", "fix": "сделай лист вдвое крупнее, рядом с вопросом" }]""")}} }""";
+
+    [Fact]
+    public async Task WireframeReviewSendsThePlanBackOnce()
+    {
+        var (result, chat) = await Reviewed(Judge, Placed().ToJsonString(), PlanReview(2), Placed().ToJsonString());
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Equal(3, chat.Calls.Count);
+        Assert.Contains(chat.Calls[1].Messages[0].Contents, c => c is Microsoft.Extensions.AI.DataContent { MediaType: "image/png" });
+        Assert.Contains("сделай лист вдвое крупнее", chat.Calls[2].Messages.Last().Text);
+    }
+
+    [Fact]
+    public async Task GoodWireframeReviewKeepsThePlan()
+    {
+        var (result, chat) = await Reviewed(Judge, Placed().ToJsonString(), PlanReview(5));
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Equal(2, chat.Calls.Count);
     }
 
     static async Task<string> FixAfter(Action<JsonObject> breakIt)

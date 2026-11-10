@@ -10,8 +10,8 @@ public static class PlanGeometry
     public const int BodyWeight = 400;
     const double Tolerance = 2;
     const double OverlapTolerance = 4;
-    const double MaxSpeed = Creoteca.Render.Validation.HardRules.MaxSpeed;
-    const double MaxZoom = Creoteca.Render.Validation.HardRules.MaxZoom;
+    const double MaxSpeed = Creoteca.Render.Validation.HardRules.MaxSpeed / Creoteca.Render.Validation.HardRules.EasePeak;
+    const double MaxZoom = Creoteca.Render.Validation.HardRules.MaxZoom / Creoteca.Render.Validation.HardRules.EasePeak;
     const double MinFont = Creoteca.Render.Validation.HardRules.MinFont;
     const double MinKickerFont = Creoteca.Render.Validation.HardRules.MinKickerFont;
     const double MinOfferFont = Creoteca.Render.Validation.HardRules.MinOfferFont;

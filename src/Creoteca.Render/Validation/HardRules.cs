@@ -19,6 +19,7 @@ public static class HardRules
     public const double WordsPerSecond = 3;
     public const double FinaleSeconds = 2;
     public const double CoverSeconds = 0.5;
+    public const double EasePeak = 2;
 
     public static double Px(double value, RenderTarget target) => value * target.Width / 1080;
 
@@ -34,13 +35,15 @@ public static class HardRules
         new("text.wrap", "число и валюта стоят на одной строке: «41 543 ₽» не разрывается переносом; если цена в рамку одной строкой не влезает, сделай рамку шире или кегль меньше"),
         new("text.overlap", "рамки текстов, видимых одновременно, не пересекаются, в том числе во время входа и ухода: старая надпись уходит раньше, чем новая занимает её место"),
         new("text.covered", "предмет или фото на слое выше не закрывает рамку текста, пока текст виден"),
-        new("motion.fast", $"элемент движется не быстрее {N(MaxSpeed * target.Height)} px в секунду ({MaxSpeed.ToString(CultureInfo.InvariantCulture)} высоты кадра в секунду): переезд на 400 px — не короче {N(400 / (MaxSpeed * target.Height))} с; площадки отклоняют мелькающие ролики"),
-        new("motion.zoom", $"масштаб меняется плавно: не больше чем в {N1(Math.Exp(MaxZoom * 0.3))} раза за 0.3 с и в {N1(Math.Exp(MaxZoom * 0.5))} раза за 0.5 с"),
+        new("motion.fast", $"средняя скорость входа, ухода и переезда — не больше {N(MaxSpeed / EasePeak * target.Height)} px в секунду: исполнитель ведёт движение плавной кривой, в середине оно в {N(EasePeak)} раза быстрее среднего, а площадки меряют пик — {N(MaxSpeed * target.Height)} px в секунду; переезд на 400 px — не короче {N1(400 / (MaxSpeed / EasePeak * target.Height))} с"),
+        new("motion.zoom", $"масштаб в плане меняется не больше чем в {N1(Math.Exp(MaxZoom / EasePeak))} раза за секунду, по той же причине: в середине кривой изменение в {N(EasePeak)} раза быстрее"),
     ];
 
     public static IReadOnlyList<HardRule> Composition(RenderTarget target) =>
     [
-        .. Plan(target).Where(r => r.Code is not ("text.fit" or "text.covered")),
+        .. Plan(target).Where(r => r.Code is not ("text.fit" or "text.covered" or "motion.fast" or "motion.zoom")),
+        new("motion.fast", $"в пике элемент движется не быстрее {N(MaxSpeed * target.Height)} px в секунду, это меряется по кадрам каждые 0.1 с; кривая power2.inOut в середине в {N(EasePeak)} раза быстрее среднего, поэтому вход, уход и переезд из плана делай ровно за длительность плана с кривой не резче power2.inOut (sine.inOut, power1.inOut, power2.inOut; не power3, power4, expo, back), а свои движения — со средней скоростью не больше {N(MaxSpeed / EasePeak * target.Height)} px в секунду"),
+        new("motion.zoom", $"масштаб в пике меняется не больше чем в {N1(Math.Exp(MaxZoom * 0.3))} раза за 0.3 с: с кривой power2.inOut — не больше чем в {N1(Math.Exp(MaxZoom / EasePeak))} раза за секунду в среднем"),
         new("composition.format", $"формат {target.Format}, кадр {target.Width}×{target.Height} px, длительность {N(target.Duration)} с"),
         new("composition.error", "код JS выполняется без ошибок на всём таймлайне, в том числе при перемотке в любую точку"),
         new("composition.stray", "всё движение — в tl: никаких gsap.to вне tl, setTimeout, setInterval, requestAnimationFrame, CSS-анимаций и transition"),

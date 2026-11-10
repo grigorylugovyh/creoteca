@@ -245,8 +245,8 @@ public class PlanGeometryTests
             Element(p, "price")["enter"]!["dy"] = 900;
         });
 
-        Assert.True(plan.Elements![1].Changes![0].Duration >= 560 / (0.5 * 1920));
-        Assert.True(plan.Elements[2].Enter.Duration >= 900 / (0.5 * 1920));
+        Assert.True(plan.Elements![1].Changes![0].Duration >= 560 / (0.5 * 1920) * Creoteca.Render.Validation.HardRules.EasePeak);
+        Assert.True(plan.Elements[2].Enter.Duration >= 900 / (0.5 * 1920) * Creoteca.Render.Validation.HardRules.EasePeak);
     }
 
     [Fact]

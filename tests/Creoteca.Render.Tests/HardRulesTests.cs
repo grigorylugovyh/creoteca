@@ -30,6 +30,8 @@ public class HardRulesTests
         Assert.Contains("1080×1920", text);
         Assert.Contains(HardRules.SafeZone(Target), text);
         Assert.Contains("960 px в секунду", text);
+        Assert.Contains("power2.inOut", text);
+        Assert.Contains("480 px в секунду", HardRules.Text(HardRules.Plan(Target)));
         Assert.Contains("3:1", text);
     }
 }

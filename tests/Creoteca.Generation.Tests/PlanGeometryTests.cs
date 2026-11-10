@@ -84,6 +84,31 @@ public class PlanGeometryTests
     }
 
     [Fact]
+    public async Task WireframeReviewerKnowsTheHardRules()
+    {
+        var (_, chat) = await Reviewed(Judge, Placed().ToJsonString(), PlanReview(5));
+
+        var prompt = chat.Calls[1].Messages[0].Text;
+        Assert.Contains("1080×1920", prompt);
+        Assert.Contains(DirectionStage.SafeZone(Target), prompt);
+        Assert.Contains("40 px", prompt);
+    }
+
+    [Fact]
+    public async Task RevisionThatBreaksAHardCheckFallsBackToThePlanThatPassed()
+    {
+        var broken = Placed();
+        Element(broken, "hook-title")["box"]!["y"] = 60;
+
+        var (result, chat) = await Reviewed(Judge, Placed().ToJsonString(), PlanReview(2), broken.ToJsonString(), broken.ToJsonString());
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Equal(4, chat.Calls.Count);
+        Assert.Equal(320, result.Value!.Elements![0].Box!.Y);
+        Assert.Contains(result.Warnings!, w => w.Contains("сделай лист вдвое крупнее"));
+    }
+
+    [Fact]
     public async Task GoodWireframeReviewKeepsThePlan()
     {
         var (result, chat) = await Reviewed(Judge, Placed().ToJsonString(), PlanReview(5));

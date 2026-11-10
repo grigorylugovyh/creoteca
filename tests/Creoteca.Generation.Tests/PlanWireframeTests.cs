@@ -45,4 +45,24 @@ public class PlanWireframeTests
         var sheet = await PlanWireframe.SheetAsync(Direction, Facts, Target, project);
         Assert.True(sheet.Length > 1000);
     }
+
+    [Fact]
+    public void StripOfSitePhotosIsARowAndTheBackdropHasNoLabel()
+    {
+        var project = Path.Combine(Path.GetTempPath(), $"creoteca-wire-{Guid.NewGuid():N}");
+        var facts = Facts with { Assets = [.. Facts.Assets, new SiteAsset("image-3", "image", "content", "assets/photo-greenhouse.jpg", "Оранжерея", 1600, 1200, null)] };
+        var direction = Direction with
+        {
+            Elements =
+            [
+                new("strip", "лента миниатюр image-2 и image-3", "совпадение", null, new(0, "стоит", 0), Box: new(120, 700, 840, 300), Layer: 1),
+                new("glow", "мягкое свечение за всем кадром", "фон", null, new(0, "стоит", 0), Box: new(0, 0, 1080, 1920), Layer: 0),
+            ],
+        };
+
+        var composition = PlanWireframe.Build(direction, facts, Target, project);
+
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Count(composition.Html, "<img "));
+        Assert.DoesNotContain("мягкое свечение", composition.Html);
+    }
 }

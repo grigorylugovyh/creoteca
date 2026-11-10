@@ -141,7 +141,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
                 ["assets"] = JsonSerializer.Serialize(facts.Assets.Where(x => x.Role != "logo").Select(x => new { x.Id, x.Kind, x.Description, x.Alt, x.Width, x.Height, x.Risk }), PromptJson.Options),
                 ["schema"] = prompt.Format == "json-text" ? JsonSerializer.Serialize(Schemas.Load(prompt.SchemaOr("direction"))) : "",
                 ["frame"] = target is null ? format : $"{target.Width}×{target.Height}",
-                ["safe"] = target is null ? "площадки" : $"x {Px(target.Width * target.SafeInsets.Left)}–{Px(target.Width * (1 - target.SafeInsets.Right))}, y {Px(target.Height * target.SafeInsets.Top)}–{Px(target.Height * (1 - target.SafeInsets.Bottom))}",
+                ["safe"] = target is null ? "площадки" : SafeZone(target),
                 ["minFont"] = Px(40.0 * (target?.Width ?? 1080) / 1080),
                 ["minKicker"] = Px(28.0 * (target?.Width ?? 1080) / 1080),
                 ["minOffer"] = Px(44.0 * (target?.Width ?? 1080) / 1080),
@@ -155,17 +155,50 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
             Temperature: 0.9,
             Schema: prompt.Format == "json-text" ? null : Schemas.Load(prompt.SchemaOr("direction")),
             JsonMode: prompt.Format == "json-text",
-            MaxOutputTokens: MaxOutputTokens);
+            MaxOutputTokens: MaxOutputTokens,
+            MaxFixAttempts: reviewModel is null || target is null ? 2 : 3);
         var reviewed = false;
-        return await runner.RunAsync(call, async (run, reply) =>
+        var attempt = 0;
+        var failuresAfterReview = 0;
+        CreativeDirection? passed = null;
+        List<string> reviewNotes = [];
+        List<string>? kept = null;
+        var result = await runner.RunAsync(call, async (run, reply) =>
+        {
+            attempt++;
+            var (check, reviewable) = await Verify(run, reply);
+            if (check.Errors.Count > 0)
+            {
+                if (passed is not null && (++failuresAfterReview >= 2 || attempt == call.MaxFixAttempts + 1))
+                {
+                    kept = [.. reviewNotes, .. check.Errors.Select(e => $"the revision after the wireframe review broke a check, the plan before the review is kept: {e}")];
+                    return new StageCheck<CreativeDirection>(passed, []);
+                }
+                return check;
+            }
+            if (!reviewable || reviewModel is null || reviewed || attempt == call.MaxFixAttempts + 1)
+                return check;
+            reviewed = true;
+            var sheet = await PlanWireframe.SheetAsync(check.Value!, facts, target!, Path.Combine(run.Directory, "wireframe"));
+            File.WriteAllBytes(Path.Combine(run.Directory, "wireframe.png"), sheet);
+            var review = await new PlanReviewStage(runner, prompts).RunAsync(sheet, ShotList(check.Value!, script), target!, sourceRunId, reviewModel);
+            if (review.Value is not { } verdict || verdict.Score >= PlanReviewStage.PassScore || verdict.Fixes.Count == 0)
+                return check;
+            passed = check.Value;
+            reviewNotes = [$"the art director looked at the wireframe of this plan: {verdict.Score}/5, {verdict.Comment}; improve the layout and keep every other check passing:", .. verdict.Fixes.Select(f => $"{f.Target}: {f.Problem} → {f.Fix}")];
+            return check with { Errors = reviewNotes };
+        });
+        return kept is null ? result : result with { Warnings = kept };
+
+        async Task<(StageCheck<CreativeDirection> Check, bool Reviewable)> Verify(Creoteca.Generation.Runs.RunStore.RunWriter run, string reply)
         {
             var check = Check(reply, script, catalog, duration, adFormat is not null);
             if (check.Errors.Count > 0 || target is null || check.Value!.Elements is not { } elements)
-                return check;
+                return (check, false);
             if (prompt.Format == "json-text" && !PlanGeometry.Placed(elements))
-                return check with { Errors = [.. elements.Select((e, k) => (e, k)).Where(x => x.e.Box is null).Select(x => $"/elements/{x.k}/box: give the box x, y, w, h of #{x.e.Id} in px")] };
+                return (check with { Errors = [.. elements.Select((e, k) => (e, k)).Where(x => x.e.Box is null).Select(x => $"/elements/{x.k}/box: give the box x, y, w, h of #{x.e.Id} in px")] }, false);
             if (!PlanGeometry.Placed(elements))
-                return check;
+                return (check, false);
             var specs = PlanGeometry.Specs(elements, check.Value.Fonts);
             var layouts = new Dictionary<int, Creoteca.Render.Capture.TextLayout>();
             if (specs.Count > 0)
@@ -177,25 +210,17 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
             }
             var errors = PlanGeometry.Check(elements, target, duration, layouts);
             if (errors.Count > 0)
-                return check with { Errors = errors };
+                return (check with { Errors = errors }, false);
             var lines = script.Steps.Select(s => Verbatim.Normalize(s.ScreenText ?? "")).ToList();
             var claims = elements.Select((e, k) => (e, k)).Where(x => x.e.Text is { } text && !lines.Any(l => l.Contains(Verbatim.Normalize(text)))).ToList();
             if (claims.Count > 0)
             {
                 var failures = await new ClaimCheck(runner, prompts).FailuresAsync(new VideoScript("plan", [.. claims.Select(x => new ScriptStep(x.e.Id, "claim", x.e.Text!, "", [], null, 0, ""))]), FactCheck.FactsText(facts), BriefStage.SourceText(facts), judgeModel ?? model);
                 if (failures.Count > 0)
-                    return check with { Errors = [.. failures.Select(f => $"/elements/{claims[f.Index].k}/text: \"{f.Step.ScreenText}\" — {f.Claim.Reason}; show only what the site says")] };
+                    return (check with { Errors = [.. failures.Select(f => $"/elements/{claims[f.Index].k}/text: \"{f.Step.ScreenText}\" — {f.Claim.Reason}; show only what the site says")] }, false);
             }
-            if (reviewModel is null || reviewed)
-                return check;
-            reviewed = true;
-            var sheet = await PlanWireframe.SheetAsync(check.Value, facts, target, Path.Combine(run.Directory, "wireframe"));
-            File.WriteAllBytes(Path.Combine(run.Directory, "wireframe.png"), sheet);
-            var review = await new PlanReviewStage(runner, prompts).RunAsync(sheet, ShotList(check.Value, script), target, sourceRunId, reviewModel);
-            if (review.Value is not { } verdict || verdict.Score >= PlanReviewStage.PassScore || verdict.Fixes.Count == 0)
-                return check;
-            return check with { Errors = [$"the art director looked at the wireframe of this plan: {verdict.Score}/5, {verdict.Comment}; improve the layout and keep every other check passing:", .. verdict.Fixes.Select(f => $"{f.Target}: {f.Problem} → {f.Fix}")] };
-        });
+            return (check, true);
+        }
     }
 
     static StageCheck<CreativeDirection> Check(string reply, VideoScript script, IReadOnlyDictionary<string, string> catalog, int duration, bool hookScene)
@@ -331,6 +356,9 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
     }
 
     static int Words(VideoScript script, string stepId) => QualityRules.Words(script.Steps.FirstOrDefault(s => s.Id == stepId)?.ScreenText);
+
+    public static string SafeZone(Creoteca.Render.Capture.RenderTarget target) =>
+        $"x {Px(target.Width * target.SafeInsets.Left)}–{Px(target.Width * (1 - target.SafeInsets.Right))}, y {Px(target.Height * target.SafeInsets.Top)}–{Px(target.Height * (1 - target.SafeInsets.Bottom))}";
 
     static string Px(double value) => Math.Round(value).ToString(System.Globalization.CultureInfo.InvariantCulture);
 

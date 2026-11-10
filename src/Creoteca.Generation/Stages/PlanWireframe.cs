@@ -11,6 +11,7 @@ namespace Creoteca.Generation.Stages;
 public static partial class PlanWireframe
 {
     public const int Frames = 12;
+    const double BackdropShare = 0.5;
 
     public static Composition Build(CreativeDirection direction, SiteFacts facts, RenderTarget target, string project)
     {
@@ -21,14 +22,21 @@ public static partial class PlanWireframe
             var id = WebUtility.HtmlEncode(e.Id);
             if (e.Text is not null)
                 html.Append($"<div data-id=\"{id}\" class=\"w-text\">{WebUtility.HtmlEncode(e.Text)}</div>\n");
-            else if (Asset(e, facts) is { } asset)
+            else if (Assets(e, facts) is { Count: > 0 } assets)
             {
-                var file = asset.File.StartsWith("assets/") ? asset.File : $"assets/{asset.File}";
-                var target_ = Path.Combine(project, file);
-                Directory.CreateDirectory(Path.GetDirectoryName(target_)!);
-                File.Copy(Path.Combine(facts.SnapshotDirectory, asset.File), target_, true);
-                html.Append($"<div data-id=\"{id}\" class=\"w-photo\"><img src=\"{file}\" alt=\"\"></div>\n");
+                html.Append($"<div data-id=\"{id}\" class=\"w-photo\">");
+                foreach (var asset in assets)
+                {
+                    var file = asset.File.StartsWith("assets/") ? asset.File : $"assets/{asset.File}";
+                    var target_ = Path.Combine(project, file);
+                    Directory.CreateDirectory(Path.GetDirectoryName(target_)!);
+                    File.Copy(Path.Combine(facts.SnapshotDirectory, asset.File), target_, true);
+                    html.Append($"<img src=\"{file}\" alt=\"\">");
+                }
+                html.Append("</div>\n");
             }
+            else if (e.Box!.W * e.Box.H >= BackdropShare * target.Width * target.Height)
+                html.Append($"<div data-id=\"{id}\" class=\"w-shape\"></div>\n");
             else
                 html.Append($"<div data-id=\"{id}\" class=\"w-shape\"><span>{WebUtility.HtmlEncode(e.What)}</span></div>\n");
 
@@ -45,7 +53,7 @@ public static partial class PlanWireframe
         var palette = direction.Palette;
         var css = $"#stage {{ background: {palette.Background}; color: {palette.Text}; }}\n"
             + $".w-shape {{ border: 3px dashed {palette.Accent}; background: color-mix(in srgb, {palette.Accent} 14%, transparent); display: flex; align-items: flex-start; justify-content: flex-start; text-align: left; padding: 10px; font: 500 22px/1.2 \"Inter\", sans-serif; color: {palette.Text}; overflow: hidden; }}\n"
-            + $".w-photo {{ overflow: hidden; outline: 3px solid {palette.Accent}; }}\n.w-photo img {{ width: 100%; height: 100%; object-fit: cover; display: block; }}\n"
+            + $".w-photo {{ overflow: hidden; outline: 3px solid {palette.Accent}; display: flex; gap: 8px; }}\n.w-photo img {{ flex: 1 1 0; min-width: 0; height: 100%; object-fit: cover; display: block; }}\n"
             + PlanLayout.Css(direction);
         return new Composition(target.Format, target.Duration, html.ToString(), css, js.ToString());
     }
@@ -60,8 +68,8 @@ public static partial class PlanWireframe
     public static double[] Times(RenderTarget target) =>
         [.. Enumerable.Range(0, Frames).Select(i => Math.Round(i * (target.Duration - 0.5) / (Frames - 1), 1))];
 
-    static SiteAsset? Asset(PlanElement e, SiteFacts facts) =>
-        AssetRef().Matches($"{e.What} {e.Place}").Select(m => facts.Assets.FirstOrDefault(a => a.Id == m.Value && a.Kind == "image")).OfType<SiteAsset>().FirstOrDefault();
+    static List<SiteAsset> Assets(PlanElement e, SiteFacts facts) =>
+        [.. AssetRef().Matches($"{e.What} {e.Place}").Select(m => m.Value).Distinct().Select(id => facts.Assets.FirstOrDefault(a => a.Id == id && a.Kind == "image")).OfType<SiteAsset>()];
 
     static string N(double value) => Math.Round(value, 3).ToString(CultureInfo.InvariantCulture);
 

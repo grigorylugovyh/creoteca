@@ -61,6 +61,8 @@ static async Task<int> Plan(string directionRun, string? platform)
     var runs = new RunStore(Path.Combine(WorkspaceRoot(), "runs"));
     var direction = runs.LoadOutput<CreativeDirection>(directionRun);
     Console.WriteLine(DirectionStage.ShotList(direction, runs.LoadInput<VideoScript>(directionRun, "script")));
+    foreach (var note in runs.Load(directionRun).Attempts.LastOrDefault()?.Errors.Where(e => e.StartsWith("note: ")) ?? [])
+        Console.WriteLine(note);
     if (!PlanLayout.Placed(direction).Any())
         return 0;
     var input = JsonDocument.Parse(File.ReadAllText(Path.Combine(runs.Root, directionRun, "input.json"))).RootElement;
@@ -154,6 +156,8 @@ static async Task<int> Creative(IConfiguration config, string[] args, string sta
             var r = await new DirectionStage(runner, prompts).RunAsync(
                 runs.LoadInput<SiteFacts>(sourceRun, "facts"), runs.LoadInput<Brief>(sourceRun, "brief"), runs.LoadOutput<VideoScript>(sourceRun), format, sourceRun, model ?? stageModels[DirectionStage.StageName],
                 duration: duration, wishes: Option(args, "--wishes"), hero: concept.Hero, adFormat: concept.Format, target: target, judgeModel: stageModels.GetValueOrDefault(ClaimCheck.StageName), reviewModel: args.Contains("--no-review") ? null : stageModels[ArtReviewStage.StageName]);
+            foreach (var warning in r.Warnings ?? [])
+                Console.WriteLine($"note: {warning}");
             result = (r.Success, r.RunId, r.Cost, r.Errors, r.Value);
             break;
         }

@@ -122,9 +122,10 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
         var errors = new List<string>();
         foreach (var e in await CompositionLinter.LintAsync(session, composition, frames))
             (VisualDefects.Contains(e.Code) ? warnings : errors).Add($"{e.Path}: {e.Code} {e.Message}");
+        var notes = new List<string>();
         foreach (var e in ContentErrors(facts, brief, script, target, frames))
-            (e.Contains(" must be fully on screen ") ? warnings : errors).Add(e);
-        return new(new CompositionResult(project, composition), errors, warnings);
+            (e.Contains(" must be fully on screen ") ? notes : errors).Add(e);
+        return new(new CompositionResult(project, composition), errors, warnings, notes);
     }
 
     static IEnumerable<string> ContentErrors(SiteFacts facts, Brief brief, VideoScript script, RenderTarget target, IReadOnlyList<(double Time, IReadOnlyList<FrameText> Texts)> frames)

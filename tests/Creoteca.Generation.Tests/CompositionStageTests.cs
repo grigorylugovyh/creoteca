@@ -156,18 +156,18 @@ public class CompositionStageTests
     }
 
     [Fact]
-    public async Task EveryScriptTextMustBeShown()
+    public async Task ScriptTextNotShownIsANoteNotARetry()
     {
         var script = Script with { Steps = [Script.Steps[0], Script.Steps[1] with { ScreenText = "Гарантия 30 дней на растения" }, Script.Steps[2]] };
-        var chat = new FakeChatClient(Reply(), Reply(), Reply());
+        var chat = new FakeChatClient(Reply());
         var (stage, _) = Create(chat);
 
-        await stage.RunAsync(Facts, Brief, script, Target, "run-script", Model);
+        var result = await stage.RunAsync(Facts, Brief, script, Target, "run-script", Model);
 
-        var fix = chat.Calls[1].Messages[2].Text!;
-        Assert.Contains("step-2", fix);
-        Assert.Contains("Гарантия 30 дней на растения", fix);
-        Assert.DoesNotContain("step-1", fix);
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Single(chat.Calls);
+        Assert.Contains(result.Warnings!, w => w.Contains("step-2") && w.Contains("Гарантия 30 дней на растения"));
+        Assert.DoesNotContain(result.Warnings!, w => w.StartsWith("step-1"));
     }
 
     [Fact]

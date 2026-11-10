@@ -22,7 +22,7 @@ public sealed record StageCall(
     IReadOnlyList<DataContent>? Images = null,
     IReadOnlyList<ChatMessage>? FollowUp = null);
 
-public sealed record StageCheck<T>(T? Value, IReadOnlyList<string> Errors, IReadOnlyList<string>? Warnings = null);
+public sealed record StageCheck<T>(T? Value, IReadOnlyList<string> Errors, IReadOnlyList<string>? Warnings = null, IReadOnlyList<string>? Notes = null);
 
 public sealed record StageResult<T>(T? Value, bool Success, string RunId, decimal Cost, IReadOnlyList<string> Errors, IReadOnlyList<string>? Warnings = null);
 
@@ -59,13 +59,14 @@ public sealed class StageRunner(LlmClient llm, RunStore runs)
             errors = result.Errors;
             var warnings = result.Warnings ?? [];
             var parseError = result.Value is null ? errors.FirstOrDefault() ?? "Response could not be parsed" : null;
-            run.AddAttempt(nextPrompt, reply, parseError is null, parseError, parseError is null ? [.. errors, .. warnings] : []);
+            var notes = result.Notes ?? [];
+            run.AddAttempt(nextPrompt, reply, parseError is null, parseError, parseError is null ? [.. errors, .. warnings, .. notes.Select(n => $"note: {n}")] : []);
 
             if (parseError is null && errors.Count == 0 && (warnings.Count == 0 || attempt == call.MaxFixAttempts))
             {
                 onSuccess?.Invoke(run, result.Value!);
                 run.Complete(true, result.Value);
-                return new(result.Value, true, run.Record.RunId, run.Record.TotalCost, [], warnings);
+                return new(result.Value, true, run.Record.RunId, run.Record.TotalCost, [], [.. warnings, .. notes]);
             }
 
             nextPrompt = call.FixPrompt.Render(new Dictionary<string, string> { ["errors"] = string.Join("\n", errors.Concat(warnings).Select(e => $"- {e}")) });

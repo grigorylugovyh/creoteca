@@ -66,6 +66,18 @@ public class DirectionStageTests
         return (new DirectionStage(new StageRunner(new LlmClient(chat, Catalog), runs), Prompts), runs);
     }
 
+    static async Task<IReadOnlyList<string>> NotesAfter(Action<JsonObject> breakIt)
+    {
+        var plan = Valid();
+        breakIt(plan);
+        var chat = new FakeChatClient(plan.ToJsonString());
+        var (stage, _) = Create(chat);
+        var result = await stage.RunAsync(Facts, Brief, Script, "9x16", "run-script", Model);
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Single(chat.Calls);
+        return result.Warnings!;
+    }
+
     static async Task<string> FixAfter(Action<JsonObject> breakIt)
     {
         var broken = Valid();
@@ -175,17 +187,16 @@ public class DirectionStageTests
     }
 
     [Fact]
-    public async Task ConditionsOnReleaseAreSentBack()
+    public async Task ConditionsOnReleaseAreNotesNotRetries()
     {
-        var fix = await FixAfter(d =>
+        var notes = await NotesAfter(d =>
         {
             d["motion"] = "Перед производством уточнить зону доставки; до получения этих данных версия не допускается к публикации.";
             d["storyboard"]![1]!["frame"] = "цена, условия согласовать с владельцем";
         });
 
-        Assert.Contains("/motion", fix);
-        Assert.Contains("/storyboard/1/frame", fix);
-        Assert.Contains("brief's missing list", fix);
+        Assert.Contains(notes, n => n.StartsWith("/motion"));
+        Assert.Contains(notes, n => n.StartsWith("/storyboard/1/frame"));
     }
 
     [Fact]
@@ -305,16 +316,16 @@ public class DirectionStageTests
     }
 
     [Fact]
-    public async Task ElementsShowTheScriptWords()
+    public async Task ScriptWordsMissingFromTheElementsAreANote()
     {
-        var fix = await FixAfter(d =>
+        var notes = await NotesAfter(d =>
         {
             var registry = Registry();
             registry[2]!["text"] = "Привоз 490 ₽";
             d["elements"] = registry;
         });
 
-        Assert.Contains("Доставка", fix);
+        Assert.Contains(notes, n => n.Contains("Доставка"));
     }
 
     [Fact]

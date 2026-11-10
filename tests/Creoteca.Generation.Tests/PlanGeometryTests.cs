@@ -73,14 +73,15 @@ public class PlanGeometryTests
     static string PlanReview(int score) => $$"""{ "score": {{score}}, "comment": "лист теряется", "fixes": {{(score >= 4 ? "[]" : """[{ "target": "#leaf", "problem": "лист мелкий и висит в пустоте", "fix": "сделай лист вдвое крупнее, рядом с вопросом" }]""")}} }""";
 
     [Fact]
-    public async Task WireframeReviewSendsThePlanBackOnce()
+    public async Task WireframeReviewIsAReportAndDoesNotSendThePlanBack()
     {
-        var (result, chat) = await Reviewed(Judge, Placed().ToJsonString(), PlanReview(2), Placed().ToJsonString());
+        var (result, chat) = await Reviewed(Judge, Placed().ToJsonString(), PlanReview(2));
 
         Assert.True(result.Success, string.Join("; ", result.Errors));
-        Assert.Equal(3, chat.Calls.Count);
+        Assert.Equal(2, chat.Calls.Count);
         Assert.Contains(chat.Calls[1].Messages[0].Contents, c => c is Microsoft.Extensions.AI.DataContent { MediaType: "image/png" });
-        Assert.Contains("сделай лист вдвое крупнее", chat.Calls[2].Messages.Last().Text);
+        Assert.Contains(result.Warnings!, w => w.Contains("2/5"));
+        Assert.Contains(result.Warnings!, w => w.Contains("сделай лист вдвое крупнее"));
     }
 
     [Fact]
@@ -91,20 +92,6 @@ public class PlanGeometryTests
         var rules = Creoteca.Render.Validation.HardRules.Text(Creoteca.Render.Validation.HardRules.Plan(Target));
         Assert.Contains(rules, chat.Calls[0].Messages[0].Text);
         Assert.Contains(rules, chat.Calls[1].Messages[0].Text);
-    }
-
-    [Fact]
-    public async Task RevisionThatBreaksAHardCheckFallsBackToThePlanThatPassed()
-    {
-        var broken = Placed();
-        Element(broken, "hook-title")["box"]!["h"] = 1300;
-
-        var (result, chat) = await Reviewed(Judge, Placed().ToJsonString(), PlanReview(2), broken.ToJsonString(), broken.ToJsonString());
-
-        Assert.True(result.Success, string.Join("; ", result.Errors));
-        Assert.Equal(4, chat.Calls.Count);
-        Assert.Equal(320, result.Value!.Elements![0].Box!.Y);
-        Assert.Contains(result.Warnings!, w => w.Contains("сделай лист вдвое крупнее"));
     }
 
     [Fact]
@@ -293,11 +280,39 @@ public class PlanGeometryTests
         extra["elements"]!.AsArray().Add(badge);
         var claims = """{ "claims": [{ "stepId": "badge", "supported": false, "reason": "на сайте нет обещания навсегда" }] }""";
 
-        var (result, chat) = await Run(extra.ToJsonString(), claims, Placed().ToJsonString());
+        var (result, chat) = await Run(extra.ToJsonString(), claims);
 
         Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Equal(2, chat.Calls.Count);
         Assert.Equal(Judge, chat.Calls[1].Options!.ModelId);
         Assert.Contains("- badge: Навсегда", chat.Calls[1].Messages[0].Text);
-        Assert.Contains("на сайте нет обещания навсегда", chat.Calls[2].Messages[2].Text);
+        Assert.Contains(result.Warnings!, w => w.Contains("на сайте нет обещания навсегда"));
+    }
+
+    [Fact]
+    public async Task RewordedScriptLineIsANoteNotARetry()
+    {
+        var plan = Placed();
+        Element(plan, "price")["text"] = "Доставка дёшево";
+
+        var (result, chat) = await Run(plan.ToJsonString(), """{ "claims": [{ "stepId": "price", "supported": true, "reason": "" }] }""");
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Equal(2, chat.Calls.Count);
+        Assert.Contains(result.Warnings!, w => w.Contains("word for word"));
+    }
+
+    [Fact]
+    public async Task EveryPlanCheckHasARuleInThePrompt()
+    {
+        var source = File.ReadAllText(Repo.Path("src/Creoteca.Generation/Stages/DirectionStage.cs"));
+        var codes = System.Text.RegularExpressions.Regex.Matches(source, @"Fail\(""([a-z.]+)""").Select(m => m.Groups[1].Value).ToHashSet();
+
+        var (_, chat) = await Run(Placed().ToJsonString());
+
+        var prompt = chat.Calls[0].Messages[0].Text!;
+        Assert.True(codes.Count >= 10, string.Join(", ", codes));
+        foreach (var code in codes)
+            Assert.Contains(DirectionStage.Rules(Target, 15).Single(r => r.Code == code).Text, prompt);
     }
 }

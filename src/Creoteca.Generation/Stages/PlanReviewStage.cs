@@ -11,7 +11,6 @@ public sealed record PlanReview(int Score, string Comment, List<ArtFix> Fixes);
 public sealed class PlanReviewStage(StageRunner runner, PromptRegistry prompts)
 {
     public const string StageName = "PlanReview";
-    public const int PassScore = 4;
 
     public Task<StageResult<PlanReview>> RunAsync(byte[] sheet, string plan, RenderTarget target, string sourceRunId, string model)
     {

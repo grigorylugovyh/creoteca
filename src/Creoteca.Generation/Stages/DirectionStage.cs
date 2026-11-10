@@ -144,7 +144,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
                 ["schema"] = prompt.Format == "json-text" ? JsonSerializer.Serialize(Schemas.Load(prompt.SchemaOr("direction"))) : "",
                 ["frame"] = target is null ? format : $"{target.Width}×{target.Height}",
                 ["safe"] = target is null ? "площадки" : Creoteca.Render.Validation.HardRules.SafeZone(target),
-                ["rules"] = target is null ? "" : Creoteca.Render.Validation.HardRules.Text(Creoteca.Render.Validation.HardRules.Plan(target)),
+                ["rules"] = Creoteca.Render.Validation.HardRules.Text(Rules(target, duration)),
                 ["minFont"] = Px(40.0 * (target?.Width ?? 1080) / 1080),
                 ["minKicker"] = Px(28.0 * (target?.Width ?? 1080) / 1080),
                 ["minOffer"] = Px(44.0 * (target?.Width ?? 1080) / 1080),
@@ -159,40 +159,21 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
             Temperature: 0.9,
             Schema: prompt.Format == "json-text" ? null : Schemas.Load(prompt.SchemaOr("direction")),
             JsonMode: prompt.Format == "json-text",
-            MaxOutputTokens: MaxOutputTokens,
-            MaxFixAttempts: reviewModel is null || target is null ? 2 : 3);
-        var reviewed = false;
+            MaxOutputTokens: MaxOutputTokens);
         var attempt = 0;
-        var failuresAfterReview = 0;
-        CreativeDirection? passed = null;
-        List<string> reviewNotes = [];
-        List<string>? kept = null;
-        var result = await runner.RunAsync(call, async (run, reply) =>
+        return await runner.RunAsync(call, async (run, reply) =>
         {
             attempt++;
             var (check, reviewable) = await Verify(run, reply);
-            if (check.Errors.Count > 0)
-            {
-                if (passed is not null && (++failuresAfterReview >= 2 || attempt == call.MaxFixAttempts + 1))
-                {
-                    kept = [.. reviewNotes, .. check.Errors.Select(e => $"the revision after the wireframe review broke a check, the plan before the review is kept: {e}")];
-                    return new StageCheck<CreativeDirection>(passed, []);
-                }
+            if (check.Errors.Count > 0 || !reviewable || reviewModel is null)
                 return check;
-            }
-            if (!reviewable || reviewModel is null || reviewed || attempt == call.MaxFixAttempts + 1)
-                return check;
-            reviewed = true;
             var sheet = await PlanWireframe.SheetAsync(check.Value!, facts, target!, Path.Combine(run.Directory, "wireframe"));
             File.WriteAllBytes(Path.Combine(run.Directory, "wireframe.png"), sheet);
             var review = await new PlanReviewStage(runner, prompts).RunAsync(sheet, ShotList(check.Value!, script), target!, sourceRunId, reviewModel);
-            if (review.Value is not { } verdict || verdict.Score >= PlanReviewStage.PassScore || verdict.Fixes.Count == 0)
+            if (review.Value is not { } verdict)
                 return check;
-            passed = check.Value;
-            reviewNotes = [$"the art director looked at the wireframe of this plan: {verdict.Score}/5, {verdict.Comment}; improve the layout and keep every other check passing:", .. verdict.Fixes.Select(f => $"{f.Target}: {f.Problem} → {f.Fix}")];
-            return check with { Errors = reviewNotes };
+            return check with { Notes = [.. check.Notes ?? [], $"wireframe review {verdict.Score}/5: {verdict.Comment}", .. verdict.Fixes.Select(f => $"{f.Target}: {f.Problem} → {f.Fix}")] };
         });
-        return kept is null ? result : result with { Warnings = kept };
 
         async Task<(StageCheck<CreativeDirection> Check, bool Reviewable)> Verify(Creoteca.Generation.Runs.RunStore.RunWriter run, string reply)
         {
@@ -200,7 +181,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
             if (check.Errors.Count > 0 || target is null || check.Value!.Elements is not { } elements)
                 return (check, false);
             if (prompt.Format == "json-text" && !PlanGeometry.Placed(elements))
-                return (check with { Errors = [.. elements.Select((e, k) => (e, k)).Where(x => x.e.Box is null).Select(x => $"/elements/{x.k}/box: give the box x, y, w, h of #{x.e.Id} in px")] }, false);
+                return (check with { Errors = [.. elements.Select((e, k) => (e, k)).Where(x => x.e.Box is null).Select(x => Fail("plan.box", $"/elements/{x.k}/box: give the box x, y, w, h of #{x.e.Id} in px"))] }, false);
             if (!PlanGeometry.Placed(elements))
                 return (check, false);
             var repairs = new List<string>();
@@ -239,7 +220,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
             {
                 var failures = await new ClaimCheck(runner, prompts).FailuresAsync(new VideoScript("plan", [.. claims.Select(x => new ScriptStep(x.e.Id, "claim", x.e.Text!, "", [], null, 0, ""))]), FactCheck.FactsText(facts), BriefStage.SourceText(facts), judgeModel ?? model);
                 if (failures.Count > 0)
-                    return (check with { Errors = [.. failures.Select(f => $"/elements/{claims[f.Index].k}/text: \"{f.Step.ScreenText}\" — {f.Claim.Reason}; show only what the site says")] }, false);
+                    check = check with { Notes = [.. check.Notes ?? [], .. failures.Select(f => $"/elements/{claims[f.Index].k}/text: \"{f.Step.ScreenText}\" — {f.Claim.Reason}")] };
             }
             return (check, true);
         }
@@ -253,50 +234,51 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
 
         var direction = parsed.Value!;
         var errors = new List<string>();
+        var notes = new List<string>();
         foreach (var (field, value) in new[] { ("metaphor", direction.Metaphor), ("motif", direction.Motif), ("motion", direction.Motion), ("signature", direction.Signature) })
             if (string.IsNullOrWhiteSpace(value))
-                errors.Add($"/{field}: must not be empty");
+                errors.Add(Fail("plan.fields", $"/{field}: must not be empty"));
 
         if (direction.Palette is not { } palette || !Hex().IsMatch(palette.Background ?? "") || !Hex().IsMatch(palette.Text ?? "") || !Hex().IsMatch(palette.Accent ?? ""))
-            errors.Add("/palette: background, text and accent must be colors like #1A2B3C");
+            errors.Add(Fail("plan.palette", "/palette: background, text and accent must be colors like #1A2B3C"));
         else if (QualityRules.Contrast(palette.Text, palette.Background) < MinTextContrast)
-            errors.Add($"/palette/text: contrast with the background is {QualityRules.Contrast(palette.Text, palette.Background):0.0}:1, it must be at least {MinTextContrast}:1");
+            errors.Add(Fail("plan.palette", $"/palette/text: contrast with the background is {QualityRules.Contrast(palette.Text, palette.Background):0.0}:1, it must be at least {MinTextContrast}:1"));
 
         if (direction.Structure is { } structure && structure is not ("scenes" or "one-scene"))
-            errors.Add($"/structure: \"{structure}\" must be \"scenes\" or \"one-scene\"");
+            errors.Add(Fail("plan.structure", $"/structure: \"{structure}\" must be \"scenes\" or \"one-scene\""));
         if (!Fonts.Contains(direction.Fonts?.Heading))
-            errors.Add($"/fonts/heading: \"{direction.Fonts?.Heading}\" is not available, choose from: {string.Join(", ", Fonts)}");
+            errors.Add(Fail("plan.fonts", $"/fonts/heading: \"{direction.Fonts?.Heading}\" is not available, choose from: {string.Join(", ", Fonts)}"));
         if (!Fonts.Contains(direction.Fonts?.Body))
-            errors.Add($"/fonts/body: \"{direction.Fonts?.Body}\" is not available, choose from: {string.Join(", ", Fonts)}");
+            errors.Add(Fail("plan.fonts", $"/fonts/body: \"{direction.Fonts?.Body}\" is not available, choose from: {string.Join(", ", Fonts)}"));
 
         var steps = script.Steps.Select(s => s.Id).ToList();
         var devices = direction.Devices ?? [];
         if (devices.Count is 0 or > MaxDevices)
-            errors.Add($"/devices: choose 1–{MaxDevices} devices that strengthen the message, got {devices.Count}");
+            errors.Add(Fail("plan.devices", $"/devices: choose 1–{MaxDevices} devices that strengthen the message, got {devices.Count}"));
         for (var i = 0; i < devices.Count; i++)
         {
             if (!catalog.ContainsKey(devices[i].Id ?? ""))
-                errors.Add($"/devices/{i}/id: \"{devices[i].Id}\" is not in the catalog, use one of: {string.Join(", ", catalog.Keys)}");
+                errors.Add(Fail("plan.devices", $"/devices/{i}/id: \"{devices[i].Id}\" is not in the catalog, use one of: {string.Join(", ", catalog.Keys)}"));
             if (!steps.Contains(devices[i].Step))
-                errors.Add($"/devices/{i}/step: \"{devices[i].Step}\" is not a script step, use one of: {string.Join(", ", steps)}");
+                errors.Add(Fail("plan.devices", $"/devices/{i}/step: \"{devices[i].Step}\" is not a script step, use one of: {string.Join(", ", steps)}"));
         }
 
         var storyboard = direction.Storyboard ?? [];
         if (!storyboard.Select(f => f.StepId).SequenceEqual(steps))
-            errors.Add($"/storyboard: must have one frame per script step in order: {string.Join(", ", steps)}");
+            errors.Add(Fail("plan.storyboard", $"/storyboard: must have one frame per script step in order: {string.Join(", ", steps)}"));
         for (var i = 0; i < storyboard.Count; i++)
         {
             if (string.IsNullOrWhiteSpace(storyboard[i].Frame))
-                errors.Add($"/storyboard/{i}/frame: describe what is in the frame");
+                errors.Add(Fail("plan.storyboard", $"/storyboard/{i}/frame: describe what is in the frame"));
             if (string.IsNullOrWhiteSpace(storyboard[i].Transition))
-                errors.Add($"/storyboard/{i}/transition: describe how this frame turns into the next one");
+                errors.Add(Fail("plan.storyboard", $"/storyboard/{i}/transition: describe how this frame turns into the next one"));
         }
         if (direction.Rhythm is not null)
             CheckBeats(storyboard, duration, errors);
         if (hookScene && storyboard.Count > 1 && storyboard[0].End is not (>= MinHookSeconds - TimeTolerance and <= MaxHookSeconds + TimeTolerance))
-            errors.Add($"/storyboard/0/end: the first beat is the hook scene, it ends between {MinHookSeconds} and {MaxHookSeconds} s, got {storyboard[0].End}");
+            errors.Add(Fail("plan.hook", $"/storyboard/0/end: the first beat is the hook scene, it ends between {MinHookSeconds} and {MaxHookSeconds} s, got {storyboard[0].End}"));
         if (direction.Elements is { } registry)
-            CheckRegistry(registry, script, storyboard, duration, errors);
+            CheckRegistry(registry, script, storyboard, duration, errors, notes);
         for (var i = 0; i < storyboard.Count; i++)
         {
             var events = storyboard[i].Events ?? [];
@@ -304,13 +286,13 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
             {
                 var path = $"/storyboard/{i}/events/{k}";
                 if (storyboard[i] is { Start: { } from, End: { } to } && (events[k].At < from - TimeTolerance || events[k].At > to + TimeTolerance))
-                    errors.Add($"{path}/at: {events[k].At} s is outside the beat {from}–{to} s; an event happens inside its own beat");
+                    errors.Add(Fail("plan.storyboard", $"{path}/at: {events[k].At} s is outside the beat {from}–{to} s; an event happens inside its own beat"));
                 if (!EventId().IsMatch(events[k].Id ?? ""))
-                    errors.Add($"{path}/id: \"{events[k].Id}\" must be a kebab-case data-id such as \"copy-badge\"; the composer puts it on the element");
+                    errors.Add(Fail("plan.ids", $"{path}/id: \"{events[k].Id}\" must be a kebab-case data-id such as \"copy-badge\"; the composer puts it on the element"));
                 if (events[k].Kind is not ("enter" or "exit" or "change" or "hold"))
-                    errors.Add($"{path}/kind: \"{events[k].Kind}\" must be enter, exit, change or hold");
+                    errors.Add(Fail("plan.storyboard", $"{path}/kind: \"{events[k].Kind}\" must be enter, exit, change or hold"));
                 if (string.IsNullOrWhiteSpace(events[k].Element) || string.IsNullOrWhiteSpace(events[k].Action))
-                    errors.Add($"{path}: name the element and what happens to it");
+                    errors.Add(Fail("plan.storyboard", $"{path}: name the element and what happens to it"));
             }
         }
         var texts = new List<(string Path, string? Text)> { ("/metaphor", direction.Metaphor), ("/motif", direction.Motif), ("/motion", direction.Motion), ("/signature", direction.Signature) };
@@ -322,14 +304,14 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
         }
         foreach (var (path, text) in texts)
             if (text is not null && Interface().Match(text) is { Success: true } match)
-                errors.Add($"{path}: mentions \"{match.Value}\"; buttons, cursors and checkboxes invite a click, ad platforms reject them as clickbait; product cards, panels, screens and feeds are fine, but nothing that asks to be pressed");
+                errors.Add(Fail("plan.clickbait", $"{path}: mentions \"{match.Value}\"; buttons, cursors and checkboxes invite a click, ad platforms reject them as clickbait; product cards, panels, screens and feeds are fine, but nothing that asks to be pressed"));
         foreach (var (path, text) in texts)
             if (text is not null && Condition().Matches(text).FirstOrDefault(m => !script.Steps.Any(st => (st.ScreenText ?? "").Contains(m.Value, StringComparison.OrdinalIgnoreCase))) is { } match)
-                errors.Add($"{path}: \"{match.Value}\" sets a condition outside the video; work only with the facts of the brief and the site, missing facts already wait for the user in the brief's missing list");
-        return new(direction, errors);
+                notes.Add($"{path}: \"{match.Value}\" sets a condition outside the video");
+        return new(direction, errors, null, notes);
     }
 
-    static void CheckRegistry(List<PlanElement> elements, VideoScript script, List<StoryboardFrame> beats, int duration, List<string> errors)
+    static void CheckRegistry(List<PlanElement> elements, VideoScript script, List<StoryboardFrame> beats, int duration, List<string> errors, List<string> notes)
     {
         var ids = elements.Select(e => e.Id).ToList();
         double Gone(PlanElement e) => e.Exit?.At ?? duration;
@@ -338,17 +320,17 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
             var e = elements[k];
             var path = $"/elements/{k}";
             if (!EventId().IsMatch(e.Id ?? "") || ids.Take(k).Contains(e.Id))
-                errors.Add($"{path}/id: \"{e.Id}\" must be a unique kebab-case data-id such as \"copy-badge\"");
+                errors.Add(Fail("plan.ids", $"{path}/id: \"{e.Id}\" must be a unique kebab-case data-id such as \"copy-badge\""));
             foreach (var (field, value) in new[] { ("what", e.What) })
                 if (string.IsNullOrWhiteSpace(value))
-                    errors.Add($"{path}/{field}: must not be empty");
+                    errors.Add(Fail("plan.fields", $"{path}/{field}: must not be empty"));
             if (e.Enter is null || e.Enter.At < -TimeTolerance || e.Enter.At > duration)
-                errors.Add($"{path}/enter: give the second it enters, how and for how long, within 0–{duration} s");
+                errors.Add(Fail("plan.timing", $"{path}/enter: give the second it enters, how and for how long, within 0–{duration} s"));
             else if (e.Exit is { } exit && exit.At <= e.Enter.At)
-                errors.Add($"{path}/exit: it leaves at {exit.At} s, before it enters at {e.Enter.At} s");
+                errors.Add(Fail("plan.timing", $"{path}/exit: it leaves at {exit.At} s, before it enters at {e.Enter.At} s"));
             foreach (var change in e.Changes ?? [])
                 if (e.Enter is not null && (change.At < e.Enter.At || change.At > Gone(e)))
-                    errors.Add($"{path}/changes: the change at {change.At} s is outside the time the element is on screen");
+                    errors.Add(Fail("plan.timing", $"{path}/changes: the change at {change.At} s is outside the time the element is on screen"));
         }
 
         foreach (var beat in beats.Where(b => b is { Start: not null, End: not null }))
@@ -357,7 +339,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
             var shown = Words(string.Join(" ", elements.Where(e => e.Text is not null && e.Enter is not null && e.Enter.At < beat.End && Gone(e) > beat.Start).Select(e => e.Text)));
             var missing = Words(line).Where(w => !shown.Contains(w)).ToList();
             if (missing.Count > 0)
-                errors.Add($"/elements: during {beat.StepId} the script line \"{line}\" is not on screen word for word, missing: {string.Join(", ", missing)}; show the script text exactly, do not reword it");
+                notes.Add($"/elements: during {beat.StepId} the script line \"{line}\" is not on screen word for word, missing: {string.Join(", ", missing)}");
         }
     }
 
@@ -371,13 +353,31 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
             var beat = beats[i];
             var start = i == 0 ? 0 : beats[i - 1].End;
             if (beat.Start is not { } s || start is not null && Math.Abs(s - start.Value) > TimeTolerance)
-                errors.Add($"/storyboard/{i}/start: must be {(i == 0 ? "0" : "the end of the previous beat")}, got {beat.Start}");
+                errors.Add(Fail("plan.storyboard", $"/storyboard/{i}/start: must be {(i == 0 ? "0" : "the end of the previous beat")}, got {beat.Start}"));
             if (beat.End is not { } e || i == beats.Count - 1 && Math.Abs(e - duration) > TimeTolerance)
-                errors.Add($"/storyboard/{i}/end: {(i == beats.Count - 1 ? $"the last beat must end at {duration}" : "must be set")}, got {beat.End}");
+                errors.Add(Fail("plan.storyboard", $"/storyboard/{i}/end: {(i == beats.Count - 1 ? $"the last beat must end at {duration}" : "must be set")}, got {beat.End}"));
         }
     }
 
     static int Words(VideoScript script, string stepId) => QualityRules.Words(script.Steps.FirstOrDefault(s => s.Id == stepId)?.ScreenText);
+
+    static string Fail(string code, string message) => message;
+
+    public static IReadOnlyList<Creoteca.Render.Validation.HardRule> Rules(Creoteca.Render.Capture.RenderTarget? target, int duration) =>
+    [
+        new("plan.fields", "metaphor, motif, motion и signature заполнены; у каждого элемента заполнено what"),
+        new("plan.palette", $"palette: background, text и accent — цвета вида #1A2B3C; контраст text с background не меньше {MinTextContrast.ToString(System.Globalization.CultureInfo.InvariantCulture)}:1"),
+        new("plan.structure", "structure — scenes или one-scene"),
+        new("plan.fonts", $"fonts.heading и fonts.body — только из списка: {string.Join(", ", Fonts)}"),
+        new("plan.devices", $"devices: от 1 до {MaxDevices} приёмов, id — только из каталога, step — id шага сценария"),
+        new("plan.storyboard", $"storyboard: по одному шагу на каждый шаг сценария в том же порядке, у каждого описаны frame и transition; первый start = 0, каждый следующий start = end прошлого, последний end = {duration}"),
+        new("plan.hook", $"если у идеи есть формат, первый шаг — сцена-хук: его end от {MinHookSeconds} до {MaxHookSeconds} с"),
+        new("plan.clickbait", "нигде в плане нет кнопок, курсоров и чекбоксов: они зовут нажать, площадки отклоняют такие ролики; карточки, панели, экраны и ленты допустимы"),
+        new("plan.ids", "id элемента — уникальный kebab-case, например copy-badge"),
+        new("plan.timing", $"enter.at от 0 до {duration} с; exit.at позже enter.at; changes — только пока элемент в кадре"),
+        new("plan.box", "у каждого элемента есть рамка box: x, y, w, h в px кадра"),
+        .. target is null ? [] : Creoteca.Render.Validation.HardRules.Plan(target),
+    ];
 
     static IEnumerable<string> Numbers(Brief brief, VideoScript script)
     {

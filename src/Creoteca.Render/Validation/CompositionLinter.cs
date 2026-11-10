@@ -147,9 +147,12 @@ public static class CompositionLinter
             }
 
             var clipped = 0;
+            FrameText? before = null;
             foreach (var (time, text) in samples)
             {
-                clipped = text is { Opacity: >= VisibleOpacity, Clipped: true } && text.Role != "ticker" ? clipped + 1 : 0;
+                var still = before is not null && text is not null && Math.Abs(before.X - text.X) < 1 && Math.Abs(before.Y - text.Y) < 1 && Math.Abs(before.Width - text.Width) < 1 && Math.Abs(before.Height - text.Height) < 1;
+                before = text;
+                clipped = text is { Opacity: >= VisibleOpacity, Clipped: true } && text.Role != "ticker" && still ? clipped + 1 : 0;
                 if (clipped != SustainedFrames)
                     continue;
                 errors.Add(new($"#{id}", "text.clipped", $"from {Seconds(time - (SustainedFrames - 1) * Step)} s text \"{text!.Text}\" is cut off by the edge of its box or container; make the box larger, the text smaller, or remove overflow: hidden"));

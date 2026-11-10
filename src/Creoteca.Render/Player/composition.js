@@ -136,7 +136,7 @@
       const baseline = line.top + ink.fontBoundingBoxAscent * scale;
       const top = baseline - ink.actualBoundingBoxAscent * scale, bottom = baseline + ink.actualBoundingBoxDescent * scale;
       const lost = Math.max(0, clip.top - top) + Math.max(0, bottom - clip.bottom);
-      if (lost > (bottom - top) * 0.15) return true;
+      if (lost > (bottom - top) * 0.15 && lost < (bottom - top) * 0.8) return true;
       if (Math.max(0, clip.left - line.left) + Math.max(0, line.right - clip.right) > fontSize) return true;
     }
     return false;
@@ -250,17 +250,23 @@
   }
 
   function coveredBy(el, stage) {
+    const clip = clipBounds(el, stage);
+    const owner = el.closest('[data-id]');
     for (const text of [...el.childNodes].filter(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim())) {
       const range = document.createRange();
       range.selectNodeContents(text);
       for (const r of range.getClientRects()) {
         if (r.width < 1 || r.height < 1) continue;
-        for (const [sx, sy] of [[0.03, 0.5], [0.5, 0.5], [0.97, 0.5], [0.03, 0.7], [0.5, 0.7], [0.97, 0.7]])
-          for (const node of document.elementsFromPoint(r.left + r.width * sx, r.top + r.height * sy)) {
+        for (const [sx, sy] of [[0.03, 0.5], [0.5, 0.5], [0.97, 0.5], [0.03, 0.7], [0.5, 0.7], [0.97, 0.7]]) {
+          const x = r.left + r.width * sx, y = r.top + r.height * sy;
+          if (x < clip.left || x > clip.right || y < clip.top || y > clip.bottom) continue;
+          for (const node of document.elementsFromPoint(x, y)) {
             if (node === el || el.contains(node) || node.contains(el) || !stage.contains(node)) break;
+            if (owner && node.closest('[data-id]') === owner) continue;
             const graphic = ['IMG', 'CANVAS', 'VIDEO'].includes(node.tagName) || node instanceof SVGElement || painted(node);
             if (graphic && opacityOf(node, stage) >= 0.3) return describe(node);
           }
+        }
       }
     }
     return null;

@@ -266,6 +266,37 @@ public class CompositionTests
     }
 
     [Fact]
+    public async Task TextRevealedFromAMaskIsNeitherClippedNorCovered()
+    {
+        var sample = Sample();
+        var masked = sample with
+        {
+            Html = sample.Html + "<div class=\"reveal\" data-id=\"reveal\"><div class=\"ln\"><span>Ведём дело в суде</span></div><div class=\"ln\"><span>выплата компенсации</span></div></div>",
+            Css = sample.Css + ".reveal { left: 108px; top: 1150px; width: 800px; font: 700 60px/1.1 \"Manrope\", sans-serif; color: #FFFFFF; } .reveal .ln { overflow: hidden; } .reveal span { display: inline-block; }",
+            Js = sample.Js + "Creative.timeline((tl) => { tl.fromTo('.reveal span', { yPercent: 110 }, { yPercent: 0, duration: 0.9, stagger: 0.4, ease: 'power3.out' }, 3); });",
+        };
+
+        var errors = await Lint(masked);
+
+        Assert.DoesNotContain(errors, e => e.Path == "#reveal" && e.Code is "text.clipped" or "text.covered");
+    }
+
+    [Fact]
+    public async Task OwnLayersOfAnElementDoNotCoverItsText()
+    {
+        var sample = Sample();
+        var stamp = sample with
+        {
+            Html = sample.Html + "<div class=\"stamp\" data-id=\"stamp\"><svg viewBox=\"0 0 10 10\" aria-hidden=\"true\"><circle cx=\"5\" cy=\"5\" r=\"5\" fill=\"none\" stroke=\"#C9A227\" stroke-width=\"1\"/></svg><span>ЗАФИКСИРОВАНО</span></div>",
+            Css = sample.Css + ".stamp { left: 300px; top: 1250px; width: 500px; height: 120px; font: 700 48px/120px \"Manrope\", sans-serif; color: #FFFFFF; text-align: center; } .stamp svg { position: absolute; inset: 0; width: 100%; height: 100%; }",
+        };
+
+        var errors = await Lint(stamp);
+
+        Assert.DoesNotContain(errors, e => e.Path == "#stamp" && e.Code == "text.covered");
+    }
+
+    [Fact]
     public async Task NestedIdsAreNotOverlaps()
     {
         var sample = Sample();

@@ -8,6 +8,8 @@ using Creoteca.Render;
 using Creoteca.Render.Encoding;
 using Creoteca.Render.Model;
 using Creoteca.Render.Platforms;
+using Creoteca.Render.Validation;
+using System.Text.Json;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Configuration;
 
@@ -22,6 +24,7 @@ return args.FirstOrDefault() switch
     "render" when args.Length is 3 or 4 => await Render(args[1], args[2], args.Length > 3 ? args[3] : null),
     "models" => await Models(config),
     "plan" when args.Length == 2 => Plan(args[1]),
+    "lint-corpus" => await LintCorpusCommand(Option(args, "--since")),
     "ingest" when args.Length >= 2 => await Ingest(config, args[1], Option(args, "--model"), Materials(args)),
     "generate" when args.Length >= 2 => await Generate(config, args),
     "brief" or "concepts" or "script" or "review" or "scene-plan" or "illustrate" or "compose" or "direct" when args.Length >= 2 => await Creative(config, args, args[0], args[1], Option(args, "--model"), Option(args, "--concept"), Option(args, "--duration")),
@@ -32,6 +35,18 @@ static string Scores(string name, string runId, ArtReview? review) =>
     review is null
         ? $"{name} {runId}: failed"
         : $"{name} {runId}: {review.Overall:0.0} (harmony {review.Harmony.Score}, flow {review.Flow.Score}, devices {review.Devices.Score}, composition {review.Composition.Score}, readability {review.Readability.Score}, density {review.Density?.Score}, distinctness {review.Distinctness?.Score}, tone {review.Tone?.Score}, signature {review.Signature?.Status})" + string.Concat(review.Fixes.Select(f => $"\n  {f.Target}: {f.Problem} → {f.Fix}"));
+
+static async Task<int> LintCorpusCommand(string? since)
+{
+    var compositions = Directory.GetDirectories(Path.Combine(WorkspaceRoot(), "runs"), "*-composition-*")
+        .Where(d => since is null || string.CompareOrdinal(Path.GetFileName(d), since) >= 0)
+        .Where(d => File.Exists(Path.Combine(d, "project", "composition.json")))
+        .Order()
+        .Select(d => (Path.Combine(d, "project", "composition.json"), JsonDocument.Parse(File.ReadAllText(Path.Combine(d, "input.json"))).RootElement.GetProperty("target").GetProperty("platform").GetString() ?? "vk"))
+        .ToList();
+    Console.WriteLine(LintCorpus.Summary(await LintCorpus.LintAsync(compositions, PlatformProfiles.Default)));
+    return 0;
+}
 
 static int Plan(string directionRun)
 {
@@ -286,6 +301,7 @@ static int Usage()
     Console.Error.WriteLine("  creoteca illustrate <scene-plan-run> [--model id]");
     Console.Error.WriteLine("  creoteca direct <script-run> [--format 9x16] [--wishes text] [--model id]");
     Console.Error.WriteLine("  creoteca plan <direction-run>");
+    Console.Error.WriteLine("  creoteca lint-corpus [--since 20261101]");
     Console.Error.WriteLine("  creoteca compose <direction-run | script-run> [--platform vk] [--duration 15] [--model id] [--review-model id] [--reasoning none|low|medium|default] [--no-review]");
     Console.Error.WriteLine("  creoteca generate <url | snapshot-dir> [--concept 1..3] [--platforms ...] [--formats ...] [--duration 15,30] [--materials file] [--models Stage=id,...] [--render]");
     return 1;

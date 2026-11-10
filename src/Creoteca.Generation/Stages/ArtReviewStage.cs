@@ -32,7 +32,7 @@ public sealed class ArtReviewStage(StageRunner runner, PromptRegistry prompts)
     public const int Frames = 12;
     public const int MaxFixes = 6;
     public static readonly string[] SignatureStatuses = ["done", "weak", "absent", "none"];
-    public const int MaxOutputTokens = 8000;
+    public const int MaxOutputTokens = 16000;
 
     public async Task<StageResult<ArtReview>> RunAsync(Composition composition, string projectDirectory, RenderTarget target, VideoScript script, CreativeDirection? direction, string sourceRunId, string model, PromptTemplate? prompt = null)
     {

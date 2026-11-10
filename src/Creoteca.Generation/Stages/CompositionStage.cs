@@ -17,6 +17,7 @@ public sealed record CompositionResult(string ProjectDirectory, Composition Comp
 public sealed partial class CompositionStage(StageRunner runner, PromptRegistry prompts)
 {
     public const string StageName = "Composition";
+    public const int MaxOutputTokens = 64000;
     const double FinaleSeconds = 2;
     const double VisibleOpacity = 0.95;
     const int MaxPhotos = 6;
@@ -70,7 +71,7 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
             new { sourceRun = sourceRunId, target, script, brief, facts, direction },
             prompts.Latest("shared", "fix-code"),
             Temperature: 0.7,
-            MaxOutputTokens: 24000,
+            MaxOutputTokens: MaxOutputTokens,
             ReasoningEffort: reasoningEffort,
             Images: [.. photos.Select(a => new DataContent(File.ReadAllBytes(Path.Combine(facts.SnapshotDirectory, a.File)), Mime(a.File)))]);
     }

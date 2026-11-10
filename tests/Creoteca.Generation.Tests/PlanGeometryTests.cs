@@ -88,6 +88,25 @@ public class PlanGeometryTests
     }
 
     [Fact]
+    public async Task PlanNeedsNoFieldsThatTheBoxReplaced()
+    {
+        var plan = Placed();
+        foreach (var element in plan["elements"]!.AsArray())
+            element!.AsObject().Remove("place");
+        foreach (var beat in plan["storyboard"]!.AsArray())
+            foreach (var field in new[] { "subject", "scale", "layers" })
+                beat!.AsObject().Remove(field);
+
+        var (result, chat) = await Run(plan.ToJsonString());
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Single(chat.Calls);
+        Assert.DoesNotContain("\"place\"", chat.Calls[0].Messages[0].Text);
+        Assert.Equal(DirectionStage.MaxOutputTokens, chat.Calls[0].Options!.MaxOutputTokens);
+        Assert.True(DirectionStage.MaxOutputTokens >= 64000);
+    }
+
+    [Fact]
     public async Task TextStaysInTheSafeZoneAndLargeEnough()
     {
         var fix = await FixAfter(p =>

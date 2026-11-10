@@ -22,7 +22,7 @@ public sealed record PlanMove(double At, string How, double Duration, double? Dx
 
 public sealed record PlanChange(double At, string What, PlanBox? Box = null, double? Duration = null);
 
-public sealed record PlanElement(string Id, string What, string Purpose, string Place, PlanMove Enter, PlanMove? Exit = null, List<PlanChange>? Changes = null, string? Text = null, string? Highlights = null,
+public sealed record PlanElement(string Id, string What, string Purpose, string? Place, PlanMove Enter, PlanMove? Exit = null, List<PlanChange>? Changes = null, string? Text = null, string? Highlights = null,
     PlanBox? Box = null, string? Role = null, string? Font = null, double? FontSize = null, int? MaxLines = null, int? Layer = null);
 
 public sealed record StoryboardFrame(
@@ -80,7 +80,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
 {
     public const string StageName = "Direction";
     public const int MaxDevices = 7;
-    public const int MaxOutputTokens = 32000;
+    public const int MaxOutputTokens = 64000;
     const double MinTextContrast = 4.5;
     const double TimeTolerance = 0.05;
     public const double MinHookSeconds = 2;
@@ -109,7 +109,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
                 parts.AddRange((e.Changes ?? []).Select(c => $"{Seconds(c.At)} {c.What}"));
                 if (e.Exit is { } exit)
                     parts.Add($"уход: {exit.How} {Seconds(exit.Duration)} с");
-                lines.Add($"  {Seconds(e.Enter.At)}–{Seconds(e.Exit?.At ?? end)}  #{e.Id}  {e.What}{(e.Text is { } text ? $" «{text}»" : "")}{(e.Highlights is { } target ? $" → #{target}" : "")} — {e.Purpose} · {e.Place}{(e.Box is { } b ? $" [{N(b.X)},{N(b.Y)} {N(b.W)}×{N(b.H)} L{e.Layer}{(e.FontSize is { } f ? $" {N(f)}px×{e.MaxLines}" : "")}]" : "")} · {string.Join(" · ", parts)}");
+                lines.Add($"  {Seconds(e.Enter.At)}–{Seconds(e.Exit?.At ?? end)}  #{e.Id}  {e.What}{(e.Text is { } text ? $" «{text}»" : "")}{(e.Highlights is { } target ? $" → #{target}" : "")} — {e.Purpose}{(e.Place is { Length: > 0 } place ? $" · {place}" : "")}{(e.Box is { } b ? $" [{N(b.X)},{N(b.Y)} {N(b.W)}×{N(b.H)} L{e.Layer}{(e.FontSize is { } f ? $" {N(f)}px×{e.MaxLines}" : "")}]" : "")} · {string.Join(" · ", parts)}");
             }
         }
         return string.Join("\n", lines);
@@ -280,7 +280,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
             var path = $"/elements/{k}";
             if (!EventId().IsMatch(e.Id ?? "") || ids.Take(k).Contains(e.Id))
                 errors.Add($"{path}/id: \"{e.Id}\" must be a unique kebab-case data-id such as \"copy-badge\"");
-            foreach (var (field, value) in new[] { ("what", e.What), ("place", e.Place) })
+            foreach (var (field, value) in new[] { ("what", e.What) })
                 if (string.IsNullOrWhiteSpace(value))
                     errors.Add($"{path}/{field}: must not be empty");
             if (e.Enter is null || e.Enter.At < -TimeTolerance || e.Enter.At > duration)

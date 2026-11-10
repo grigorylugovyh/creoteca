@@ -16,11 +16,14 @@ public sealed record BeatElement(string What, string Verb);
 
 public sealed record BeatEvent(double At, string Id, string Element, string Action, string Kind);
 
-public sealed record PlanMove(double At, string How, double Duration);
+public sealed record PlanBox(double X, double Y, double W, double H);
 
-public sealed record PlanChange(double At, string What);
+public sealed record PlanMove(double At, string How, double Duration, double? Dx = null, double? Dy = null, double? Scale = null);
 
-public sealed record PlanElement(string Id, string What, string Purpose, string Place, PlanMove Enter, PlanMove? Exit = null, List<PlanChange>? Changes = null, string? Text = null, string? Highlights = null);
+public sealed record PlanChange(double At, string What, PlanBox? Box = null, double? Duration = null);
+
+public sealed record PlanElement(string Id, string What, string Purpose, string Place, PlanMove Enter, PlanMove? Exit = null, List<PlanChange>? Changes = null, string? Text = null, string? Highlights = null,
+    PlanBox? Box = null, string? Role = null, string? Font = null, double? FontSize = null, int? MaxLines = null, int? Layer = null);
 
 public sealed record StoryboardFrame(
     string StepId,
@@ -77,7 +80,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
 {
     public const string StageName = "Direction";
     public const int MaxDevices = 7;
-    public const int MaxOutputTokens = 16000;
+    public const int MaxOutputTokens = 32000;
     const double MinTextContrast = 4.5;
     const double TimeTolerance = 0.05;
     public const double MinHookSeconds = 2;
@@ -106,13 +109,13 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
                 parts.AddRange((e.Changes ?? []).Select(c => $"{Seconds(c.At)} {c.What}"));
                 if (e.Exit is { } exit)
                     parts.Add($"уход: {exit.How} {Seconds(exit.Duration)} с");
-                lines.Add($"  {Seconds(e.Enter.At)}–{Seconds(e.Exit?.At ?? end)}  #{e.Id}  {e.What}{(e.Text is { } text ? $" «{text}»" : "")}{(e.Highlights is { } target ? $" → #{target}" : "")} — {e.Purpose} · {e.Place} · {string.Join(" · ", parts)}");
+                lines.Add($"  {Seconds(e.Enter.At)}–{Seconds(e.Exit?.At ?? end)}  #{e.Id}  {e.What}{(e.Text is { } text ? $" «{text}»" : "")}{(e.Highlights is { } target ? $" → #{target}" : "")} — {e.Purpose} · {e.Place}{(e.Box is { } b ? $" [{N(b.X)},{N(b.Y)} {N(b.W)}×{N(b.H)} L{e.Layer}{(e.FontSize is { } f ? $" {N(f)}px×{e.MaxLines}" : "")}]" : "")} · {string.Join(" · ", parts)}");
             }
         }
         return string.Join("\n", lines);
     }
 
-    public async Task<StageResult<CreativeDirection>> RunAsync(SiteFacts facts, Brief brief, VideoScript script, string format, string sourceRunId, string model, PromptTemplate? prompt = null, int duration = 15, string? wishes = null, HeroObject? hero = null, string? adFormat = null)
+    public async Task<StageResult<CreativeDirection>> RunAsync(SiteFacts facts, Brief brief, VideoScript script, string format, string sourceRunId, string model, PromptTemplate? prompt = null, int duration = 15, string? wishes = null, HeroObject? hero = null, string? adFormat = null, Creoteca.Render.Capture.RenderTarget? target = null, string? judgeModel = null)
     {
         prompt ??= prompts.Latest("direction", "default");
         var devices = prompts.Latest("shared", "devices").Body;
@@ -136,6 +139,13 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
                 ["maxDevices"] = MaxDevices.ToString(),
                 ["wishes"] = string.IsNullOrWhiteSpace(wishes) ? "нет" : wishes,
                 ["assets"] = JsonSerializer.Serialize(facts.Assets.Where(x => x.Role != "logo").Select(x => new { x.Id, x.Kind, x.Description, x.Alt, x.Width, x.Height, x.Risk }), PromptJson.Options),
+                ["schema"] = prompt.Format == "json-text" ? JsonSerializer.Serialize(Schemas.Load(prompt.SchemaOr("direction"))) : "",
+                ["frame"] = target is null ? format : $"{target.Width}×{target.Height}",
+                ["safe"] = target is null ? "площадки" : $"x {Px(target.Width * target.SafeInsets.Left)}–{Px(target.Width * (1 - target.SafeInsets.Right))}, y {Px(target.Height * target.SafeInsets.Top)}–{Px(target.Height * (1 - target.SafeInsets.Bottom))}",
+                ["minFont"] = Px(40.0 * (target?.Width ?? 1080) / 1080),
+                ["minKicker"] = Px(28.0 * (target?.Width ?? 1080) / 1080),
+                ["minOffer"] = Px(44.0 * (target?.Width ?? 1080) / 1080),
+                ["lineHeight"] = PlanGeometry.LineHeight.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 ["adFormat"] = adFormat is null ? "не задан" : DeviceCatalog.Sections(prompts.Latest("shared", "formats").Body, [adFormat]),
                 ["hero"] = hero is null ? "не задан: выбери сам один предмет, который несёт сюжет" : $"{hero.Object}: {string.Join(" → ", hero.States)}",
             },
@@ -143,9 +153,37 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
             new { sourceRun = sourceRunId, format, duration, script, brief, facts, wishes, hero, adFormat },
             prompts.Latest("shared", "fix"),
             Temperature: 0.9,
-            Schema: Schemas.Load(prompt.SchemaOr("direction")),
+            Schema: prompt.Format == "json-text" ? null : Schemas.Load(prompt.SchemaOr("direction")),
+            JsonMode: prompt.Format == "json-text",
             MaxOutputTokens: MaxOutputTokens);
-        return await runner.RunAsync(call, reply => Check(reply, script, catalog, duration, adFormat is not null));
+        return await runner.RunAsync(call, async (run, reply) =>
+        {
+            var check = Check(reply, script, catalog, duration, adFormat is not null);
+            if (check.Errors.Count > 0 || target is null || check.Value!.Elements is not { } elements)
+                return check;
+            if (prompt.Format == "json-text" && !PlanGeometry.Placed(elements))
+                return check with { Errors = [.. elements.Select((e, k) => (e, k)).Where(x => x.e.Box is null).Select(x => $"/elements/{x.k}/box: give the box x, y, w, h of #{x.e.Id} in px")] };
+            if (!PlanGeometry.Placed(elements))
+                return check;
+            var specs = PlanGeometry.Specs(elements, check.Value.Fonts);
+            var layouts = new Dictionary<int, Creoteca.Render.Capture.TextLayout>();
+            if (specs.Count > 0)
+            {
+                await using var session = await Creoteca.Render.Capture.PlayerSession.OpenCompositionAsync(new Creoteca.Render.Model.Composition(target.Format, target.Duration, "", "", "Creative.timeline(() => {});"), run.Directory, target);
+                var measured = await session.TextLayoutAsync([.. specs.Select(s => s.Spec)]);
+                for (var i = 0; i < specs.Count; i++)
+                    layouts[specs[i].Index] = measured[i];
+            }
+            var errors = PlanGeometry.Check(elements, target, duration, layouts);
+            if (errors.Count > 0)
+                return check with { Errors = errors };
+            var lines = script.Steps.Select(s => Verbatim.Normalize(s.ScreenText ?? "")).ToList();
+            var claims = elements.Select((e, k) => (e, k)).Where(x => x.e.Text is { } text && !lines.Any(l => l.Contains(Verbatim.Normalize(text)))).ToList();
+            if (claims.Count == 0)
+                return check;
+            var failures = await new ClaimCheck(runner, prompts).FailuresAsync(new VideoScript("plan", [.. claims.Select(x => new ScriptStep(x.e.Id, "claim", x.e.Text!, "", [], null, 0, ""))]), FactCheck.FactsText(facts), BriefStage.SourceText(facts), judgeModel ?? model);
+            return check with { Errors = [.. failures.Select(f => $"/elements/{claims[f.Index].k}/text: \"{f.Step.ScreenText}\" — {f.Claim.Reason}; show only what the site says")] };
+        });
     }
 
     static StageCheck<CreativeDirection> Check(string reply, VideoScript script, IReadOnlyDictionary<string, string> catalog, int duration, bool hookScene)
@@ -281,6 +319,8 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
     }
 
     static int Words(VideoScript script, string stepId) => QualityRules.Words(script.Steps.FirstOrDefault(s => s.Id == stepId)?.ScreenText);
+
+    static string Px(double value) => Math.Round(value).ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     static string Seconds(double value) => value.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
 

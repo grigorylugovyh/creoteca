@@ -129,9 +129,12 @@ static async Task<int> Creative(IConfiguration config, string[] args, string sta
         case "direct":
         {
             var concept = runs.LoadInput<Concept>(sourceRun, "concept");
+            var format = Option(args, "--format") ?? "9x16";
+            var duration = int.Parse(durationArg ?? runs.LoadInput<int>(sourceRun, "targetDuration").ToString());
+            var target = RenderTargets.Resolve(new Creoteca.Render.Model.Targets([Option(args, "--platform") ?? "vk"], [format], [duration]), PlatformProfiles.Default).Targets.Single();
             var r = await new DirectionStage(runner, prompts).RunAsync(
-                runs.LoadInput<SiteFacts>(sourceRun, "facts"), runs.LoadInput<Brief>(sourceRun, "brief"), runs.LoadOutput<VideoScript>(sourceRun), Option(args, "--format") ?? "9x16", sourceRun, model ?? stageModels[DirectionStage.StageName],
-                duration: int.Parse(durationArg ?? runs.LoadInput<int>(sourceRun, "targetDuration").ToString()), wishes: Option(args, "--wishes"), hero: concept.Hero, adFormat: concept.Format);
+                runs.LoadInput<SiteFacts>(sourceRun, "facts"), runs.LoadInput<Brief>(sourceRun, "brief"), runs.LoadOutput<VideoScript>(sourceRun), format, sourceRun, model ?? stageModels[DirectionStage.StageName],
+                duration: duration, wishes: Option(args, "--wishes"), hero: concept.Hero, adFormat: concept.Format, target: target, judgeModel: stageModels.GetValueOrDefault(ClaimCheck.StageName));
             result = (r.Success, r.RunId, r.Cost, r.Errors, r.Value);
             break;
         }
@@ -299,7 +302,7 @@ static int Usage()
     Console.Error.WriteLine("  creoteca scene-plan <script-run> [--platforms yandex-direct,vk] [--formats 1x1,9x16] [--duration 15,30] [--model id]");
     Console.Error.WriteLine("  creoteca review <script-run> [--model id]");
     Console.Error.WriteLine("  creoteca illustrate <scene-plan-run> [--model id]");
-    Console.Error.WriteLine("  creoteca direct <script-run> [--format 9x16] [--wishes text] [--model id]");
+    Console.Error.WriteLine("  creoteca direct <script-run> [--platform vk] [--format 9x16] [--wishes text] [--model id]");
     Console.Error.WriteLine("  creoteca plan <direction-run>");
     Console.Error.WriteLine("  creoteca lint-corpus [--since 20261101]");
     Console.Error.WriteLine("  creoteca compose <direction-run | script-run> [--platform vk] [--duration 15] [--model id] [--review-model id] [--reasoning none|low|medium|default] [--no-review]");

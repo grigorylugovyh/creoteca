@@ -1,0 +1,132 @@
+using System.Globalization;
+using Creoteca.Render.Capture;
+
+namespace Creoteca.Generation.Stages;
+
+public static class PlanGeometry
+{
+    public const double LineHeight = 1.15;
+    public const int HeadingWeight = 700;
+    public const int BodyWeight = 400;
+    const double Tolerance = 2;
+    const double OverlapTolerance = 4;
+    const double MaxSpeed = 0.5;
+    const double MaxZoom = 2;
+    const double MinFont = 40;
+    const double MinKickerFont = 28;
+    const double MinOfferFont = 44;
+    const double VisibleShare = 0.3;
+
+    public static bool Placed(IReadOnlyList<PlanElement> elements) => elements.Count > 0 && elements.All(e => e.Box is not null);
+
+    public static List<(int Index, TextSpec Spec)> Specs(IReadOnlyList<PlanElement> elements, DirectionFonts fonts) =>
+        [.. elements.Select((e, k) => (e, k))
+            .Where(x => x.e is { Text: not null, Box: not null, FontSize: > 0 })
+            .Select(x => (x.k, new TextSpec(x.e.Text!, x.e.Font == "body" ? fonts.Body : fonts.Heading, x.e.Font == "body" ? BodyWeight : HeadingWeight, x.e.FontSize!.Value, x.e.Box!.W, LineHeight)))];
+
+    public static List<string> Check(IReadOnlyList<PlanElement> elements, RenderTarget target, int duration, IReadOnlyDictionary<int, TextLayout> layouts)
+    {
+        var errors = new List<string>();
+        var safe = (Left: target.Width * target.SafeInsets.Left, Top: target.Height * target.SafeInsets.Top, Right: target.Width * (1 - target.SafeInsets.Right), Bottom: target.Height * (1 - target.SafeInsets.Bottom));
+        var scale = target.Width / 1080.0;
+        for (var k = 0; k < elements.Count; k++)
+        {
+            var e = elements[k];
+            var path = $"/elements/{k}";
+            if (e.Text is not null)
+            {
+                foreach (var (_, _, box) in Segments(e, duration).Where(s => Outside(s.Box, safe, e.Role != "ticker")).Take(1))
+                    errors.Add($"{path}/box: #{e.Id} \"{e.Text}\" is at x {N(box.X)}–{N(box.X + box.W)}, y {N(box.Y)}–{N(box.Y + box.H)}; text stays inside the safe zone x {N(safe.Left)}–{N(safe.Right)}, y {N(safe.Top)}–{N(safe.Bottom)}");
+                var minimum = (e.Role == "kicker" && !e.Text.Any(char.IsDigit) ? MinKickerFont : e.Role == "offer" ? MinOfferFont : MinFont) * scale;
+                if (e.FontSize is not { } size || size < minimum - 0.5)
+                    errors.Add($"{path}/fontSize: #{e.Id} is {N(e.FontSize ?? 0)} px, text must be at least {N(minimum)} px to be read on a phone");
+                else if (layouts.TryGetValue(k, out var layout))
+                {
+                    var lines = e.MaxLines ?? int.MaxValue;
+                    if (layout.Lines > lines || layout.Height > e.Box!.H + Tolerance || layout.Width > e.Box.W + Tolerance)
+                        errors.Add($"{path}: \"{e.Text}\" does not fit its box: at {N(size)} px it takes {layout.Lines} lines, {N(layout.Width)}×{N(layout.Height)} px, the box is {N(e.Box!.W)}×{N(e.Box.H)} px{(e.MaxLines is { } max ? $" for {max} lines" : "")}; make the box larger, the text smaller, or allow more lines");
+                }
+            }
+            CheckMove(e.Enter, e.Box!, $"{path}/enter", target, errors);
+            if (e.Exit is { } exit)
+                CheckMove(exit, e.Box!, $"{path}/exit", target, errors);
+            var from = e.Box!;
+            var changes = e.Changes ?? [];
+            for (var i = 0; i < changes.Count; i++)
+            {
+                if (changes[i].Box is not { } to)
+                    continue;
+                var seconds = changes[i].Duration ?? 0;
+                var distance = Math.Sqrt(Math.Pow(Cx(to) - Cx(from), 2) + Math.Pow(Cy(to) - Cy(from), 2));
+                var zoom = Math.Abs(Math.Log(to.W * to.H / (from.W * from.H))) / 2;
+                if (distance > 1 && (seconds <= 0 || distance / seconds / target.Height > MaxSpeed))
+                    errors.Add($"{path}/changes/{i}: #{e.Id} moves {N(distance)} px in {N(seconds)} s, {(seconds <= 0 ? "instantly" : $"{(distance / seconds / target.Height).ToString("0.00", CultureInfo.InvariantCulture)} frame heights per second")}; the limit is {MaxSpeed} frame heights per second: move it over a longer time");
+                if (zoom > 0.01 && (seconds <= 0 || zoom / seconds > MaxZoom))
+                    errors.Add($"{path}/changes/{i}: #{e.Id} changes size {N(Math.Exp(zoom))}x in {N(seconds)} s; change the scale smoothly over at least a second");
+                from = to;
+            }
+        }
+
+        var shown = elements.Select((e, k) => (e, k)).ToList();
+        foreach (var (a, ka) in shown.Where(x => x.e.Text is not null))
+            foreach (var (b, kb) in shown.Where(x => x.k != ka))
+            {
+                if (b.Text is not null && kb < ka)
+                    continue;
+                if (b.Text is null && ((b.Layer ?? 0) <= (a.Layer ?? 0) || b.Highlights == a.Id))
+                    continue;
+                var clash = Segments(a, duration).SelectMany(sa => Segments(b, duration).Where(sb => Math.Min(sa.To, sb.To) - Math.Max(sa.From, sb.From) > 0.05 && Intersect(sa.Box, sb.Box)).Select(sb => Math.Max(sa.From, sb.From))).Order().FirstOrDefault(-1);
+                if (clash < 0)
+                    continue;
+                errors.Add(b.Text is not null
+                    ? $"/elements/{ka}: #{a.Id} \"{a.Text}\" and #{b.Id} \"{b.Text}\" overlap from {N(clash)} s; texts shown together must not overlap: move one box, or let the first text leave before the second enters"
+                    : $"/elements/{kb}: #{b.Id} on layer {b.Layer} covers #{a.Id} \"{a.Text}\" on layer {a.Layer} from {N(clash)} s; move it away from the text or put it on a lower layer");
+            }
+        return errors;
+    }
+
+    static void CheckMove(PlanMove move, PlanBox box, string path, RenderTarget target, List<string> errors)
+    {
+        var distance = Math.Sqrt(Math.Pow(move.Dx ?? 0, 2) + Math.Pow(move.Dy ?? 0, 2));
+        if (distance > 1 && (move.Duration <= 0 || distance / move.Duration / target.Height > MaxSpeed))
+            errors.Add($"{path}: moves {N(distance)} px in {N(move.Duration)} s, {(move.Duration <= 0 ? "instantly" : $"{(distance / move.Duration / target.Height).ToString("0.00", CultureInfo.InvariantCulture)} frame heights per second")}; the limit is {MaxSpeed} frame heights per second: come in from closer or over a longer time");
+        if (move.Scale is { } scale && scale > 0 && Math.Abs(Math.Log(scale)) > 0.01 && (move.Duration <= 0 || Math.Abs(Math.Log(scale)) / move.Duration > MaxZoom))
+            errors.Add($"{path}: scales from {N(scale)}x in {N(move.Duration)} s; change the scale smoothly over at least a second");
+    }
+
+    static IEnumerable<(double From, double To, PlanBox Box)> Segments(PlanElement e, double duration)
+    {
+        var start = e.Enter.At + VisibleShare * e.Enter.Duration;
+        var end = e.Exit is { } exit ? exit.At + (1 - VisibleShare) * exit.Duration : duration;
+        var box = e.Box!;
+        foreach (var change in (e.Changes ?? []).Where(c => c.Box is not null).OrderBy(c => c.At))
+        {
+            var moved = change.At + (change.Duration ?? 0);
+            if (change.At > start)
+                yield return (start, change.At, box);
+            yield return (Math.Max(start, change.At), Math.Max(start, moved), Union(box, change.Box!));
+            box = change.Box!;
+            start = Math.Max(start, moved);
+        }
+        if (end > start)
+            yield return (start, end, box);
+    }
+
+    static PlanBox Union(PlanBox a, PlanBox b)
+    {
+        var (x, y) = (Math.Min(a.X, b.X), Math.Min(a.Y, b.Y));
+        return new(x, y, Math.Max(a.X + a.W, b.X + b.W) - x, Math.Max(a.Y + a.H, b.Y + b.H) - y);
+    }
+
+    static bool Intersect(PlanBox a, PlanBox b) =>
+        Math.Min(a.X + a.W, b.X + b.W) - Math.Max(a.X, b.X) > OverlapTolerance && Math.Min(a.Y + a.H, b.Y + b.H) - Math.Max(a.Y, b.Y) > OverlapTolerance;
+
+    static bool Outside(PlanBox box, (double Left, double Top, double Right, double Bottom) safe, bool horizontal) =>
+        box.Y < safe.Top - Tolerance || box.Y + box.H > safe.Bottom + Tolerance || horizontal && (box.X < safe.Left - Tolerance || box.X + box.W > safe.Right + Tolerance);
+
+    static double Cx(PlanBox b) => b.X + b.W / 2;
+
+    static double Cy(PlanBox b) => b.Y + b.H / 2;
+
+    static string N(double value) => Math.Round(value, 1).ToString(CultureInfo.InvariantCulture);
+}

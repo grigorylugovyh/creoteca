@@ -113,6 +113,12 @@ public sealed partial class PlayerSession : IAsyncDisposable
         return boxes.Deserialize<List<ElementBox>>(JsonSerializerOptions.Web)!;
     }
 
+    public async Task<IReadOnlyList<TextLayout>> TextLayoutAsync(IReadOnlyList<TextSpec> specs)
+    {
+        var layouts = await page.EvaluateAsync<JsonElement>("s => window.__creoteca.textLayout(s)", specs.Select(s => new { text = s.Text, family = s.Family, weight = s.Weight, size = s.Size, width = s.Width, lineHeight = s.LineHeight }).ToArray());
+        return layouts.Deserialize<List<TextLayout>>(JsonSerializerOptions.Web)!;
+    }
+
     public async Task<IReadOnlyList<ShapeChange>> ShapesAsync()
     {
         var shapes = await page.EvaluateAsync<JsonElement>("() => window.__creoteca.shapes()");
@@ -204,6 +210,10 @@ public sealed record MotionTween(string Target, double Start, double Duration, s
 public sealed record MotionSample(double Time, int Elements);
 
 public sealed record ElementBox(int Key, string Target, double X, double Y, double Width, double Height, double Opacity);
+
+public sealed record TextSpec(string Text, string Family, int Weight, double Size, double Width, double LineHeight);
+
+public sealed record TextLayout(int Lines, double Height, double Width);
 
 public sealed record ShapeChange(string Target, double Start, string Method, bool Compatible);
 

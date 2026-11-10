@@ -1,0 +1,173 @@
+using System.Text.Json.Nodes;
+using Creoteca.Generation.Ingest;
+using Creoteca.Generation.Llm;
+using Creoteca.Generation.Models;
+using Creoteca.Generation.Prompts;
+using Creoteca.Generation.Runs;
+using Creoteca.Generation.Stages;
+using Creoteca.Render.Model;
+using Creoteca.Render.Platforms;
+
+namespace Creoteca.Generation.Tests;
+
+public class PlanGeometryTests
+{
+    const string Model = "anthropic/claude-haiku-5.5";
+    const string Judge = "anthropic/claude-sonnet-5.5";
+    static readonly ModelCatalog Catalog = ModelCatalog.Parse(File.ReadAllText(Repo.Path("fixtures/openrouter/models.json")));
+    static readonly PromptRegistry Prompts = new(Repo.Path("prompts"));
+    static readonly Creoteca.Render.Capture.RenderTarget Target = RenderTargets.Resolve(new Targets(["vk"], ["9x16"], [15]), PlatformProfiles.Load(Repo.Path("platforms"))).Targets.Single();
+
+    static readonly SiteFacts Facts = new(
+        "https://green.example.com/", "landing", "Зелёный дом", "ru", "Растения, которые не нужно спасать",
+        [], ["Гарантия 30 дней"], [], "дружелюбный", [new SitePrice("Доставка", 490, "RUB", null)], null,
+        ["Подобрать растение"], [], new SitePalette("#0F2A1F", "#F4F7F2", "#7BD389"), null, [], "");
+
+    static readonly Brief Brief = new(Product: new("Зелёный дом", "Растения с доставкой"), MainOffer: new("Доставка 490 ₽", 490, "RUB"), CallToAction: new("подобрать растение", "Подобрать растение"));
+
+    static readonly VideoScript Script = new("concept-1",
+    [
+        new("step-1", "hook", "Листья желтеют?", "Жёлтый лист", [], null, 3, "тревога"),
+        new("step-2", "offer", "Доставка 490 ₽", "Цена", [], null, 6, "облегчение"),
+        new("step-3", "cta", "Подобрать растение", "Бренд и кнопка", [], null, 4, "решимость"),
+    ]);
+
+    static JsonObject Placed() => JsonNode.Parse("""
+        {
+          "metaphor": "Жёлтый лист снова становится зелёным",
+          "motif": "лист",
+          "mood": "спокойная забота",
+          "palette": { "background": "#F4F7F2", "text": "#0F2A1F", "accent": "#3E8E5A", "extra": [] },
+          "fonts": { "heading": "Manrope", "body": "Inter" },
+          "motion": "мягкие вплывания",
+          "signature": "лист зеленеет у цены",
+          "devices": [ { "id": "carry", "purpose": "лист связывает боль и решение", "step": "step-1" } ],
+          "rhythm": "тихо — цена — финал",
+          "structure": "one-scene",
+          "storyboard": [
+            { "stepId": "step-1", "frame": "лист и вопрос", "transition": "лист зеленеет", "start": 0, "end": 4, "subject": "лист", "scale": "large", "layers": "фон, лист, вопрос", "transitionType": "carry" },
+            { "stepId": "step-2", "frame": "цена", "transition": "растворение", "start": 4, "end": 10, "subject": "цена", "scale": "large", "layers": "фон, цена", "transitionType": "crossfade" },
+            { "stepId": "step-3", "frame": "призыв", "transition": "финал", "start": 10, "end": 15, "subject": "призыв", "scale": "medium", "layers": "фон, призыв", "transitionType": "hold" }
+          ],
+          "elements": [
+            { "id": "hook-title", "what": "заголовок", "text": "Листья желтеют?", "role": "headline", "font": "heading", "fontSize": 80, "maxLines": 2, "layer": 3, "box": { "x": 120, "y": 320, "w": 740, "h": 200 }, "purpose": "ситуация", "highlights": null, "place": "верх", "enter": { "at": 0, "how": "стоит", "duration": 0 }, "changes": [], "exit": { "at": 3.6, "how": "растворяется", "duration": 0.3 } },
+            { "id": "leaf", "what": "жёлтый лист", "text": null, "role": null, "font": null, "fontSize": null, "maxLines": null, "layer": 1, "box": { "x": 300, "y": 640, "w": 480, "h": 480 }, "purpose": "проблема", "highlights": null, "place": "центр", "enter": { "at": 0, "how": "стоит", "duration": 0 }, "changes": [ { "at": 3, "what": "зеленеет", "box": null, "duration": null } ], "exit": { "at": 9.6, "how": "растворяется", "duration": 0.3 } },
+            { "id": "price", "what": "цена", "text": "Доставка 490 ₽", "role": "offer", "font": "heading", "fontSize": 72, "maxLines": 1, "layer": 3, "box": { "x": 120, "y": 1200, "w": 740, "h": 100 }, "purpose": "оффер", "highlights": null, "place": "низ", "enter": { "at": 4.2, "how": "проявляется", "duration": 0.4 }, "changes": [], "exit": { "at": 9.6, "how": "растворяется", "duration": 0.3 } },
+            { "id": "price-line", "what": "линия под ценой", "text": null, "role": null, "font": null, "fontSize": null, "maxLines": null, "layer": 2, "box": { "x": 120, "y": 1310, "w": 500, "h": 8 }, "purpose": "подчёркивает цену", "highlights": "price", "place": "под ценой", "enter": { "at": 5, "how": "прорисовывается", "duration": 0.5 }, "changes": [], "exit": { "at": 9.6, "how": "растворяется", "duration": 0.3 } },
+            { "id": "cta", "what": "призыв", "text": "Подобрать растение", "role": "cta", "font": "body", "fontSize": 64, "maxLines": 1, "layer": 3, "box": { "x": 120, "y": 1200, "w": 740, "h": 100 }, "purpose": "призыв", "highlights": null, "place": "низ", "enter": { "at": 10.2, "how": "проявляется", "duration": 0.4 }, "changes": [], "exit": null }
+          ]
+        }
+        """)!.AsObject();
+
+    static JsonObject Element(JsonObject plan, string id) => plan["elements"]!.AsArray().Select(e => e!.AsObject()).Single(e => (string?)e["id"] == id);
+
+    static async Task<(StageResult<CreativeDirection> Result, FakeChatClient Chat)> Run(params string[] replies)
+    {
+        var chat = new FakeChatClient(replies);
+        var stage = new DirectionStage(new StageRunner(new LlmClient(chat, Catalog), new RunStore(Path.Combine(Path.GetTempPath(), $"creoteca-runs-{Guid.NewGuid():N}"))), Prompts);
+        return (await stage.RunAsync(Facts, Brief, Script, "9x16", "run-script", Model, target: Target, judgeModel: Judge), chat);
+    }
+
+    static async Task<string> FixAfter(Action<JsonObject> breakIt)
+    {
+        var broken = Placed();
+        breakIt(broken);
+        var (result, chat) = await Run(broken.ToJsonString(), Placed().ToJsonString());
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        return chat.Calls[1].Messages[2].Text!;
+    }
+
+    [Fact]
+    public async Task PlacedPlanIsAccepted()
+    {
+        var (result, chat) = await Run(Placed().ToJsonString());
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Single(chat.Calls);
+        Assert.Equal(740, result.Value!.Elements![0].Box!.W);
+    }
+
+    [Fact]
+    public async Task TextStaysInTheSafeZoneAndLargeEnough()
+    {
+        var fix = await FixAfter(p =>
+        {
+            Element(p, "hook-title")["box"]!["y"] = 60;
+            Element(p, "price")["fontSize"] = 30;
+        });
+
+        Assert.Contains("/elements/0/box", fix);
+        Assert.Contains("safe zone", fix);
+        Assert.Contains("/elements/2/fontSize", fix);
+    }
+
+    [Fact]
+    public async Task TextsShownTogetherDoNotOverlap()
+    {
+        var fix = await FixAfter(p => Element(p, "cta")["enter"]!["at"] = 9);
+
+        Assert.Contains("#cta", fix);
+        Assert.Contains("#price", fix);
+        Assert.Contains("overlap", fix);
+    }
+
+    [Fact]
+    public async Task ShapeOnAHigherLayerDoesNotCoverText()
+    {
+        var fix = await FixAfter(p =>
+        {
+            Element(p, "leaf")["layer"] = 4;
+            Element(p, "leaf")["box"]!["y"] = 300;
+        });
+
+        Assert.Contains("#leaf", fix);
+        Assert.Contains("covers", fix);
+    }
+
+    [Fact]
+    public async Task TextFitsItsBoxMeasuredWithTheVideoFont()
+    {
+        var fix = await FixAfter(p =>
+        {
+            Element(p, "hook-title")["box"]!["w"] = 300;
+            Element(p, "hook-title")["maxLines"] = 1;
+        });
+
+        Assert.Contains("/elements/0", fix);
+        Assert.Contains("does not fit", fix);
+    }
+
+    [Fact]
+    public async Task MovesAreSlowEnoughForThePlatforms()
+    {
+        var fix = await FixAfter(p =>
+        {
+            Element(p, "leaf")["changes"]![0]!["box"] = JsonNode.Parse("""{ "x": 300, "y": 1200, "w": 480, "h": 480 }""");
+            Element(p, "leaf")["changes"]![0]!["duration"] = 0.3;
+            Element(p, "price")["enter"]!["dy"] = 900;
+        });
+
+        Assert.Contains("/elements/1/changes/0", fix);
+        Assert.Contains("/elements/2/enter", fix);
+        Assert.Contains("frame heights per second", fix);
+    }
+
+    [Fact]
+    public async Task PlanTextsBeyondTheScriptAreCheckedAgainstTheSite()
+    {
+        var extra = Placed();
+        var badge = Element(extra, "price").DeepClone().AsObject();
+        badge["id"] = "badge";
+        badge["text"] = "Навсегда";
+        badge["box"] = JsonNode.Parse("""{ "x": 120, "y": 1000, "w": 740, "h": 100 }""");
+        extra["elements"]!.AsArray().Add(badge);
+        var claims = """{ "claims": [{ "stepId": "badge", "supported": false, "reason": "на сайте нет обещания навсегда" }] }""";
+
+        var (result, chat) = await Run(extra.ToJsonString(), claims, Placed().ToJsonString());
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Equal(Judge, chat.Calls[1].Options!.ModelId);
+        Assert.Contains("- badge: Навсегда", chat.Calls[1].Messages[0].Text);
+        Assert.Contains("на сайте нет обещания навсегда", chat.Calls[2].Messages[2].Text);
+    }
+}

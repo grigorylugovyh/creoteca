@@ -76,8 +76,6 @@ public sealed partial class PlayerSession : IAsyncDisposable
         return texts.Deserialize<List<FrameText>>(JsonSerializerOptions.Web)!;
     }
 
-    public Task<string[]> VisibleRolesAsync(double seconds) => page.EvaluateAsync<string[]>("s => window.__creoteca.roles(s)", seconds);
-
     public async Task<byte[]> CaptureWithoutTextAsync(double seconds)
     {
         await page.EvaluateAsync("() => window.__creoteca.hideText(true)");
@@ -113,30 +111,6 @@ public sealed partial class PlayerSession : IAsyncDisposable
     {
         var boxes = await page.EvaluateAsync<JsonElement>("s => window.__creoteca.boxes(s)", seconds);
         return boxes.Deserialize<List<ElementBox>>(JsonSerializerOptions.Web)!;
-    }
-
-    public async Task<IReadOnlyDictionary<string, double>> VisibilityAsync(IReadOnlyList<string> ids, double seconds)
-    {
-        var opacity = await page.EvaluateAsync<JsonElement>("([ids, s]) => window.__creoteca.visible(ids, s)", new object[] { ids, seconds });
-        return opacity.Deserialize<Dictionary<string, double>>(JsonSerializerOptions.Web)!;
-    }
-
-    public async Task<IReadOnlyList<PhotoView>> PhotosAsync(double seconds)
-    {
-        var views = await page.EvaluateAsync<JsonElement>("s => window.__creoteca.photos(s)", seconds);
-        return views.Deserialize<List<PhotoView>>(JsonSerializerOptions.Web)!;
-    }
-
-    public async Task<IReadOnlyList<string>> StraysAsync(IReadOnlyCollection<string> ids, double seconds)
-    {
-        var found = await page.EvaluateAsync<JsonElement>("([ids, s]) => window.__creoteca.strays(ids, s)", new object[] { ids, seconds });
-        return found.Deserialize<List<string>>(JsonSerializerOptions.Web)!;
-    }
-
-    public async Task<IReadOnlyList<SubjectMark>> SubjectsAsync(double seconds)
-    {
-        var marks = await page.EvaluateAsync<JsonElement>("s => window.__creoteca.subjects(s)", seconds);
-        return marks.Deserialize<List<SubjectMark>>(JsonSerializerOptions.Web)!;
     }
 
     public async Task<IReadOnlyList<ShapeChange>> ShapesAsync()
@@ -219,7 +193,7 @@ public sealed partial class PlayerSession : IAsyncDisposable
 
 }
 
-public sealed record FrameText(string? Id, string? Role, string Text, double X, double Y, double Width, double Height, double FontSize, double Opacity, double? Luminance = null, string[]? Ancestors = null, string[]? Wrapped = null, string? Position = null, string? CoveredBy = null, bool Partial = false, IReadOnlyList<TextPart>? Parts = null);
+public sealed record FrameText(string? Id, string? Role, string Text, double X, double Y, double Width, double Height, double FontSize, double Opacity, double? Luminance = null, string[]? Ancestors = null, string[]? Wrapped = null, string? Position = null, string? CoveredBy = null, bool Partial = false, IReadOnlyList<TextPart>? Parts = null, bool Clipped = false);
 
 public sealed record TextPart(string Text, double X, double Y, double Width, double Height, double? Luminance, double FontSize = 0);
 
@@ -228,14 +202,6 @@ public sealed record RuntimeError(string Code, string Message);
 public sealed record MotionTween(string Target, double Start, double Duration, string Ease, string[] Properties);
 
 public sealed record MotionSample(double Time, int Elements);
-
-public sealed record SubjectScale(string Step, double Start, double End, double MinShare);
-
-public sealed record PlannedEvent(string Id, double At, string Kind);
-
-public sealed record PhotoView(string Target, int NaturalWidth, int NaturalHeight, double Scale, double Shown);
-
-public sealed record SubjectMark(string Step, string Target, double Width);
 
 public sealed record ElementBox(int Key, string Target, double X, double Y, double Width, double Height, double Opacity);
 

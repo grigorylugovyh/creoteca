@@ -49,6 +49,20 @@ public class ArtReviewStageTests
     }
 
     [Fact]
+    public async Task HookIsScoredApartFromTheAverage()
+    {
+        var chat = new FakeChatClient(Review.Replace("\"fixes\":", "\"hook\": { \"score\": 2, \"comment\": \"Без звука непонятно, что продают\" }, \"fixes\":"));
+        var (stage, _) = Create(chat);
+
+        var result = await stage.RunAsync(Sample(), Repo.Path("fixtures/scenes"), Target, Script, null, "run-composition", Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Equal(2, result.Value!.Hook!.Score);
+        Assert.Equal(28.0 / 7, result.Value.Overall, 3);
+        Assert.Contains("hook", chat.Calls[0].Messages.Single().Text);
+    }
+
+    [Fact]
     public async Task ReviewsContactSheetOfComposition()
     {
         var chat = new FakeChatClient(Review);
@@ -67,7 +81,6 @@ public class ArtReviewStageTests
         Assert.Contains("13.2", message.Text);
         Assert.Contains("back.out(2)", message.Text);
         Assert.Contains("#cta", message.Text);
-        Assert.NotNull(result.Value.Notes);
         Assert.NotEmpty(result.Value.Sheet!);
         Assert.True(File.Exists(Path.Combine(runs.Root, result.RunId, "sheet.png")));
     }

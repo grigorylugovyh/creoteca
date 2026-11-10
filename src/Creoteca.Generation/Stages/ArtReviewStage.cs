@@ -15,10 +15,8 @@ public sealed record ArtFix(string Target, string Problem, string Fix);
 
 public sealed record ArtSignature(string Status, string Comment);
 
-public sealed record ArtReview(ArtScore Harmony, ArtScore Flow, ArtScore Devices, ArtScore Composition, ArtScore Readability, List<ArtFix> Fixes, ArtScore? Density = null, ArtScore? Distinctness = null, ArtScore? Tone = null, ArtSignature? Signature = null)
+public sealed record ArtReview(ArtScore Harmony, ArtScore Flow, ArtScore Devices, ArtScore Composition, ArtScore Readability, List<ArtFix> Fixes, ArtScore? Density = null, ArtScore? Distinctness = null, ArtScore? Tone = null, ArtSignature? Signature = null, ArtScore? Hook = null)
 {
-    public List<string>? Notes { get; init; }
-
     [System.Text.Json.Serialization.JsonIgnore]
     public byte[]? Sheet { get; init; }
 
@@ -42,12 +40,10 @@ public sealed class ArtReviewStage(StageRunner runner, PromptRegistry prompts)
         var times = Enumerable.Range(0, Frames).Select(i => Math.Round(i * (target.Duration - 0.5) / (Frames - 1), 1)).ToArray();
         byte[] sheet;
         MotionReport motion;
-        List<string> notes;
         await using (var session = await PlayerSession.OpenCompositionAsync(composition, projectDirectory, target))
         {
             sheet = await session.ContactSheetAsync(times, columns: 4, cellWidth: target.Width >= target.Height ? 360 : 270);
             motion = await session.MotionAsync();
-            notes = CompositionLinter.Notes(motion).Select(n => n.Message).ToList();
         }
 
         var call = new StageCall(
@@ -60,7 +56,7 @@ public sealed class ArtReviewStage(StageRunner runner, PromptRegistry prompts)
                 ["duration"] = target.Duration.ToString(CultureInfo.InvariantCulture),
                 ["script"] = JsonSerializer.Serialize(script, PromptJson.Options),
                 ["direction"] = direction is null ? "нет" : JsonSerializer.Serialize(direction, PromptJson.Options),
-                ["motion"] = Describe(motion, notes),
+                ["motion"] = Describe(motion),
             },
             model,
             new { sourceRun = sourceRunId, target, times, script, direction },
@@ -76,19 +72,16 @@ public sealed class ArtReviewStage(StageRunner runner, PromptRegistry prompts)
                 File.WriteAllBytes(Path.Combine(run.Directory, "sheet.png"), sheet);
             saved = true;
             var check = Check(reply);
-            return Task.FromResult(check with { Value = check.Value is null ? null : check.Value with { Notes = notes, Sheet = sheet } });
+            return Task.FromResult(check with { Value = check.Value is null ? null : check.Value with { Sheet = sheet } });
         });
     }
 
-    public static string Describe(MotionReport motion, IReadOnlyList<string> notes)
+    public static string Describe(MotionReport motion)
     {
         var lines = new List<string> { "Кривые: " + string.Join(", ", motion.Tweens.GroupBy(t => t.Ease).OrderByDescending(g => g.Count()).Select(g => $"{g.Key} ×{g.Count()}")), "", "Анимации по времени начала:" };
         lines.AddRange(motion.Tweens.OrderBy(t => t.Start).Select(t => $"{Number(t.Start)}–{Number(t.Start + t.Duration)} с {t.Target}: {string.Join(", ", t.Properties)} — {t.Ease}"));
         lines.Add("");
         lines.Add("Видимых элементов в кадре: " + string.Join(", ", motion.Density.Where(d => Math.Abs(d.Time - Math.Round(d.Time)) < 1e-6).Select(d => $"{Number(d.Time)} с — {d.Elements}")));
-        lines.Add("");
-        lines.Add(notes.Count == 0 ? "Замечаний проверки движения нет." : "Замечания проверки движения:");
-        lines.AddRange(notes.Select(n => $"- {n}"));
         return string.Join("\n", lines);
     }
 
@@ -102,11 +95,11 @@ public sealed class ArtReviewStage(StageRunner runner, PromptRegistry prompts)
 
         var review = parsed.Value!;
         var errors = new List<string>();
-        foreach (var (name, score) in new[] { ("harmony", review.Harmony), ("flow", review.Flow), ("devices", review.Devices), ("composition", review.Composition), ("readability", review.Readability), ("density", review.Density), ("distinctness", review.Distinctness), ("tone", review.Tone) })
+        foreach (var (name, score) in new[] { ("harmony", review.Harmony), ("flow", review.Flow), ("devices", review.Devices), ("composition", review.Composition), ("readability", review.Readability), ("density", review.Density), ("distinctness", review.Distinctness), ("tone", review.Tone), ("hook", review.Hook) })
         {
             if (score is null)
             {
-                if (name is not ("density" or "distinctness" or "tone"))
+                if (name is not ("density" or "distinctness" or "tone" or "hook"))
                     errors.Add($"/{name}: is required");
             }
             else if (score.Score is < 1 or > 5)

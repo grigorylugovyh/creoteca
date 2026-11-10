@@ -79,13 +79,9 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
     public const int MaxDevices = 7;
     public const int MaxOutputTokens = 16000;
     const double MinTextContrast = 4.5;
-    const int MinElements = 3;
-    const double MinAccentSaturation = 0.25;
     const double TimeTolerance = 0.05;
-
-    public static readonly string[] Scales = ["full", "large", "medium"];
-
-    public static double? MinShare(string? scale) => scale switch { "full" => 0.9, "large" => 0.6, "medium" => 0.35, _ => null };
+    public const double MinHookSeconds = 2;
+    public const double MaxHookSeconds = 3;
 
     public static readonly string[] Transitions = ["cut", "crossfade", "push", "zoom-through", "blur", "iris", "wipe", "blinds", "color-dip", "light-leak", "morph", "carry", "hold"];
 
@@ -116,11 +112,8 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
         return string.Join("\n", lines);
     }
 
-    public async Task<StageResult<CreativeDirection>> RunAsync(SiteFacts facts, Brief brief, VideoScript script, string format, string sourceRunId, string model, PromptTemplate? prompt = null, int duration = 15, string? wishes = null, HeroObject? hero = null)
+    public async Task<StageResult<CreativeDirection>> RunAsync(SiteFacts facts, Brief brief, VideoScript script, string format, string sourceRunId, string model, PromptTemplate? prompt = null, int duration = 15, string? wishes = null, HeroObject? hero = null, string? adFormat = null)
     {
-        var needed = script.Steps.Sum(s => QualityRules.BeatSeconds(s.ScreenText));
-        if (needed > duration)
-            return new(null, false, "", 0, [$"script: on-screen text needs at least {Seconds(needed)} s with reading time and transitions, the video lasts {duration} s; rerun the Script stage with shorter texts"]);
         prompt ??= prompts.Latest("direction", "default");
         var devices = prompts.Latest("shared", "devices").Body;
         var catalog = DeviceCatalog.Parse(devices);
@@ -143,18 +136,19 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
                 ["maxDevices"] = MaxDevices.ToString(),
                 ["wishes"] = string.IsNullOrWhiteSpace(wishes) ? "нет" : wishes,
                 ["assets"] = JsonSerializer.Serialize(facts.Assets.Where(x => x.Role != "logo").Select(x => new { x.Id, x.Kind, x.Description, x.Alt, x.Width, x.Height, x.Risk }), PromptJson.Options),
+                ["adFormat"] = adFormat is null ? "не задан" : DeviceCatalog.Sections(prompts.Latest("shared", "formats").Body, [adFormat]),
                 ["hero"] = hero is null ? "не задан: выбери сам один предмет, который несёт сюжет" : $"{hero.Object}: {string.Join(" → ", hero.States)}",
             },
             model,
-            new { sourceRun = sourceRunId, format, duration, script, brief, facts, wishes, hero },
+            new { sourceRun = sourceRunId, format, duration, script, brief, facts, wishes, hero, adFormat },
             prompts.Latest("shared", "fix"),
             Temperature: 0.9,
             Schema: Schemas.Load(prompt.SchemaOr("direction")),
             MaxOutputTokens: MaxOutputTokens);
-        return await runner.RunAsync(call, reply => Check(reply, script, catalog, duration, facts.Colors.Accent, facts.Assets));
+        return await runner.RunAsync(call, reply => Check(reply, script, catalog, duration, adFormat is not null));
     }
 
-    static StageCheck<CreativeDirection> Check(string reply, VideoScript script, IReadOnlyDictionary<string, string> catalog, int duration, string brandAccent, IReadOnlyList<SiteAsset> assets)
+    static StageCheck<CreativeDirection> Check(string reply, VideoScript script, IReadOnlyDictionary<string, string> catalog, int duration, bool hookScene)
     {
         var parsed = JsonReply.Parse<CreativeDirection>(reply);
         if (parsed.Error is not null)
@@ -170,8 +164,6 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
             errors.Add("/palette: background, text and accent must be colors like #1A2B3C");
         else if (QualityRules.Contrast(palette.Text, palette.Background) < MinTextContrast)
             errors.Add($"/palette/text: contrast with the background is {QualityRules.Contrast(palette.Text, palette.Background):0.0}:1, it must be at least {MinTextContrast}:1");
-        if (direction.Palette is { Accent: { } accent } && Hex().IsMatch(accent) && Saturation(accent) < MinAccentSaturation && !string.Equals(accent, brandAccent, StringComparison.OrdinalIgnoreCase))
-            errors.Add($"/palette/accent: {accent} is grey; the accent must be a saturated color that draws the eye, taken from the brand or the product world");
 
         if (direction.Structure is { } structure && structure is not ("scenes" or "one-scene"))
             errors.Add($"/structure: \"{structure}\" must be \"scenes\" or \"one-scene\"");
@@ -188,8 +180,6 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
         {
             if (!catalog.ContainsKey(devices[i].Id ?? ""))
                 errors.Add($"/devices/{i}/id: \"{devices[i].Id}\" is not in the catalog, use one of: {string.Join(", ", catalog.Keys)}");
-            if (string.IsNullOrWhiteSpace(devices[i].Purpose))
-                errors.Add($"/devices/{i}/purpose: explain which meaning this device strengthens, or remove it");
             if (!steps.Contains(devices[i].Step))
                 errors.Add($"/devices/{i}/step: \"{devices[i].Step}\" is not a script step, use one of: {string.Join(", ", steps)}");
         }
@@ -205,9 +195,11 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
                 errors.Add($"/storyboard/{i}/transition: describe how this frame turns into the next one");
         }
         if (direction.Rhythm is not null)
-            CheckBeats(storyboard, script, duration, errors, direction.Elements is not null);
+            CheckBeats(storyboard, duration, errors);
+        if (hookScene && storyboard.Count > 1 && storyboard[0].End is not (>= MinHookSeconds - TimeTolerance and <= MaxHookSeconds + TimeTolerance))
+            errors.Add($"/storyboard/0/end: the first beat is the hook scene, it ends between {MinHookSeconds} and {MaxHookSeconds} s, got {storyboard[0].End}");
         if (direction.Elements is { } registry)
-            CheckRegistry(registry, script, storyboard, duration, assets, errors);
+            CheckRegistry(registry, script, storyboard, duration, errors);
         for (var i = 0; i < storyboard.Count; i++)
         {
             var events = storyboard[i].Events ?? [];
@@ -240,28 +232,8 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
         return new(direction, errors);
     }
 
-    const double MinEnterGap = 0.3;
-    const int MaxTogether = 2;
-    const double ReadSlack = 0.25;
-    const double FrameWidth = 1080;
-    const double MaxPhotoScale = 1.5;
-    const int SmallPhotoSide = 300;
-
-    static void CheckRegistry(List<PlanElement> elements, VideoScript script, List<StoryboardFrame> beats, int duration, IReadOnlyList<SiteAsset> assets, List<string> errors)
+    static void CheckRegistry(List<PlanElement> elements, VideoScript script, List<StoryboardFrame> beats, int duration, List<string> errors)
     {
-        for (var k = 0; k < elements.Count; k++)
-        {
-            var said = $"{elements[k].What} {elements[k].Place}";
-            foreach (var asset in AssetRef().Matches(said).Select(m => assets.FirstOrDefault(a => a.Id == m.Value)).OfType<SiteAsset>().Distinct())
-            {
-                if (asset is not { Width: { } w, Height: { } h })
-                    continue;
-                if (Share().Match(elements[k].Place ?? "") is { Success: true } share && double.Parse(share.Groups[1].Value.Replace(',', '.'), System.Globalization.CultureInfo.InvariantCulture) / 100 * FrameWidth > MaxPhotoScale * w)
-                    errors.Add($"/elements/{k}: {asset.Id} is {w}×{h}, at {share.Groups[1].Value} % of the frame width it is blown up more than {MaxPhotoScale}× and looks blurry; show it at most {Math.Floor(MaxPhotoScale * w / FrameWidth * 100)} % wide, or draw the object instead");
-                if (Math.Min(w, h) < SmallPhotoSide && Crop().IsMatch(elements[k].What ?? ""))
-                    errors.Add($"/elements/{k}: {asset.Id} is small ({w}×{h}); show it whole, never cut a fragment out of it; if you need one object from it, draw the object instead");
-            }
-        }
         var ids = elements.Select(e => e.Id).ToList();
         double Gone(PlanElement e) => e.Exit?.At ?? duration;
         for (var k = 0; k < elements.Count; k++)
@@ -270,9 +242,9 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
             var path = $"/elements/{k}";
             if (!EventId().IsMatch(e.Id ?? "") || ids.Take(k).Contains(e.Id))
                 errors.Add($"{path}/id: \"{e.Id}\" must be a unique kebab-case data-id such as \"copy-badge\"");
-            foreach (var (field, value) in new[] { ("what", e.What), ("purpose", e.Purpose), ("place", e.Place) })
+            foreach (var (field, value) in new[] { ("what", e.What), ("place", e.Place) })
                 if (string.IsNullOrWhiteSpace(value))
-                    errors.Add($"{path}/{field}: {(field == "purpose" ? "say what this element means or what it is responsible for; an element without a purpose does not belong in the video" : "must not be empty")}");
+                    errors.Add($"{path}/{field}: must not be empty");
             if (e.Enter is null || e.Enter.At < -TimeTolerance || e.Enter.At > duration)
                 errors.Add($"{path}/enter: give the second it enters, how and for how long, within 0–{duration} s");
             else if (e.Exit is { } exit && exit.At <= e.Enter.At)
@@ -280,24 +252,6 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
             foreach (var change in e.Changes ?? [])
                 if (e.Enter is not null && (change.At < e.Enter.At || change.At > Gone(e)))
                     errors.Add($"{path}/changes: the change at {change.At} s is outside the time the element is on screen");
-            if (Line().IsMatch(e.What ?? "") && (e.Highlights is null || !ids.Contains(e.Highlights)))
-                errors.Add($"{path}/highlights: \"{e.What}\" is a line or frame; name the data-id of the element it underlines or frames, or remove it");
-            if (e is { Text: { } text, Enter: { } enter })
-            {
-                var shown = Gone(e) - enter.At - enter.Duration;
-                var need = Math.Max(1, QualityRules.Words(text) / QualityRules.WordsPerSecond);
-                if (shown + ReadSlack < need)
-                    errors.Add($"{path}: \"{text}\" is fully on screen for {Seconds(shown)} s, a viewer needs {Seconds(need)} s to read it; hold it longer");
-            }
-        }
-
-        var entering = elements.Where(e => e.Enter is { At: > TimeTolerance }).OrderBy(e => e.Enter.At).ToList();
-        var reported = new HashSet<string>();
-        foreach (var first in entering)
-        {
-            var together = entering.Where(e => e.Enter.At >= first.Enter.At && e.Enter.At < first.Enter.At + MinEnterGap).ToList();
-            if (together.Count > MaxTogether && together.All(e => reported.Add(e.Id)))
-                errors.Add($"/elements: {string.Join(", ", together.Select(e => e.Id))} enter together at {Seconds(first.Enter.At)} s; bring elements in one after another, at least {Seconds(MinEnterGap)} s apart, or make them one element");
         }
 
         foreach (var beat in beats.Where(b => b is { Start: not null, End: not null }))
@@ -308,18 +262,12 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
             if (missing.Count > 0)
                 errors.Add($"/elements: during {beat.StepId} the script line \"{line}\" is not on screen word for word, missing: {string.Join(", ", missing)}; show the script text exactly, do not reword it");
         }
-
-        var frames = new List<(double Time, IReadOnlyList<Creoteca.Render.Capture.FrameText> Texts)>();
-        for (var t = 0.0; t < duration - 1e-9; t += Creoteca.Render.Validation.CompositionLinter.Step)
-            frames.Add((t, [.. elements.Where(e => e is { Text: not null, Enter: not null } && t >= e.Enter.At + e.Enter.Duration - 1e-9 && t < Gone(e)).Select(e => new Creoteca.Render.Capture.FrameText(e.Id, null, e.Text!, 0, 0, 0, 0, 0, 1))]));
-        foreach (var error in Creoteca.Render.Validation.CompositionLinter.Reading(frames))
-            errors.Add($"/elements/{ids.IndexOf(error.Path.TrimStart('#'))}: {error.Message}");
     }
 
     static HashSet<string> Words(string text) =>
         [.. Verbatim.Normalize(text).Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(w => w.Trim('?', '!', ',', '.', ':', '«', '»', '"', '—', '·')).Where(w => w.Any(char.IsLetterOrDigit))];
 
-    static void CheckBeats(List<StoryboardFrame> beats, VideoScript script, int duration, List<string> errors, bool registry)
+    static void CheckBeats(List<StoryboardFrame> beats, int duration, List<string> errors)
     {
         for (var i = 0; i < beats.Count; i++)
         {
@@ -329,30 +277,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
                 errors.Add($"/storyboard/{i}/start: must be {(i == 0 ? "0" : "the end of the previous beat")}, got {beat.Start}");
             if (beat.End is not { } e || i == beats.Count - 1 && Math.Abs(e - duration) > TimeTolerance)
                 errors.Add($"/storyboard/{i}/end: {(i == beats.Count - 1 ? $"the last beat must end at {duration}" : "must be set")}, got {beat.End}");
-            else if (beat.Start is { } begin && e - begin < Needed(Words(script, beat.StepId)) - TimeTolerance)
-                errors.Add($"/storyboard/{i}/end: a beat with {Words(script, beat.StepId)} words on screen lasts at least {Seconds(Needed(Words(script, beat.StepId)))} s to be read with a calm transition, got {Seconds(e - begin)} s; take time from a longer beat");
-            if (string.IsNullOrWhiteSpace(beat.Subject))
-                errors.Add($"/storyboard/{i}/subject: name the primary visual subject of this beat");
-            else if (i > 0 && string.Equals(beat.Subject.Trim(), beats[i - 1].Subject?.Trim(), StringComparison.OrdinalIgnoreCase))
-                errors.Add($"/storyboard/{i}/subject: \"{beat.Subject}\" repeats the previous beat; each beat needs its own primary visual subject");
-            if (!Scales.Contains(beat.Scale))
-                errors.Add($"/storyboard/{i}/scale: \"{beat.Scale}\" is not known, choose how large the main subject is for the tone: {string.Join(", ", Scales)}");
-            if (string.IsNullOrWhiteSpace(beat.Layers))
-                errors.Add($"/storyboard/{i}/layers: describe the background, main and accent layers");
-            var elements = beat.Elements ?? [];
-            if (beat.Events is not null && beat.Events.Count < MinElements)
-                errors.Add($"/storyboard/{i}/events: list at least {MinElements} timed events of this beat: what appears, changes or leaves and when, got {beat.Events.Count}");
-            else if (!registry && beat.Events is null && elements.Count < MinElements)
-                errors.Add($"/storyboard/{i}/elements: list at least {MinElements} elements with their motion verbs, got {elements.Count}");
-            for (var k = 0; k < elements.Count; k++)
-                if (string.IsNullOrWhiteSpace(elements[k].Verb))
-                    errors.Add($"/storyboard/{i}/elements/{k}/verb: name how \"{elements[k].What}\" moves: slams, slides, draws, counts, breathes");
-            if (!Transitions.Contains(beat.TransitionType))
-                errors.Add($"/storyboard/{i}/transitionType: \"{beat.TransitionType}\" is not known, use one of: {string.Join(", ", Transitions)}");
         }
-        var handoffs = beats.Take(beats.Count - 1).Select(b => b.TransitionType).ToList();
-        if (handoffs.Count >= 2 && handoffs.Distinct().Count() == 1)
-            errors.Add($"/storyboard: every transition is {handoffs[0]}; vary transitions by meaning");
     }
 
     static int Words(VideoScript script, string stepId) => QualityRules.Words(script.Steps.FirstOrDefault(s => s.Id == stepId)?.ScreenText);
@@ -368,14 +293,6 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
 
     static double Needed(int words) => QualityRules.BeatSeconds(words);
 
-    static double Saturation(string hex)
-    {
-        var channels = new[] { 1, 3, 5 }.Select(i => Convert.ToInt32(hex.Substring(i, 2), 16) / 255.0).ToArray();
-        var (max, min) = (channels.Max(), channels.Min());
-        var lightness = (max + min) / 2;
-        return max == min ? 0 : (max - min) / (1 - Math.Abs(2 * lightness - 1));
-    }
-
     [GeneratedRegex(@"(?i)(кнопк\w*|курсор\w*|чекбокс\w*)")]
     private static partial Regex Interface();
 
@@ -384,18 +301,6 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
 
     [GeneratedRegex("^[a-z0-9]+(-[a-z0-9]+)*$")]
     private static partial Regex EventId();
-
-    [GeneratedRegex(@"^\W*(\w+\s+){0,2}(лини[яи]|рамк[аи]|подч[её]ркивани[ея]|обводк[аи]|разделител[ьи]|скоб[аы]|черт[аы])\b", RegexOptions.IgnoreCase)]
-    private static partial Regex Line();
-
-    [GeneratedRegex(@"\bimage-\d+\b")]
-    private static partial Regex AssetRef();
-
-    [GeneratedRegex(@"(\d+(?:[.,]\d+)?)\s*%\s*ширин")]
-    private static partial Regex Share();
-
-    [GeneratedRegex(@"(?i)(фрагмент|вырез|кроп|обрез|часть фото|часть кадра|кусок)")]
-    private static partial Regex Crop();
 
     [GeneratedRegex("^#[0-9A-Fa-f]{6}$")]
     private static partial Regex Hex();

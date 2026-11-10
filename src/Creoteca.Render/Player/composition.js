@@ -99,19 +99,47 @@
     return opacity;
   }
 
-  function visibleRect(el, stage) {
-    const range = document.createRange();
-    range.selectNodeContents(el);
-    let r = range.getBoundingClientRect();
-    let left = r.left, top = r.top, right = r.right, bottom = r.bottom;
-    for (let node = el.parentElement; node && node !== stage.parentElement; node = node.parentElement) {
+  function clipBounds(el, stage) {
+    let left = -Infinity, top = -Infinity, right = Infinity, bottom = Infinity;
+    for (let node = el; node && node !== stage.parentElement; node = node.parentElement) {
       const style = getComputedStyle(node);
       if (node !== stage && style.overflow === 'visible' && style.overflowX === 'visible' && style.overflowY === 'visible') continue;
       const clip = node.getBoundingClientRect();
       left = Math.max(left, clip.left); top = Math.max(top, clip.top);
       right = Math.min(right, clip.right); bottom = Math.min(bottom, clip.bottom);
     }
+    return { left, top, right, bottom };
+  }
+
+  function visibleRect(el, stage) {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const r = range.getBoundingClientRect();
+    const clip = clipBounds(el, stage);
+    const left = Math.max(r.left, clip.left), top = Math.max(r.top, clip.top), right = Math.min(r.right, clip.right), bottom = Math.min(r.bottom, clip.bottom);
     return right - left >= 1 && bottom - top >= 1 ? { left, top, right, bottom } : null;
+  }
+
+  const inkCanvas = new OffscreenCanvas(1, 1).getContext('2d');
+
+  function inkClipped(el, stage, text, fontSize) {
+    const style = getComputedStyle(el);
+    const size = parseFloat(style.fontSize);
+    inkCanvas.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    const ink = inkCanvas.measureText(text);
+    const scale = size ? fontSize / size : 1;
+    const clip = clipBounds(el, stage);
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    for (const line of range.getClientRects()) {
+      if (line.width < 1 || line.height < 1) continue;
+      const baseline = line.top + ink.fontBoundingBoxAscent * scale;
+      const top = baseline - ink.actualBoundingBoxAscent * scale, bottom = baseline + ink.actualBoundingBoxDescent * scale;
+      const lost = Math.max(0, clip.top - top) + Math.max(0, bottom - clip.bottom);
+      if (lost > (bottom - top) * 0.15) return true;
+      if (Math.max(0, clip.left - line.left) + Math.max(0, line.right - clip.right) > fontSize) return true;
+    }
+    return false;
   }
 
   function luminanceOf(color) {
@@ -161,28 +189,6 @@
       if (lines > 1) wrapped.push(match[0].replace(/\s+/g, ' '));
     }
     return wrapped;
-  }
-
-  function signature() {
-    const stage = document.getElementById('stage');
-    let hash = 2166136261;
-    const add = text => {
-      for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
-    };
-    for (const el of stage.querySelectorAll('*')) {
-      if (opacityOf(el, stage) < 0.01) continue;
-      for (const attribute of el.attributes) add(attribute.value);
-      for (const node of el.childNodes) if (node.nodeType === Node.TEXT_NODE) add(node.textContent);
-    }
-    return (hash >>> 0).toString(16);
-  }
-
-  async function roles(seconds) {
-    await seek(seconds);
-    const stage = document.getElementById('stage');
-    return [...stage.querySelectorAll('[data-role]')]
-      .filter(el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && opacityOf(el, stage) >= 0.95; })
-      .map(el => el.dataset.role);
   }
 
   function hideText(hidden) {
@@ -249,11 +255,12 @@
       range.selectNodeContents(text);
       for (const r of range.getClientRects()) {
         if (r.width < 1 || r.height < 1) continue;
-        for (const node of document.elementsFromPoint(r.left + r.width / 2, r.top + r.height / 2)) {
-          if (node === el || el.contains(node) || node.contains(el) || !stage.contains(node)) break;
-          const graphic = ['IMG', 'CANVAS', 'VIDEO'].includes(node.tagName) || node instanceof SVGElement;
-          if (graphic && opacityOf(node, stage) >= 0.3) return describe(node);
-        }
+        for (const [sx, sy] of [[0.03, 0.5], [0.5, 0.5], [0.97, 0.5], [0.03, 0.7], [0.5, 0.7], [0.97, 0.7]])
+          for (const node of document.elementsFromPoint(r.left + r.width * sx, r.top + r.height * sy)) {
+            if (node === el || el.contains(node) || node.contains(el) || !stage.contains(node)) break;
+            const graphic = ['IMG', 'CANVAS', 'VIDEO'].includes(node.tagName) || node instanceof SVGElement || painted(node);
+            if (graphic && opacityOf(node, stage) >= 0.3) return describe(node);
+          }
       }
     }
     return null;
@@ -303,88 +310,6 @@
       list.push({ key: keys.get(el), target: describe(el), x: r.left + r.width / 2 - frame.left, y: r.top + r.height / 2 - frame.top, width: r.width, height: r.height, opacity });
     }
     return list;
-  }
-
-  async function visible(ids, seconds) {
-    await seek(seconds);
-    const stage = document.getElementById('stage');
-    const result = {};
-    for (const id of ids) {
-      const el = stage.querySelector(`[data-id="${CSS.escape(id)}"]`);
-      result[id] = el ? opacityOf(el, stage) : 0;
-    }
-    return result;
-  }
-
-  async function photos(seconds) {
-    await seek(seconds);
-    const stage = document.getElementById('stage');
-    const area = r => Math.max(0, r.right - r.left) * Math.max(0, r.bottom - r.top);
-    const list = [];
-    for (const img of stage.querySelectorAll('img')) {
-      if (!img.naturalWidth || opacityOf(img, stage) < 0.3) continue;
-      const r = img.getBoundingClientRect();
-      if (area(r) === 0) continue;
-      const nw = img.naturalWidth, nh = img.naturalHeight;
-      const fit = getComputedStyle(img).objectFit;
-      const sx = r.width / nw, sy = r.height / nh;
-      const scale = fit === 'contain' || fit === 'scale-down' ? Math.min(sx, sy) : fit === 'none' ? 1 : Math.max(sx, sy);
-      let shown = fit === 'cover' ? Math.min(1, (r.width / scale) * (r.height / scale) / (nw * nh)) : 1;
-      let clip = { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
-      for (let node = img.parentElement; node && node !== stage.parentElement; node = node.parentElement) {
-        if (node !== stage && getComputedStyle(node).overflow === 'visible') continue;
-        const c = node.getBoundingClientRect();
-        clip = { left: Math.max(clip.left, c.left), top: Math.max(clip.top, c.top), right: Math.min(clip.right, c.right), bottom: Math.min(clip.bottom, c.bottom) };
-      }
-      shown *= area(clip) / area(r);
-      list.push({ target: describe(img), naturalWidth: nw, naturalHeight: nh, scale, shown });
-    }
-    return list;
-  }
-
-  async function strays(ids, seconds) {
-    await seek(seconds);
-    const stage = document.getElementById('stage');
-    const frame = stage.getBoundingClientRect();
-    const min = frame.width * frame.height * 0.002;
-    const planned = new Set(ids);
-    const found = new Set();
-    for (const el of stage.querySelectorAll('*')) {
-      if (el instanceof SVGElement && !(el instanceof SVGSVGElement)) continue;
-      const text = [...el.childNodes].some(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim());
-      if (!text && !painted(el)) continue;
-      if (opacityOf(el, stage) < 0.3) continue;
-      const r = el.getBoundingClientRect();
-      if (r.width * r.height < min && !text) continue;
-      if (r.right <= frame.left || r.left >= frame.right || r.bottom <= frame.top || r.top >= frame.bottom) continue;
-      let owner = el.closest('[data-id]');
-      while (owner && !planned.has(owner.dataset.id)) owner = owner.parentElement?.closest('[data-id]');
-      if (!owner) found.add(describe(el));
-    }
-    return [...found];
-  }
-
-  async function subjects(seconds) {
-    await seek(seconds);
-    const stage = document.getElementById('stage');
-    const frame = stage.getBoundingClientRect();
-    const content = el => {
-      if (['IMG', 'CANVAS', 'VIDEO'].includes(el.tagName) || el instanceof SVGSVGElement || painted(el)) return [el.getBoundingClientRect()];
-      const rects = [];
-      for (const node of el.childNodes) {
-        if (node.nodeType === Node.TEXT_NODE && node.textContent.trim()) {
-          const range = document.createRange();
-          range.selectNodeContents(node);
-          rects.push(...range.getClientRects());
-        } else if (node instanceof Element && !(node instanceof SVGElement && !(node instanceof SVGSVGElement)) && opacityOf(node, stage) >= 0.3) rects.push(...content(node));
-      }
-      return rects;
-    };
-    return [...stage.querySelectorAll('[data-subject]')].filter(el => opacityOf(el, stage) >= 0.3).map(el => {
-      const rects = content(el).filter(r => r.width > 0 && r.height > 0);
-      const left = Math.max(frame.left, Math.min(...rects.map(r => r.left))), right = Math.min(frame.right, Math.max(...rects.map(r => r.right)));
-      return { step: el.dataset.subject, target: describe(el), width: rects.length ? Math.max(0, right - left) : 0 };
-    }).filter(s => s.width > 0);
   }
 
   const control = new Set(['ease', 'duration', 'delay', 'stagger', 'repeat', 'yoyo', 'yoyoEase', 'repeatDelay', 'onUpdate', 'onComplete', 'onStart', 'onRepeat',
@@ -449,6 +374,7 @@
       const box = el.getBoundingClientRect();
       const scale = el.offsetHeight ? box.height / el.offsetHeight : 1;
       const fontSize = parseFloat(getComputedStyle(el).fontSize) * scale;
+      const clipped = opacity >= 0.3 && inkClipped(el, stage, text, fontSize);
       const owner = el.closest('[data-id]');
       const entry = { left: rect.left - origin.left, top: rect.top - origin.top, right: rect.right - origin.left, bottom: rect.bottom - origin.top, fontSize, opacity };
       if (!owner || !stage.contains(owner)) {
@@ -464,7 +390,7 @@
         groups.set(id, {
           id, role: owner.dataset.role ?? null, text: (owner.innerText ?? owner.textContent).replace(/\s+/g, ' ').trim(), ...entry,
           luminance: luminanceOf(getComputedStyle(el).color), ancestors: ancestorsOf(owner, stage), wrapped: wrappedNumbers(owner),
-          position: getComputedStyle(owner).position, coveredBy: covered, shown, total: (owner.innerText ?? owner.textContent).replace(/\s+/g, '').length, parts: [part],
+          position: getComputedStyle(owner).position, coveredBy: covered, clipped, shown, total: (owner.innerText ?? owner.textContent).replace(/\s+/g, '').length, parts: [part],
         });
         continue;
       }
@@ -473,6 +399,7 @@
       group.fontSize = Math.max(group.fontSize, fontSize);
       group.opacity = Math.max(group.opacity, opacity);
       group.coveredBy ??= covered;
+      group.clipped ||= clipped;
       group.shown += shown;
       group.parts.push(part);
     }
@@ -480,7 +407,7 @@
       ({ ...rest, x: left, y: top, width: right - left, height: bottom - top, partial: total > 0 && shown < total * 0.9 }));
   }
 
-  window.__creoteca = { load, seek, inspect, motion, shapes, subjects, visible, strays, photos, boxes, roles, hideText, measure, signature, sheet, errors: () => errors };
+  window.__creoteca = { load, seek, inspect, motion, shapes, boxes, hideText, measure, sheet, errors: () => errors };
 
   window.addEventListener('message', async e => {
     if (e.source !== window.parent || !e.data || !['ping', 'load', 'seek'].includes(e.data.method)) return;

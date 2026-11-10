@@ -29,7 +29,7 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
     {
         var critique = prompts.Latest("shared", "revise-composition").Render(new Dictionary<string, string>
         {
-            ["fixes"] = string.Join("\n", review.Fixes.Select(f => $"- {f.Target}: {f.Problem} → {f.Fix}").Concat((review.Notes ?? []).Select(n => $"- timeline: {n}"))),
+            ["fixes"] = string.Join("\n", review.Fixes.Select(f => $"- {f.Target}: {f.Problem} → {f.Fix}")),
         });
         var code = $"```html\n{previous.Html}\n```\n\n```css\n{previous.Css}\n```\n\n```js\n{previous.Js}\n```";
         var call = Call(facts, brief, script, target, sourceRunId, model, prompt, direction, reasoningEffort) with
@@ -80,7 +80,7 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
         var images = facts.Assets.Where(a => a.Kind is "image" or "svg").ToList();
         return await runner.RunAsync(
             call,
-            (run, reply) => CheckAsync(run, reply, facts, brief, script, target, images, direction),
+            (run, reply) => CheckAsync(run, reply, facts, brief, script, target, images),
             (run, result) =>
             {
                 var json = result.Composition.ToJson();
@@ -89,7 +89,7 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
             });
     }
 
-    static async Task<StageCheck<CompositionResult>> CheckAsync(RunStore.RunWriter run, string reply, SiteFacts facts, Brief brief, VideoScript script, RenderTarget target, List<SiteAsset> images, CreativeDirection? direction)
+    static async Task<StageCheck<CompositionResult>> CheckAsync(RunStore.RunWriter run, string reply, SiteFacts facts, Brief brief, VideoScript script, RenderTarget target, List<SiteAsset> images)
     {
         var blocks = CodeBlock().Matches(reply)
             .GroupBy(m => m.Groups[1].Value.ToLowerInvariant() == "javascript" ? "js" : m.Groups[1].Value.ToLowerInvariant())
@@ -111,26 +111,14 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
 
         await using var session = await PlayerSession.OpenCompositionAsync(composition, project, target);
         var frames = await CompositionLinter.SampleAsync(session);
-        var errors = (await CompositionLinter.LintAsync(session, composition, frames, Subjects(direction), Events(direction), direction?.Elements?.Select(e => e.Id).ToList(), Scenes(direction))).Select(e => $"{e.Path}: {e.Code} {e.Message}").ToList();
-        var finaleRoles = new HashSet<string>(await session.VisibleRolesAsync(target.Duration - FinaleSeconds));
-        foreach (var time in frames.Select(f => f.Time).Where(t => t > target.Duration - FinaleSeconds))
-            finaleRoles.IntersectWith(await session.VisibleRolesAsync(time));
-        errors.AddRange(ContentErrors(facts, brief, script, target, frames, finaleRoles));
-        if (direction?.Fonts?.Heading is { } heading && !composition.Css.Contains(heading, StringComparison.OrdinalIgnoreCase))
-            errors.Add($"css: use the heading font \"{heading}\" chosen by the art director");
+        var errors = (await CompositionLinter.LintAsync(session, composition, frames)).Select(e => $"{e.Path}: {e.Code} {e.Message}").ToList();
+        errors.AddRange(ContentErrors(facts, brief, script, target, frames));
         return new(new CompositionResult(project, composition), errors);
     }
 
-    static IEnumerable<string> ContentErrors(SiteFacts facts, Brief brief, VideoScript script, RenderTarget target, IReadOnlyList<(double Time, IReadOnlyList<FrameText> Texts)> frames, IReadOnlySet<string> finaleRoles)
+    static IEnumerable<string> ContentErrors(SiteFacts facts, Brief brief, VideoScript script, RenderTarget target, IReadOnlyList<(double Time, IReadOnlyList<FrameText> Texts)> frames)
     {
         var visible = frames.Select(f => (f.Time, Texts: f.Texts.Where(t => t.Opacity >= VisibleOpacity).ToList())).ToList();
-        if (script.FirstFrame is { } firstFrame && visible.Count > 0)
-        {
-            var opening = Verbatim.Normalize(string.Join(' ', visible[0].Texts.Select(t => t.Text)));
-            if (!opening.Contains(Verbatim.Normalize(firstFrame.Text)))
-                yield return $"0 s: the first frame text \"{firstFrame.Text}\" must be fully visible at 0 s without an entrance animation; now visible: \"{string.Join(" | ", visible[0].Texts.Select(t => t.Text))}\"";
-        }
-
         var shown = visible.Select(f => Words(string.Join(' ', f.Texts.Select(t => t.Text)))).ToList();
         foreach (var step in script.Steps.Where(s => !string.IsNullOrWhiteSpace(s.ScreenText)))
         {
@@ -149,14 +137,8 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
         var finale = visible.Where(f => f.Time >= target.Duration - FinaleSeconds).ToList();
         var always = finale.Count == 0 ? [] : finale.Select(f => f.Texts.Where(t => t.Role != "ticker").Select(t => Verbatim.Normalize(t.Text)).ToHashSet()).Aggregate((a, b) => { a.IntersectWith(b); return a; });
         var finaleText = string.Join(' ', always);
-        var required = new List<(string What, string Text)> { ("brand", facts.BrandName) };
-        if (brief.MainOffer?.Price is { } price)
-            required.Add(("offer price", price.ToString("#,0", CultureInfo.InvariantCulture).Replace(",", " ")));
-        if (brief.RequiredCallToAction is { } call)
-            required.Add(("call to action", call));
-        foreach (var (what, text) in required)
-            if (!Squeeze(finaleText).Contains(Squeeze(Verbatim.Normalize(text))) && !(what == "brand" && finaleRoles.Contains("brand")))
-                yield return $"finale: the {what} \"{text}\" must stay visible during the last {Number(FinaleSeconds)} s together with the brand and the offer price";
+        if (brief.MainOffer?.Price is { } price && price.ToString("#,0", CultureInfo.InvariantCulture).Replace(",", " ") is var priceText && !Squeeze(finaleText).Contains(Squeeze(priceText)))
+            yield return $"finale: the offer price \"{priceText}\" must stay visible with its terms during the last {Number(FinaleSeconds)} s";
         if (brief.MainOffer?.Terms is { Length: > 0 } terms && Verbatim.Numbers(terms).Except(Verbatim.Numbers(finaleText)).ToList() is { Count: > 0 } missing)
             yield return $"finale: the offer terms \"{terms}\" must stay visible next to the price during the last {Number(FinaleSeconds)} s, shortened if needed but with every number; missing: {string.Join(", ", missing)}";
 
@@ -179,23 +161,6 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
             }
         }
     }
-
-    static List<SubjectScale>? Subjects(CreativeDirection? direction) =>
-        direction?.Storyboard is { Count: > 0 } beats && beats.All(b => b is { Start: not null, End: not null } && DirectionStage.MinShare(b.Scale) is not null)
-            ? [.. beats.Select(b => new SubjectScale(b.StepId, b.Start!.Value, b.End!.Value, DirectionStage.MinShare(b.Scale)!.Value))]
-            : null;
-
-    static Dictionary<string, int>? Scenes(CreativeDirection? direction) =>
-        direction is { Elements: { Count: > 0 } registry, Storyboard: { Count: > 0 } beats }
-            ? registry.Where(e => e.Text is not null).ToDictionary(e => e.Id, e => Math.Max(0, beats.FindLastIndex(b => b.Start is { } start && start <= e.Enter.At + 1e-6)))
-            : null;
-
-    static List<PlannedEvent>? Events(CreativeDirection? direction) =>
-        (direction?.Elements is { Count: > 0 } registry
-            ? registry.SelectMany(e => new[] { new PlannedEvent(e.Id, e.Enter.At, e.Enter.At <= 0.05 ? "hold" : "enter") }
-                .Concat(e.Exit is { } exit ? [new PlannedEvent(e.Id, exit.At, "exit")] : [])
-                .Concat((e.Changes ?? []).Select(c => new PlannedEvent(e.Id, c.At, "hold")))).ToList()
-            : direction?.Storyboard?.SelectMany(b => b.Events ?? []).Select(e => new PlannedEvent(e.Id, e.At, e.Kind)).ToList()) is { Count: > 0 } events ? events : null;
 
     static string AssetPath(SiteAsset a) => a.File.StartsWith("assets/") ? a.File : $"assets/{a.File}";
 

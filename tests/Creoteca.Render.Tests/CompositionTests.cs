@@ -18,25 +18,10 @@ public class CompositionTests
     static Task<PlayerSession> Open(Composition composition, int duration = 15) =>
         PlayerSession.OpenCompositionAsync(composition, Repo.Path("fixtures/scenes"), TestTargets.Get("vk", "9x16", duration));
 
-    static async Task<List<ValidationError>> Lint(Composition composition, IReadOnlyList<SubjectScale>? subjects = null)
+    static async Task<List<ValidationError>> Lint(Composition composition)
     {
         await using var session = await Open(composition);
-        return await CompositionLinter.LintAsync(session, composition, subjects: subjects);
-    }
-
-    [Fact]
-    public async Task MarkedWrapperIsMeasuredByItsVisibleContent()
-    {
-        var sample = Sample();
-        var wrapped = sample with
-        {
-            Html = sample.Html + "<div class=\"wide\" data-subject=\"step-5\"><div class=\"short\" data-id=\"short\">Мало</div></div>",
-            Css = sample.Css + ".wide { left: 0; top: 1480px; width: 1080px; height: 100px; } .short { position: absolute; left: 108px; top: 0; font: 700 60px/1 \"Manrope\", sans-serif; }",
-        };
-
-        var errors = await Lint(wrapped, [new("step-5", 2, 8, 0.6)]);
-
-        Assert.Single(errors, e => e.Code == "subject.small");
+        return await CompositionLinter.LintAsync(session, composition);
     }
 
     [Theory]
@@ -62,28 +47,6 @@ public class CompositionTests
         Assert.InRange(box[0], 96, 101);
         Assert.InRange(box[1], 180, 184);
         Assert.InRange(box[2], 98, 102);
-    }
-
-    [Fact]
-    public async Task MarkedSubjectsMustMatchPlannedScale()
-    {
-        var sample = Sample();
-        var marked = sample with
-        {
-            Html = sample.Html
-                .Replace("<img class=\"photo\" data-id=\"photo\"", "<img class=\"photo\" data-id=\"photo\" data-subject=\"step-2\"")
-                .Replace("<div class=\"cta\" data-id=\"cta\"", "<div class=\"cta\" data-id=\"cta\" data-subject=\"step-3\""),
-        };
-
-        var errors = await Lint(marked, [new("step-2", 3, 8, 0.9), new("step-3", 11, 15, 0.9), new("step-4", 11, 15, 0.35)]);
-
-        Assert.DoesNotContain(errors, e => e.Code.StartsWith("subject.") && e.Message.Contains("step-2"));
-        var small = Assert.Single(errors, e => e.Code == "subject.small");
-        Assert.Equal("#cta", small.Path);
-        Assert.Contains("step-3", small.Message);
-        Assert.Contains("90%", small.Message);
-        var missing = Assert.Single(errors, e => e.Code == "subject.missing");
-        Assert.Contains("step-4", missing.Message);
     }
 
     [Fact]
@@ -164,39 +127,6 @@ public class CompositionTests
         Assert.Contains(end, t => t.Id == "cta" && t.Role == "cta");
     }
 
-    static IReadOnlyList<(double Time, IReadOnlyList<FrameText> Texts)> Timeline(params (string Id, string Text, double From, double To)[] texts) =>
-        [.. Enumerable.Range(0, 60).Select(i => i * CompositionLinter.Step).Select(t => (t, (IReadOnlyList<FrameText>)[.. texts.Where(x => t >= x.From && t < x.To).Select(x => new FrameText(x.Id, null, x.Text, 108, 300, 600, 80, 60, 1))]))];
-
-    [Fact]
-    public void TextsShownTogetherAreReadOneAfterAnother()
-    {
-        var errors = CompositionLinter.Reading(Timeline(
-            ("menu", "Рамен 490 ₽, роллы 590 ₽, нигири 390 ₽, поке 450 ₽", 5, 9),
-            ("ramen", "Рамен с курицей 490 ₽", 5, 6.5),
-            ("rolls", "Роллы Филадельфия 8 шт 590 ₽", 6.5, 8)));
-
-        Assert.All(errors, e => Assert.Equal("text.queue", e.Code));
-        Assert.Equal(["#ramen", "#rolls"], errors.Select(e => e.Path));
-    }
-
-    [Fact]
-    public void TextsShownOneByOneAreReadInTime() =>
-        Assert.Empty(CompositionLinter.Reading(Timeline(
-            ("hook", "Хочется роллов? Привезём за 45 минут", 0, 3),
-            ("ramen", "Рамен", 3, 4.2),
-            ("rolls", "Роллы", 4.2, 5.4),
-            ("brand", "Рисовый кот", 5.4, 15))));
-
-    [Fact]
-    public void FinalCardMayHoldStillButTheMiddleMayNot()
-    {
-        var frames = Enumerable.Range(0, 60).Select(i => i * CompositionLinter.Step).Select(t => (t, t < 11.5 ? $"move-{t}" : "final")).ToList();
-        Assert.Empty(CompositionLinter.Frozen(frames, 15));
-
-        var stuck = frames.Select(f => (f.t, f.t is >= 5 and < 7 ? "middle" : f.Item2)).ToList();
-        Assert.Equal("composition.frozen", Assert.Single(CompositionLinter.Frozen(stuck, 15)).Code);
-    }
-
     [Theory]
     [InlineData("полный цикл", false)]
     [InlineData("120 заданий", true)]
@@ -212,131 +142,6 @@ public class CompositionTests
         var errors = await Lint(kicker);
 
         Assert.Equal(small, errors.Any(e => e.Code == "text.small" && e.Path == "#kick"));
-    }
-
-    static IReadOnlyList<(double Time, IReadOnlyDictionary<string, double> Opacity)> Visibility(params (string Id, double From, double To)[] shown) =>
-        [.. Enumerable.Range(0, 150).Select(i => i * 0.1).Select(t => (t, (IReadOnlyDictionary<string, double>)shown.ToDictionary(x => x.Id, x => t >= x.From - 1e-9 && t < x.To ? 1.0 : 0.0)))];
-
-    [Fact]
-    public void PlannedEventsHappenOnTime()
-    {
-        var plan = new PlannedEvent[] { new("own-card", 0, "hold"), new("copy-card", 0.8, "enter"), new("copy-badge", 1.4, "enter"), new("own-card", 3, "exit"), new("offer-plate", 2, "enter") };
-
-        Assert.Empty(CompositionLinter.Events(Visibility(("own-card", 0, 3), ("copy-card", 0.9, 3), ("copy-badge", 1.4, 3), ("offer-plate", 2.1, 3)), plan));
-
-        var errors = CompositionLinter.Events(Visibility(("own-card", 0, 5), ("copy-card", 0.8, 3), ("copy-badge", 2.5, 3)), plan);
-        Assert.All(errors, e => Assert.Equal("plan.event", e.Code));
-        Assert.Equal(["#copy-badge", "#own-card", "#offer-plate"], errors.Select(e => e.Path));
-    }
-
-    [Fact]
-    public async Task LinterChecksThePlanAgainstThePlayer()
-    {
-        var sample = Sample();
-        await using var session = await Open(sample);
-
-        var errors = await CompositionLinter.LintAsync(session, sample, events: [new PlannedEvent("hook", 0, "hold"), new PlannedEvent("missing-card", 2, "enter")]);
-
-        Assert.Equal("#missing-card", Assert.Single(errors, e => e.Code == "plan.event").Path);
-    }
-
-    [Fact]
-    public void ElementsOutsideThePlanAreReportedOnce()
-    {
-        var frames = new (double, IReadOnlyList<string>)[] { (0, []), (0.5, ["div.grid"]), (1, ["div.grid", "#ticker"]), (1.5, ["div.grid"]), (2, []) };
-
-        var error = Assert.Single(CompositionLinter.Extras(frames));
-
-        Assert.Equal("plan.extra", error.Code);
-        Assert.Equal("div.grid", error.Path);
-    }
-
-    [Fact]
-    public async Task LinterFindsElementsThePlanDoesNotList()
-    {
-        var sample = Sample();
-        await using var session = await Open(sample);
-
-        var errors = await CompositionLinter.LintAsync(session, sample, cast: ["bg", "photo", "shade", "hook", "price", "brand", "cta"]);
-
-        Assert.Contains(errors, e => e is { Code: "plan.extra", Path: "#ticker" });
-    }
-
-    [Fact]
-    public void FaintElementsCountAsVisibleAtTheirOwnPeak()
-    {
-        var frames = Enumerable.Range(0, 150).Select(i => i * 0.1).Select(t => (t, (IReadOnlyDictionary<string, double>)new Dictionary<string, double> { ["paper-texture"] = 0.06 })).ToList();
-
-        Assert.Empty(CompositionLinter.Events(frames, [new PlannedEvent("paper-texture", 0, "hold"), new PlannedEvent("paper-texture", 6, "hold")]));
-    }
-
-    [Fact]
-    public async Task FinalCardMayBeNarrowerThanAStepLine()
-    {
-        var sample = Sample();
-        var narrow = sample with { Css = sample.Css + ".brand { font-size: 60px; width: 420px; }", Js = sample.Js + "Creative.timeline((tl) => { tl.to('.price, .cta', { opacity: 0, duration: 0.2 }, 11.6); });" };
-
-        var errors = await Lint(narrow);
-
-        Assert.DoesNotContain(errors, e => e.Code == "text.hero");
-    }
-
-    [Fact]
-    public void BlownUpOrCroppedSmallPhotosAreReported()
-    {
-        static IReadOnlyList<PhotoView> At(params PhotoView[] views) => views;
-        var frames = new (double, IReadOnlyList<PhotoView>)[]
-        {
-            (0, At(new("#card", 336, 200, 2.4, 1), new("#crop", 336, 200, 1, 0.3), new("#big", 1600, 1200, 0.9, 0.4))),
-            (0.5, At(new("#card", 336, 200, 2.4, 1), new("#crop", 336, 200, 1, 0.3), new("#big", 1600, 1200, 0.9, 0.4))),
-            (1, At(new("#card", 336, 200, 2.4, 1), new("#crop", 336, 200, 1, 0.3), new("#big", 1600, 1200, 0.9, 0.4))),
-        };
-
-        var errors = CompositionLinter.Photos(frames);
-
-        Assert.Equal(["#card image.upscaled", "#crop image.cropped"], errors.Select(e => $"{e.Path} {e.Code}"));
-    }
-
-    [Theory]
-    [InlineData("width: 300px; height: 180px;", null)]
-    [InlineData("width: 840px; height: 500px;", "image.upscaled")]
-    [InlineData("width: 300px; height: 300px; object-fit: cover;", "image.cropped")]
-    public async Task LinterMeasuresHowAPhotoIsShown(string size, string? code)
-    {
-        var sample = Sample();
-        var shown = sample with
-        {
-            Html = sample.Html + "<img class=\"small\" data-id=\"small\" src=\"assets/small-photo.jpg\" alt=\"\">",
-            Css = sample.Css + $".small {{ left: 600px; top: 1400px; {size} }}",
-        };
-
-        var errors = await Lint(shown);
-
-        Assert.Equal(code, errors.FirstOrDefault(e => e.Path == "#small" && e.Code.StartsWith("image."))?.Code);
-    }
-
-    static IReadOnlyList<(double Time, IReadOnlyList<FrameText> Texts)> Fades(params (string Id, Func<double, double> Opacity)[] tracks) =>
-        [.. Enumerable.Range(0, 40).Select(i => i * CompositionLinter.Step).Select(t => (t, (IReadOnlyList<FrameText>)[.. tracks.Select(x => (x.Id, Shown: x.Opacity(t))).Where(x => x.Shown > 0).Select(x => new FrameText(x.Id, null, x.Id, 0, 0, 100, 50, 60, x.Shown < 0.5 ? 1 : x.Shown, Partial: x.Shown < 0.5))]))];
-
-    [Fact]
-    public void TextsOfTwoScenesDoNotDissolveIntoEachOther()
-    {
-        var scenes = new Dictionary<string, int> { ["search-title"] = 1, ["ease-title"] = 2, ["practice-card"] = 3, ["term"] = 4 };
-        static double Ramp(double t, double from, double to) => Math.Clamp((t - from) / (to - from), 0, 1);
-
-        var crossfade = CompositionLinter.Crossfades(Fades(
-            ("search-title", t => 1 - Ramp(t, 5, 6)),
-            ("ease-title", t => Ramp(t, 5.2, 6.2))), scenes);
-        var build = CompositionLinter.Crossfades(Fades(
-            ("practice-card", t => t >= 2 ? 1 : 0),
-            ("term", t => Ramp(t, 4, 4.3))), scenes);
-        var clean = CompositionLinter.Crossfades(Fades(
-            ("search-title", t => 1 - Ramp(t, 5, 5.3)),
-            ("ease-title", t => Ramp(t, 5.4, 5.8))), scenes);
-
-        Assert.Equal("scene.crossfade", Assert.Single(crossfade).Code);
-        Assert.Empty(build);
-        Assert.Empty(clean);
     }
 
     [Fact]
@@ -373,24 +178,14 @@ public class CompositionTests
         { "", ".hook { color: #1E4D36; }", "", "text.contrast", "#hook" },
         { "", ".brand { top: 720px; }", "", "text.overlap", "#brand" },
         { "", ".price { width: 300px; white-space: normal; }", "", "text.wrap", "#price" },
-        { "", ".ticker { display: none; }", "", "composition.frozen", "timeline" },
+        { "<div class=\"sheet\" data-id=\"sheet\"></div>", ".sheet { left: 108px; top: 690px; width: 300px; height: 140px; background: #F4F1EA; }", "", "text.covered", "#price" },
+        { "<div class=\"clip\" data-id=\"clip\"><div class=\"inner\">Гарантия 30 дней</div></div>", ".clip { left: 108px; top: 1300px; width: 700px; height: 40px; overflow: hidden; } .inner { font: 700 60px/1.2 \"Manrope\", sans-serif; color: #FFFFFF; }", "", "text.clipped", "#clip" },
         { "<svg class=\"blob\" data-id=\"blob\" viewBox=\"0 0 10 10\"><circle cx=\"5\" cy=\"5\" r=\"5\" fill=\"#C9A227\"/></svg>", ".blob { left: 108px; top: 690px; width: 300px; height: 140px; }", "", "text.covered", "#price" },
-        { "", ".hook { font-size: 30px; }", "", "text.hero", "#hook" },
-        { "", "", "Creative.timeline((tl) => { tl.to('.hook', { opacity: 0, duration: 0.1 }, 0.4); });", "text.short", "#hook" },
-        { "", ".price .num { font-size: 104px; }", "", "offer.small", "#price" },
-        { "", ".cta { font-size: 44px; }", "", "cta.small", "#cta" },
-        { "", "", "Creative.timeline((tl) => { tl.to('.price', { opacity: 0, duration: 0.2 }, 6).to('.price', { opacity: 1, duration: 0.2 }, 7.5); });", "frame.empty", "timeline" },
         { "", "", "Creative.timeline((tl) => { tl.to('.brand', { y: -1500, duration: 0.6, ease: 'none' }, 12); });", "motion.fast", "#brand" },
         { "", "", "Creative.timeline((tl) => { tl.to('.brand', { scale: 3, duration: 0.3, ease: 'none' }, 12); });", "motion.zoom", "#brand" },
         { "", "", "Creative.timeline((tl) => { tl.to('.brand', { scale: 1.6, duration: 0.5, ease: 'sine.inOut' }, 12).to('.brand', { scale: 1, duration: 0.5, ease: 'sine.inOut' }, 12.5); });", "motion.pulse", "#brand" },
         { "", ".price { font-size: 42px; }", "", "offer.detail", "#price" },
-        { "<div class=\"line l1\" data-id=\"l1\">Первый шаг</div><div class=\"line l2\" data-id=\"l2\">Второй шаг</div><div class=\"line l3\" data-id=\"l3\">Третий шаг</div>",
-          ".line { left: 108px; top: 1180px; font: 700 60px/1 \"Manrope\", sans-serif; opacity: 0; }",
-          "Creative.timeline((tl) => { [5, 7, 9].forEach((t, i) => tl.to('.l' + (i + 1), { opacity: 1, duration: 0.2 }, t).to('.l' + (i + 1), { opacity: 0, duration: 0.2 }, t + 1.3)); });",
-          "layout.repeat", "timeline" },
         { Mark, MarkCss, "Creative.timeline((tl) => { tl.to('.q', { attr: { d: 'M10 90 L90 10' }, duration: 0.8 }, 3); });", "shape.attr", "path.q" },
-        { Mark, MarkCss, "Creative.timeline((tl) => { tl.to('.q', { morphSVG: 'M10 90 L90 10', duration: 0.8 }, 3).to('.q', { morphSVG: 'M10 10 L90 90', duration: 0.8 }, 6); });", "shape.repeat", "path.q" },
-        { "<div class=\"half\" data-id=\"half\"><span>Первая часть</span> <span class=\"gone\">вторая часть</span></div>", ".half { left: 200px; top: 1050px; font-size: 60px; }", "Creative.timeline((tl) => { tl.to('.gone', { opacity: 0, duration: 0.3 }, 3); });", "text.partial", "#half" },
     };
 
     [Fact]
@@ -519,34 +314,6 @@ public class CompositionTests
         Assert.Equal(60, motion.Density.Count);
         Assert.InRange(motion.Density[0].Elements, 3, 6);
         Assert.True(motion.Density[56].Elements > motion.Density[0].Elements);
-    }
-
-    static MotionReport Motion(int elements = 8, params string[] eases) => new(
-        eases.Select((e, i) => new MotionTween("#a", i, 0.5, e, ["y"])).ToList(),
-        Enumerable.Range(0, 60).Select(i => new MotionSample(i * 0.25, elements)).ToList());
-
-    [Fact]
-    public void RichMotionHasNoNotes()
-    {
-        Assert.Empty(CompositionLinter.Notes(Motion(8, "expo.out", "back.out(2)", "power3.in", "sine.inOut", "power2.out")));
-    }
-
-    [Fact]
-    public void MonotoneEasesAreNoted()
-    {
-        var notes = CompositionLinter.Notes(Motion(8, "power2.out", "power2.out", "power2.out", "power2.out", "expo.out", "none"));
-
-        var note = Assert.Single(notes);
-        Assert.Equal("motion.eases", note.Code);
-        Assert.Contains("power2.out", note.Message);
-    }
-
-    [Fact]
-    public void SparseFramesAreNoted()
-    {
-        var notes = CompositionLinter.Notes(Motion(3, "expo.out", "back.out(2)", "power3.in"));
-
-        Assert.Equal("motion.sparse", Assert.Single(notes).Code);
     }
 
     [Fact]

@@ -117,18 +117,6 @@ public class CompositionStageTests
     }
 
     [Fact]
-    public async Task FirstFrameMustShowTheHook()
-    {
-        var chat = new FakeChatClient(Reply(), Reply(), Reply());
-        var (stage, _) = Create(chat);
-        var script = Script with { FirstFrame = new("Растения погибают?", "Жёлтый лист", "Растения болеют") };
-
-        await stage.RunAsync(Facts, Brief, script, Target, "run-script", Model);
-
-        Assert.Contains("Растения погибают?", chat.Calls[1].Messages[2].Text);
-    }
-
-    [Fact]
     public async Task FinaleMustShowBrandOfferPriceAndButton()
     {
         var chat = new FakeChatClient(Reply(js: "Creative.timeline((tl) => { tl.to('.price', { opacity: 0, duration: 0.3 }, 12); });"), Reply());
@@ -181,23 +169,6 @@ public class CompositionStageTests
     }
 
     [Fact]
-    public async Task CallToActionIsRequiredOnlyWhenBriefSaysSo()
-    {
-        var hidden = Reply(css: ".cta { display: none; }");
-        var optional = new FakeChatClient(hidden);
-        var required = new FakeChatClient(hidden, Reply());
-
-        var script = Script with { Steps = [Script.Steps[0], Script.Steps[1], Script.Steps[2] with { ScreenText = "Зелёный дом" }] };
-
-        var free = await Create(optional).Stage.RunAsync(Facts, Brief, script, Target, "run-script", Model);
-        await Create(required).Stage.RunAsync(Facts, Brief with { CallToAction = Brief.CallToAction! with { Required = true } }, script, Target, "run-script", Model);
-
-        Assert.True(free.Success, string.Join("; ", free.Errors));
-        Assert.Single(optional.Calls);
-        Assert.Contains("call to action \"Подобрать растение\"", required.Calls[1].Messages[2].Text);
-    }
-
-    [Fact]
     public async Task ReasoningEffortCanBeChosenPerRun()
     {
         var chat = new FakeChatClient(Reply());
@@ -246,32 +217,6 @@ public class CompositionStageTests
         [new("step-1", "вопрос и лист", "лист уезжает", TransitionType: "carry"), new("step-2", "цена", "заливка", TransitionType: "color-dip"), new("step-3", "бренд", "финал", TransitionType: "hold")]);
 
     [Fact]
-    public async Task MainSubjectsAreCheckedAgainstPlannedScale()
-    {
-        var direction = Direction() with
-        {
-            Rhythm = "тихо — цена — финал",
-            Storyboard =
-            [
-                new("step-1", "вопрос", "уход", 0, 3.5, "вопрос", "фон", [], "carry", "large"),
-                new("step-2", "фото и цена", "заливка", 3.5, 10, "фото оранжереи", "фон", [], "color-dip", "full"),
-                new("step-3", "бренд", "финал", 10, 15, "бренд", "фон", [], "hold", "large"),
-            ],
-        };
-        var marked = Reply().Replace("data-id=\"hook\"", "data-id=\"hook\" data-subject=\"step-1\"")
-            .Replace("data-id=\"photo\"", "data-id=\"photo\" data-subject=\"step-2\"")
-            .Replace("data-id=\"brand\"", "data-id=\"brand\" data-subject=\"step-3\"");
-        var chat = new FakeChatClient(Reply(), marked);
-        var (stage, _) = Create(chat);
-
-        var result = await stage.RunAsync(Facts, Brief, Script, Target, "run-direction", Model, direction: direction);
-
-        Assert.True(result.Success, string.Join("; ", result.Errors));
-        Assert.Contains("data-subject", chat.Calls[0].Messages[0].Text);
-        Assert.Contains("subject.missing", chat.Calls[1].Messages.Last().Text);
-    }
-
-    [Fact]
     public async Task DirectionAndOnlyChosenDevicesReachThePrompt()
     {
         var chat = new FakeChatClient(Reply());
@@ -297,7 +242,6 @@ public class CompositionStageTests
         var previous = new Composition("9x16", 15, Part("html"), Part("css"), Part("js"));
         var review = new ArtReview(new(4, "ок"), new(2, "резко"), new(4, "ок"), new(4, "ок"), new(5, "ок"), [new("#price", "цена появляется скачком", "вводи цену из-под маски")])
         {
-            Notes = ["from 2 s to 4 s the frame has fewer than 5 visible elements"],
             Sheet = [1, 2, 3],
         };
 
@@ -308,7 +252,6 @@ public class CompositionStageTests
         Assert.Equal(3, messages.Count);
         Assert.Contains("```html", messages[1].Text);
         Assert.Contains("вводи цену из-под маски", messages[2].Text);
-        Assert.Contains("fewer than 5 visible elements", messages[2].Text);
         Assert.Contains(messages[2].Contents, c => c is DataContent { MediaType: "image/png" });
     }
 
@@ -381,14 +324,4 @@ public class CompositionStageTests
         Assert.Equal(2, chat.Calls.Count);
     }
 
-    [Fact]
-    public async Task CompositionUsesDirectionFonts()
-    {
-        var chat = new FakeChatClient(Reply(), Reply(), Reply());
-        var (stage, _) = Create(chat);
-
-        await stage.RunAsync(Facts, Brief, Script, Target, "run-direction", Model, direction: Direction("Oswald"));
-
-        Assert.Contains("Oswald", chat.Calls[1].Messages[2].Text);
-    }
 }

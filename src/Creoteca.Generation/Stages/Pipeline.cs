@@ -40,16 +40,16 @@ public sealed class Pipeline(StageRunner runner, PromptRegistry prompts, IReadOn
             return Fail(ingest.Errors);
         var facts = ingest.Value!;
 
-        var brief = await new BriefStage(runner, prompts).RunAsync(facts, ingest.RunId, Model(BriefStage.StageName));
+        var brief = await new BriefStage(runner, prompts).RunAsync(facts, ingest.RunId, Model(BriefStage.StageName), judgeModel: stageModels.GetValueOrDefault(ClaimCheck.StageName));
         if (!Record(BriefStage.StageName, brief))
             return Fail(brief.Errors);
 
-        var concepts = await new ConceptsStage(runner, prompts).RunAsync(facts, brief.Value!, brief.RunId, Model(ConceptsStage.StageName));
+        var concepts = await new ConceptsStage(runner, prompts).RunAsync(facts, brief.Value!, brief.RunId, Model(ConceptsStage.StageName), judgeModel: stageModels.GetValueOrDefault(ClaimCheck.StageName));
         if (!Record(ConceptsStage.StageName, concepts))
             return Fail(concepts.Errors);
         var concept = concepts.Value!.Concepts[Math.Clamp(request.Concept, 1, concepts.Value.Concepts.Count) - 1];
 
-        var script = await new ScriptStage(runner, prompts).RunAsync(facts, brief.Value!, concept, request.Targets.Durations.Min(), concepts.RunId, Model(ScriptStage.StageName));
+        var script = await new ScriptStage(runner, prompts).RunAsync(facts, brief.Value!, concept, request.Targets.Durations.Min(), concepts.RunId, Model(ScriptStage.StageName), judgeModel: stageModels.GetValueOrDefault(ClaimCheck.StageName));
         if (!Record(ScriptStage.StageName, script))
             return Fail(script.Errors);
 

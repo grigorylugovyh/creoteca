@@ -78,6 +78,23 @@ public class DirectionStageTests
     }
 
     [Fact]
+    public async Task HookSceneOfAFormatEndsWithinThreeSeconds()
+    {
+        var hooked = Valid();
+        hooked["storyboard"]![0]!["end"] = 2.5;
+        hooked["storyboard"]![1]!["start"] = 2.5;
+        var chat = new FakeChatClient(Valid().ToJsonString(), hooked.ToJsonString());
+        var (stage, _) = Create(chat);
+
+        var result = await stage.RunAsync(Facts, Brief, Script, "9x16", "run-script", Model, adFormat: "demo");
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Contains("### demo", chat.Calls[0].Messages[0].Text);
+        Assert.DoesNotContain("### unboxing", chat.Calls[0].Messages[0].Text);
+        Assert.Contains("/storyboard/0/end", chat.Calls[1].Messages[2].Text);
+    }
+
+    [Fact]
     public void CatalogListsDevicesWithSections()
     {
         var catalog = DeviceCatalog.Parse(Prompts.Latest("shared", "devices").Body);
@@ -119,15 +136,10 @@ public class DirectionStageTests
         }));
 
     [Fact]
-    public async Task DeviceNeedsPurposeAndKnownStep()
+    public async Task DeviceNeedsKnownStep()
     {
-        var fix = await FixAfter(d =>
-        {
-            d["devices"]![0]!["purpose"] = " ";
-            d["devices"]![1]!["step"] = "step-9";
-        });
+        var fix = await FixAfter(d => d["devices"]![1]!["step"] = "step-9");
 
-        Assert.Contains("/devices/0/purpose", fix);
         Assert.Contains("/devices/1/step", fix);
     }
 
@@ -147,24 +159,6 @@ public class DirectionStageTests
         Assert.Contains("/storyboard/1/start", fix);
         Assert.Contains("/storyboard/2/end", fix);
     }
-
-    [Fact]
-    public async Task BeatLastsLongEnoughToReadItsText()
-    {
-        var fix = await FixAfter(d =>
-        {
-            d["storyboard"]![0]!["end"] = 1.0;
-            d["storyboard"]![1]!["start"] = 1.0;
-        });
-
-        Assert.Contains("/storyboard/0/end", fix);
-        Assert.Contains("2 words", fix);
-        Assert.Contains("1.2 s", fix);
-    }
-
-    [Fact]
-    public async Task NeighbourBeatsNeedDifferentSubjects() =>
-        Assert.Contains("/storyboard/1/subject", await FixAfter(d => d["storyboard"]![1]!["subject"] = "Жёлтый лист крупно"));
 
     [Fact]
     public async Task InterfaceElementsAreSentBack()
@@ -311,50 +305,16 @@ public class DirectionStageTests
     }
 
     [Fact]
-    public async Task EveryElementHasAPurposeAndLinesNameWhatTheyHighlight()
-    {
-        var fix = await FixAfter(d =>
-        {
-            var registry = Registry();
-            registry[1]!["purpose"] = "";
-            registry[3]!.AsObject().Remove("highlights");
-            d["elements"] = registry;
-        });
-
-        Assert.Contains("/elements/1/purpose", fix);
-        Assert.Contains("/elements/3/highlights", fix);
-    }
-
-    [Fact]
-    public async Task ElementsShowTheScriptWordsAndEnterOneAfterAnother()
+    public async Task ElementsShowTheScriptWords()
     {
         var fix = await FixAfter(d =>
         {
             var registry = Registry();
             registry[2]!["text"] = "Привоз 490 ₽";
-            foreach (var k in new[] { 2, 3, 4 })
-                registry[k]!["enter"]!["at"] = 5;
-            registry[4]!["text"] = "Подобрать растение";
             d["elements"] = registry;
         });
 
         Assert.Contains("Доставка", fix);
-        Assert.Contains("one after another", fix);
-    }
-
-    [Fact]
-    public async Task PlanLeavesTimeToReadEveryText()
-    {
-        var fix = await FixAfter(d =>
-        {
-            var registry = Registry();
-            registry[2]!["text"] = "Доставка 490 ₽ по всему городу в тот же день без выходных";
-            registry[2]!["exit"]!["at"] = 5.2;
-            d["elements"] = registry;
-        });
-
-        Assert.Contains("/elements/2", fix);
-        Assert.Contains("read", fix);
     }
 
     [Fact]
@@ -387,98 +347,6 @@ public class DirectionStageTests
     }
 
     [Fact]
-    public async Task SmallSitePhotosAreShownWholeAndNotBlownUp()
-    {
-        var facts = Facts with
-        {
-            Assets =
-            [
-                new SiteAsset("image-5", "image", "content", "images/5.jpg", "каталог свитеров", 336, 200, null),
-                new SiteAsset("image-3", "image", "content", "images/3.jpg", "весы", 1646, 633, null),
-            ],
-        };
-        var planned = Valid();
-        var registry = Registry();
-        registry[1]!["what"] = "фрагмент фото image-5 со свитером";
-        registry[1]!["place"] = "центр, 60 % ширины";
-        registry.Add(JsonNode.Parse("""{ "id": "backdrop", "what": "фон: фрагмент фото image-3, затемнён", "purpose": "фон сцены", "place": "весь кадр, 100 % ширины", "enter": { "at": 0, "how": "стоит", "duration": 0 } }"""));
-        registry.Add(JsonNode.Parse("""{ "id": "small-whole", "what": "фото image-5 целиком", "purpose": "показывает каталог", "place": "низ по центру, 40 % ширины", "enter": { "at": 0, "how": "стоит", "duration": 0 }, "exit": { "at": 3.6, "how": "растворяется", "duration": 0.3 } }"""));
-        planned["elements"] = registry;
-        var chat = new FakeChatClient(planned.ToJsonString(), Valid().ToJsonString());
-        var (stage, _) = Create(chat);
-
-        await stage.RunAsync(facts, Brief, Script, "9x16", "run-script", Model);
-
-        var fix = chat.Calls[1].Messages[2].Text!;
-        Assert.Contains("/elements/1: image-5 is 336×200", fix);
-        Assert.Contains("/elements/1: image-5 is small", fix);
-        Assert.DoesNotContain("/elements/5", fix);
-        Assert.DoesNotContain("/elements/6", fix);
-    }
-
-    [Fact]
-    public async Task EveryBeatNeedsKnownScale()
-    {
-        var fix = await FixAfter(d =>
-        {
-            d["storyboard"]![0]!.AsObject().Remove("scale");
-            d["storyboard"]![1]!["scale"] = "huge";
-        });
-
-        Assert.Contains("/storyboard/0/scale", fix);
-        Assert.Contains("/storyboard/1/scale: \"huge\"", fix);
-    }
-
-    [Fact]
-    public async Task EveryElementNeedsVerb()
-    {
-        var fix = await FixAfter(d =>
-        {
-            d["storyboard"]![0]!["elements"]![1]!["verb"] = "";
-            d["storyboard"]![2]!["elements"]!.AsArray().RemoveAt(0);
-        });
-
-        Assert.Contains("/storyboard/0/elements/1/verb", fix);
-        Assert.Contains("/storyboard/2/elements", fix);
-    }
-
-    [Fact]
-    public async Task TransitionsComeFromListAndVary()
-    {
-        Assert.Contains("/storyboard/0/transitionType", await FixAfter(d => d["storyboard"]![0]!["transitionType"] = "magic"));
-        Assert.Contains("/storyboard: ", await FixAfter(d => d["storyboard"]![1]!["transitionType"] = "carry"));
-    }
-
-    [Fact]
-    public async Task BeatOfShownMinimumPasses()
-    {
-        var script = Script with { Steps = [Script.Steps[0] with { ScreenText = "Хочешь Гето на груди?" }, .. Script.Steps.Skip(1)] };
-        var direction = Valid();
-        direction["storyboard"]![0]!["end"] = 1.9;
-        direction["storyboard"]![1]!["start"] = 1.9;
-        var chat = new FakeChatClient(direction.ToJsonString());
-        var (stage, _) = Create(chat);
-
-        var result = await stage.RunAsync(Facts, Brief, script, "9x16", "run-script", Model);
-
-        Assert.True(result.Success, string.Join("; ", result.Errors));
-        Assert.Contains("step-1: 4 слова, не меньше 1.9 с", chat.Calls[0].Messages[0].Text);
-    }
-
-    [Fact]
-    public async Task ScriptThatCannotFitDurationFailsWithoutModelCall()
-    {
-        var chat = new FakeChatClient();
-        var stage = new DirectionStage(new StageRunner(new LlmClient(chat, Catalog), new RunStore(Path.Combine(Path.GetTempPath(), $"creoteca-runs-{Guid.NewGuid():N}"))), Prompts);
-
-        var result = await stage.RunAsync(Facts, Brief, Script, "9x16", "run-script", Model, duration: 3);
-
-        Assert.False(result.Success);
-        Assert.Empty(chat.Calls);
-        Assert.Contains("needs at least 3.6 s", Assert.Single(result.Errors));
-    }
-
-    [Fact]
     public async Task BeatSheetPromptGetsDuration()
     {
         var chat = new FakeChatClient(Valid().ToJsonString());
@@ -487,17 +355,12 @@ public class DirectionStageTests
         await stage.RunAsync(Facts, Brief, Script, "9x16", "run-script", Model, duration: 15);
 
         Assert.Contains("15 с", chat.Calls[0].Messages[0].Text!);
-        Assert.Contains("step-1: 2 слова, не меньше 1.2 с", chat.Calls[0].Messages[0].Text!);
         Assert.Equal(DirectionStage.MaxOutputTokens, chat.Calls[0].Options!.MaxOutputTokens);
     }
 
     [Fact]
     public async Task FontsMustBeAvailable() =>
         Assert.Contains("/fonts/heading", await FixAfter(d => d["fonts"]!["heading"] = "Arial"));
-
-    [Fact]
-    public async Task GreyAccentIsSentBack() =>
-        Assert.Contains("/palette/accent", await FixAfter(d => d["palette"]!["accent"] = "#333333"));
 
     [Fact]
     public async Task MutedBrandAccentIsKept()

@@ -81,14 +81,14 @@ static async Task<int> Creative(IConfiguration config, string[] args, string sta
     {
         case "brief":
         {
-            var r = await new BriefStage(runner, prompts).RunAsync(runs.LoadOutput<SiteFacts>(sourceRun), sourceRun, model ?? stageModels[BriefStage.StageName], segment: Option(args, "--segment"));
+            var r = await new BriefStage(runner, prompts).RunAsync(runs.LoadOutput<SiteFacts>(sourceRun), sourceRun, model ?? stageModels[BriefStage.StageName], segment: Option(args, "--segment"), judgeModel: stageModels.GetValueOrDefault(ClaimCheck.StageName));
             result = (r.Success, r.RunId, r.Cost, r.Errors, r.Value);
             break;
         }
         case "concepts":
         {
             var facts = runs.LoadInput<SiteFacts>(sourceRun, "facts");
-            var r = await new ConceptsStage(runner, prompts).RunAsync(facts, runs.LoadOutput<Brief>(sourceRun), sourceRun, model ?? stageModels[ConceptsStage.StageName]);
+            var r = await new ConceptsStage(runner, prompts).RunAsync(facts, runs.LoadOutput<Brief>(sourceRun), sourceRun, model ?? stageModels[ConceptsStage.StageName], judgeModel: stageModels.GetValueOrDefault(ClaimCheck.StageName));
             result = (r.Success, r.RunId, r.Cost, r.Errors, r.Value);
             break;
         }
@@ -113,9 +113,10 @@ static async Task<int> Creative(IConfiguration config, string[] args, string sta
         }
         case "direct":
         {
+            var concept = runs.LoadInput<Concept>(sourceRun, "concept");
             var r = await new DirectionStage(runner, prompts).RunAsync(
                 runs.LoadInput<SiteFacts>(sourceRun, "facts"), runs.LoadInput<Brief>(sourceRun, "brief"), runs.LoadOutput<VideoScript>(sourceRun), Option(args, "--format") ?? "9x16", sourceRun, model ?? stageModels[DirectionStage.StageName],
-                duration: int.Parse(durationArg ?? runs.LoadInput<int>(sourceRun, "targetDuration").ToString()), wishes: Option(args, "--wishes"), hero: runs.LoadInput<Concept>(sourceRun, "concept").Hero);
+                duration: int.Parse(durationArg ?? runs.LoadInput<int>(sourceRun, "targetDuration").ToString()), wishes: Option(args, "--wishes"), hero: concept.Hero, adFormat: concept.Format);
             result = (r.Success, r.RunId, r.Cost, r.Errors, r.Value);
             break;
         }
@@ -182,7 +183,8 @@ static async Task<int> Creative(IConfiguration config, string[] args, string sta
                 int.Parse(durationArg ?? "15"),
                 sourceRun,
                 model ?? stageModels[ScriptStage.StageName],
-                wishes: Option(args, "--wishes"));
+                wishes: Option(args, "--wishes"),
+                judgeModel: stageModels.GetValueOrDefault(ClaimCheck.StageName));
             result = (r.Success, r.RunId, r.Cost, r.Errors, r.Value);
             break;
         }

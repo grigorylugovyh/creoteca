@@ -15,7 +15,11 @@ public sealed class ClaimCheck(StageRunner runner, PromptRegistry prompts)
 
     public async Task<List<(int Index, ScriptStep Step, StepClaim Claim)>> FailuresAsync(VideoScript script, string facts, string source, string model)
     {
-        var steps = script.Steps ?? [];
+        var site = Verbatim.Normalize($"{source}\n{facts}");
+        var all = script.Steps ?? [];
+        var steps = all.Where(s => !site.Contains(Verbatim.Normalize(s.ScreenText ?? ""))).ToList();
+        if (steps.Count == 0)
+            return [];
         var ids = steps.Select(s => s.Id).ToList();
         var prompt = prompts.Latest("claim-check", "default");
         var result = await runner.RunAsync(new StageCall(
@@ -41,6 +45,6 @@ public sealed class ClaimCheck(StageRunner runner, PromptRegistry prompts)
         });
         if (result.Value is not { } claims)
             return [];
-        return [.. steps.Select((step, i) => (Index: i, Step: step, Claim: claims.Claims.First(c => c.StepId == step.Id))).Where(x => !x.Claim.Supported)];
+        return [.. all.Select((step, i) => (Index: i, Step: step, Claim: claims.Claims.FirstOrDefault(c => c.StepId == step.Id))).Where(x => x.Claim is { Supported: false }).Select(x => (x.Index, x.Step, x.Claim!))];
     }
 }

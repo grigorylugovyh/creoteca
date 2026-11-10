@@ -119,6 +119,12 @@ public sealed partial class PlayerSession : IAsyncDisposable
         return layouts.Deserialize<List<TextLayout>>(JsonSerializerOptions.Web)!;
     }
 
+    public async Task<Placement?> PlacementAsync(string id, double seconds)
+    {
+        var placement = await page.EvaluateAsync<JsonElement>("([id, s]) => window.__creoteca.placement(id, s)", new object[] { id, seconds });
+        return placement.ValueKind == JsonValueKind.Null ? null : placement.Deserialize<Placement>(JsonSerializerOptions.Web);
+    }
+
     public async Task<IReadOnlyList<ShapeChange>> ShapesAsync()
     {
         var shapes = await page.EvaluateAsync<JsonElement>("() => window.__creoteca.shapes()");
@@ -212,6 +218,8 @@ public sealed record MotionSample(double Time, int Elements);
 public sealed record ElementBox(int Key, string Target, double X, double Y, double Width, double Height, double Opacity);
 
 public sealed record TextSpec(string Text, string Family, int Weight, double Size, double Width, double LineHeight);
+
+public sealed record Placement(bool Placed, double X, double Y, double Width, double Height);
 
 public sealed record TextLayout(int Lines, double Height, double Width);
 

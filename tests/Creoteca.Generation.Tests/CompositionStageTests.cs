@@ -209,6 +209,43 @@ public class CompositionStageTests
         Assert.DoesNotContain("990", fix);
     }
 
+    static PlanElement Placed(string id, string? text, PlanBox box, double? size = null, int layer = 2, double enter = 0) =>
+        new(id, id, "смысл", null, new(enter, "появляется", 0), Text: text, Box: box, Font: text is null ? null : "heading", FontSize: size, MaxLines: text is null ? null : 2, Layer: layer, Role: null);
+
+    [Fact]
+    public async Task LayoutComesFromThePlanNotFromTheComposerCss()
+    {
+        var chat = new FakeChatClient(Reply());
+        var (stage, _) = Create(chat);
+        var direction = Direction() with { Elements = [Placed("hook", "Листья желтеют?", new(120, 420, 800, 240), 90, 3)] };
+
+        var result = await stage.RunAsync(Facts, Brief, Script, Target, "run-direction", Model, direction: direction);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Contains("[data-id=\"hook\"]", result.Value!.Composition.Css);
+        await using var session = await Creoteca.Render.Capture.PlayerSession.OpenCompositionAsync(result.Value.Composition, result.Value.ProjectDirectory, Target);
+        var hook = (await session.InspectAsync(2.5)).Single(t => t.Id == "hook");
+        Assert.InRange(hook.X, 119, 121);
+        Assert.InRange(hook.FontSize, 89.5, 90.5);
+        Assert.Contains("[data-id=\"hook\"]", chat.Calls[0].Messages[0].Text);
+    }
+
+    [Fact]
+    public async Task PlanElementNestedOffItsBoxIsSentBack()
+    {
+        var nested = Reply("<div class=\"holder\"><div class=\"tag\" data-id=\"tag\">Подобрать</div></div>", ".holder { position: absolute; left: 300px; top: 1000px; width: 500px; height: 200px; }");
+        var chat = new FakeChatClient(nested, Reply("<div class=\"tag\" data-id=\"tag\">Подобрать</div>"));
+        var (stage, _) = Create(chat);
+        var direction = Direction() with { Elements = [Placed("tag", "Подобрать", new(120, 580, 400, 80), 48, 3)] };
+
+        var result = await stage.RunAsync(Facts, Brief, Script, Target, "run-direction", Model, direction: direction);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        var fix = chat.Calls[1].Messages.Last().Text!;
+        Assert.Contains("#tag", fix);
+        Assert.Contains("layout.box", fix);
+    }
+
     static CreativeDirection Direction(string heading = "Unbounded") => new(
         "Жёлтый лист снова зеленеет", "лист", "спокойная забота",
         new("#0F2A1F", "#F4F7F2", "#7BD389"), new(heading, "Manrope"),

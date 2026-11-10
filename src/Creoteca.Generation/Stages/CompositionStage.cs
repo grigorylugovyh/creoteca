@@ -32,7 +32,7 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
         {
             ["fixes"] = string.Join("\n", review.Fixes.Select(f => $"- {f.Target}: {f.Problem} → {f.Fix}")),
         });
-        var code = $"```html\n{previous.Html}\n```\n\n```css\n{previous.Css}\n```\n\n```js\n{previous.Js}\n```";
+        var code = $"```html\n{previous.Html}\n```\n\n```css\n{(PlanLayout.Css(direction) is { Length: > 0 } layout ? previous.Css.Replace(layout, "").TrimEnd() : previous.Css)}\n```\n\n```js\n{previous.Js}\n```";
         var call = Call(facts, brief, script, target, sourceRunId, model, prompt, direction, reasoningEffort) with
         {
             FollowUp = [new ChatMessage(ChatRole.Assistant, code), new ChatMessage(ChatRole.User, [new TextContent(critique), .. review.Sheet is { } sheet ? [new DataContent(sheet, "image/png")] : Array.Empty<AIContent>()])],
@@ -63,6 +63,7 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
                 ["safe"] = $"x {Number(safe.Left)}–{Number(safe.Right)}, y {Number(safe.Top)}–{Number(safe.Bottom)}",
                 ["minFont"] = Number(CompositionLinter.MinFontSize(target)),
                 ["direction"] = direction is null ? "" : JsonSerializer.Serialize(direction, PromptJson.Options),
+                ["layout"] = PlanLayout.Css(direction) is { Length: > 0 } layout ? layout : "нет",
                 ["devices"] = direction is null ? "" : DeviceCatalog.Sections(prompts.Latest("shared", "devices").Body, direction.Devices.Select(d => d.Id)),
                 ["transitions"] = direction is null ? "" : DeviceCatalog.Sections(prompts.Latest("shared", "transitions").Body, direction.Storyboard.Select(f => f.TransitionType).OfType<string>()),
                 ["photos"] = photos.Count == 0 ? "нет" : string.Join("\n", photos.Select((a, i) => $"{i + 1}. {a.Id} ({AssetPath(a)}){(a.Backdrop == "white" ? ", белый фон" : "")}{(a.Description is null ? "" : $": {a.Description}")}")),
@@ -81,7 +82,7 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
         var images = facts.Assets.Where(a => a.Kind is "image" or "svg").ToList();
         return await runner.RunAsync(
             call,
-            (run, reply) => CheckAsync(run, reply, facts, brief, script, target, images),
+            (run, reply) => CheckAsync(run, reply, facts, brief, script, target, images, direction),
             (run, result) =>
             {
                 var json = result.Composition.ToJson();
@@ -90,7 +91,7 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
             });
     }
 
-    static async Task<StageCheck<CompositionResult>> CheckAsync(RunStore.RunWriter run, string reply, SiteFacts facts, Brief brief, VideoScript script, RenderTarget target, List<SiteAsset> images)
+    static async Task<StageCheck<CompositionResult>> CheckAsync(RunStore.RunWriter run, string reply, SiteFacts facts, Brief brief, VideoScript script, RenderTarget target, List<SiteAsset> images, CreativeDirection? direction)
     {
         var blocks = CodeBlock().Matches(reply)
             .GroupBy(m => m.Groups[1].Value.ToLowerInvariant() == "javascript" ? "js" : m.Groups[1].Value.ToLowerInvariant())
@@ -99,7 +100,8 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
         if (missing.Count > 0)
             return new(null, [$"Response must contain three code blocks ```html, ```css and ```js; missing: {string.Join(", ", missing.Select(m => $"```{m}"))}"]);
 
-        var composition = new Composition(target.Format, target.Duration, blocks["html"], blocks["css"], blocks["js"]);
+        var layout = PlanLayout.Css(direction);
+        var composition = new Composition(target.Format, target.Duration, blocks["html"], layout.Length == 0 ? blocks["css"] : $"{blocks["css"]}\n{layout}", blocks["js"]);
         var project = Path.Combine(run.Directory, "project");
         Directory.CreateDirectory(project);
         var code = composition.Html + composition.Css + composition.Js;
@@ -112,7 +114,8 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
 
         await using var session = await PlayerSession.OpenCompositionAsync(composition, project, target);
         var frames = await CompositionLinter.SampleAsync(session);
-        var errors = (await CompositionLinter.LintAsync(session, composition, frames)).Select(e => $"{e.Path}: {e.Code} {e.Message}").ToList();
+        var errors = await PlanLayout.CheckAsync(session, PlanLayout.Placed(direction));
+        errors.AddRange((await CompositionLinter.LintAsync(session, composition, frames)).Select(e => $"{e.Path}: {e.Code} {e.Message}"));
         errors.AddRange(ContentErrors(facts, brief, script, target, frames));
         return new(new CompositionResult(project, composition), errors);
     }

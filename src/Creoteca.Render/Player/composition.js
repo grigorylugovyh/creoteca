@@ -435,7 +435,21 @@
     return result;
   }
 
-  window.__creoteca = { load, seek, inspect, textLayout, motion, shapes, boxes, hideText, measure, sheet, errors: () => errors };
+  async function placement(id, seconds) {
+    await seek(seconds);
+    const stage = document.getElementById('stage');
+    const el = stage.querySelector(`[data-id="${CSS.escape(id)}"]`);
+    if (!el) return null;
+    let x = 0, y = 0, node = el;
+    while (node && node !== stage) {
+      x += node.offsetLeft;
+      y += node.offsetTop;
+      node = node.offsetParent;
+    }
+    return { placed: node === stage, x, y, width: el.offsetWidth, height: el.offsetHeight };
+  }
+
+  window.__creoteca = { load, seek, inspect, textLayout, placement, motion, shapes, boxes, hideText, measure, sheet, errors: () => errors };
 
   window.addEventListener('message', async e => {
     if (e.source !== window.parent || !e.data || !['ping', 'load', 'seek'].includes(e.data.method)) return;

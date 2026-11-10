@@ -73,15 +73,24 @@
       errors.push({ code: 'composition.stray', message: `${stray.length} animation(s) are outside tl; add every animation to the tl timeline` });
       stray.forEach(child => child.pause(0));
     }
-    master.seek(total, false);
-    master.seek(0, false);
+    scrub(total);
+    scrub(0);
     await seek(0);
     return { duration: total };
   }
 
+  function scrub(t) {
+    try {
+      master.seek(t, false);
+    } catch (e) {
+      const message = `at ${t.toFixed(2)} s: ${e.message || String(e)}`;
+      if (!errors.some(x => x.code === 'composition.error' && x.message.endsWith(e.message || String(e)))) errors.push({ code: 'composition.error', message });
+    }
+  }
+
   async function seek(seconds) {
     const t = Math.min(Math.max(seconds, 0), total);
-    master.seek(t, false);
+    scrub(t);
     for (const animation of document.getAnimations()) {
       animation.pause();
       animation.currentTime = t * 1000;

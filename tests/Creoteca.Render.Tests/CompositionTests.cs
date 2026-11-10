@@ -170,6 +170,7 @@ public class CompositionTests
     public static TheoryData<string, string, string, string, string> Broken => new()
     {
         { "", "", "throw new Error('boom');", "composition.error", "js" },
+        { "", "", "Creative.timeline((tl) => { tl.to({}, { duration: 1, onUpdate() { throw new Error('late'); } }, 2); });", "composition.error", "js" },
         { "", "", "gsap.to('.hook', { x: 50, duration: 1 });", "composition.stray", "js" },
         { "<img src=\"https://example.com/a.png\" alt=\"\">", "", "", "composition.network", "html" },
         { "<div class=\"loose\">Без идентификатора</div>", ".loose { left: 200px; top: 600px; font-size: 60px; }", "", "text.id", "html" },

@@ -308,46 +308,44 @@ public class CompositionStageTests
     }
 
     [Fact]
-    public async Task LoopRevisesTwiceAndKeepsTheBestRound()
+    public async Task LoopBuildsOnceAndTheReviewOnlyReports()
     {
-        var chat = new FakeChatClient(Reply(), Review(2), Reply(), Review(4), Reply(), Review(3));
-
-        var result = await Loop(chat).RunAsync(Facts, Brief, Script, Target, "run-direction", Model, Model, Direction());
-
-        Assert.Equal(3, result.Rounds.Count);
-        Assert.Equal(4, result.Review!.Overall);
-        Assert.Equal(result.Rounds[1].RunId, result.Best.RunId);
-        Assert.Contains("цена мелкая 2", chat.Calls[2].Messages[2].Text);
-        Assert.Contains("цена мелкая 4", chat.Calls[4].Messages[2].Text);
-        var revise = Assert.IsType<OpenAI.Chat.ChatCompletionOptions>(chat.Calls[2].Options!.RawRepresentationFactory!(chat));
-        Assert.Equal(OpenAI.Chat.ChatReasoningEffortLevel.Medium, revise.ReasoningEffortLevel);
-        Assert.Equal(chat.Calls.Sum(_ => 0.004m), result.Cost);
-    }
-
-    [Fact]
-    public async Task LoopWritesOneFreshDraftWhenFixesRunOut()
-    {
-        var broken = Reply(css: ".cta { font-size: 24px; }");
-        var chat = new FakeChatClient(broken, broken, broken, Reply(), Review(5));
+        var chat = new FakeChatClient(Reply(), Review(2));
 
         var result = await Loop(chat).RunAsync(Facts, Brief, Script, Target, "run-direction", Model, Model, Direction());
 
         Assert.True(result.Best.Success, string.Join("; ", result.Best.Errors));
         Assert.Single(result.Rounds);
-        Assert.Equal(5, chat.Calls.Count);
-        Assert.Single(chat.Calls[3].Messages);
+        Assert.Equal(2, result.Review!.Overall);
+        Assert.Equal(2, chat.Calls.Count);
     }
 
     [Fact]
-    public async Task LoopStopsWhenARevisionDoesNotImprove()
+    public async Task CompositionGetsOneFixInPlaceAndNoFreshDraft()
     {
-        var chat = new FakeChatClient(Reply(), Review(3), Reply(), Review(3));
+        var broken = Reply(css: ".cta { font-size: 24px; }");
+        var chat = new FakeChatClient(broken, broken, Reply(), Review(5));
 
         var result = await Loop(chat).RunAsync(Facts, Brief, Script, Target, "run-direction", Model, Model, Direction());
 
-        Assert.Equal(2, result.Rounds.Count);
-        Assert.Equal(4, chat.Calls.Count);
-        Assert.Equal(result.Rounds[0].RunId, result.Best.RunId);
+        Assert.False(result.Best.Success);
+        Assert.Equal(2, chat.Calls.Count);
+        Assert.Contains("text.small", chat.Calls[1].Messages.Last().Text);
+        Assert.Empty(result.Rounds);
+    }
+
+    [Fact]
+    public async Task VisualDefectLeftAfterTheFixShipsWithAWarning()
+    {
+        var covered = Reply("<div class=\"sheet\" data-id=\"sheet\"></div>", ".sheet { left: 108px; top: 690px; width: 300px; height: 140px; background: #F4F1EA; }");
+        var chat = new FakeChatClient(covered, covered, Review(4));
+
+        var result = await Loop(chat).RunAsync(Facts, Brief, Script, Target, "run-direction", Model, Model, Direction());
+
+        Assert.True(result.Best.Success, string.Join("; ", result.Best.Errors));
+        Assert.Contains(result.Best.Warnings!, w => w.Contains("text.covered"));
+        Assert.Contains("text.covered", chat.Calls[1].Messages.Last().Text);
+        Assert.Equal(3, chat.Calls.Count);
     }
 
     [Fact]

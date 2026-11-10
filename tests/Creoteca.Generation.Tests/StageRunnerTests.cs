@@ -131,6 +131,26 @@ public class StageRunnerTests
         Assert.Equal(["/count: must be positive"], record.Attempts[0].Errors);
     }
 
+    static StageCheck<Answer> Soft(string text)
+    {
+        var parsed = JsonReply.Parse<Answer>(text);
+        return new(parsed.Value, [], parsed.Value!.Count > 1 ? [] : ["/count: one is thin"]);
+    }
+
+    [Fact]
+    public async Task WarningsGetFixAttemptsAndShipWhenTheyRunOut()
+    {
+        var chat = new FakeChatClient("""{"title":"Бриф","count":1}""", """{"title":"Бриф","count":1}""");
+        var runs = new RunStore(RunsRoot());
+
+        var result = await new StageRunner(new LlmClient(chat, Catalog), runs).RunAsync(Call() with { MaxFixAttempts = 1 }, Soft);
+
+        Assert.True(result.Success);
+        Assert.Equal(2, chat.Calls.Count);
+        Assert.Contains("/count: one is thin", chat.Calls[1].Messages[2].Text);
+        Assert.Equal(["/count: one is thin"], result.Warnings);
+    }
+
     [Fact]
     public async Task StopsAfterTwoFixAttempts()
     {

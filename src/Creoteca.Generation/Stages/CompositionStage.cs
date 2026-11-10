@@ -18,6 +18,8 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
 {
     public const string StageName = "Composition";
     public const int MaxOutputTokens = 64000;
+    public const int MaxFixAttempts = 1;
+    static readonly HashSet<string> VisualDefects = ["text.covered", "text.clipped", "text.overlap", "text.contrast", "text.wrap", "shape.attr"];
     const double FinaleSeconds = 2;
     const double VisibleOpacity = 0.95;
     const int MaxPhotos = 6;
@@ -72,6 +74,7 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
             new { sourceRun = sourceRunId, target, script, brief, facts, direction },
             prompts.Latest("shared", "fix-code"),
             Temperature: 0.7,
+            MaxFixAttempts: MaxFixAttempts,
             MaxOutputTokens: MaxOutputTokens,
             ReasoningEffort: reasoningEffort,
             Images: [.. photos.Select(a => new DataContent(File.ReadAllBytes(Path.Combine(facts.SnapshotDirectory, a.File)), Mime(a.File)))]);
@@ -114,10 +117,13 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
 
         await using var session = await PlayerSession.OpenCompositionAsync(composition, project, target);
         var frames = await CompositionLinter.SampleAsync(session);
-        var errors = await PlanLayout.CheckAsync(session, PlanLayout.Placed(direction));
-        errors.AddRange((await CompositionLinter.LintAsync(session, composition, frames)).Select(e => $"{e.Path}: {e.Code} {e.Message}"));
-        errors.AddRange(ContentErrors(facts, brief, script, target, frames));
-        return new(new CompositionResult(project, composition), errors);
+        var warnings = await PlanLayout.CheckAsync(session, PlanLayout.Placed(direction));
+        var errors = new List<string>();
+        foreach (var e in await CompositionLinter.LintAsync(session, composition, frames))
+            (VisualDefects.Contains(e.Code) ? warnings : errors).Add($"{e.Path}: {e.Code} {e.Message}");
+        foreach (var e in ContentErrors(facts, brief, script, target, frames))
+            (e.Contains(" must be fully on screen ") ? warnings : errors).Add(e);
+        return new(new CompositionResult(project, composition), errors, warnings);
     }
 
     static IEnumerable<string> ContentErrors(SiteFacts facts, Brief brief, VideoScript script, RenderTarget target, IReadOnlyList<(double Time, IReadOnlyList<FrameText> Texts)> frames)

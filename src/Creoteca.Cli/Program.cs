@@ -152,7 +152,6 @@ static async Task<int> Creative(IConfiguration config, string[] args, string sta
             var composer = new CompositionStage(runner, prompts);
             var composeModel = model ?? stageModels[CompositionStage.StageName];
             var reasoning = Option(args, "--reasoning") ?? "low";
-            var reviseReasoning = Option(args, "--revise-reasoning") ?? "medium";
             if (args.Contains("--no-review"))
             {
                 var r = await composer.RunAsync(facts, brief, script, target, sourceRun, composeModel, direction: direction, reasoningEffort: reasoning == "default" ? null : reasoning);
@@ -161,11 +160,10 @@ static async Task<int> Creative(IConfiguration config, string[] args, string sta
             }
             var reviewModel = Option(args, "--review-model") ?? stageModels[ArtReviewStage.StageName];
             var loop = await new CompositionLoop(composer, new ArtReviewStage(runner, prompts)).RunAsync(facts, brief, script, target, sourceRun, composeModel, reviewModel, direction,
-                reasoning == "default" ? null : reasoning, reviseReasoning == "default" ? null : reviseReasoning, Console.WriteLine);
+                reasoning == "default" ? null : reasoning, Console.WriteLine);
             foreach (var round in loop.Rounds)
                 Console.WriteLine(Scores("review of", round.RunId, round.Review));
-            Console.WriteLine($"best {loop.Best.RunId}: {loop.Review?.Overall:0.0}");
-            result = (loop.Best.Success, loop.Best.RunId, loop.Cost, loop.Best.Errors, loop.Best.Value is null ? null : new { loop.Best.Value.ProjectDirectory, Review = loop.Review?.Overall });
+            result = (loop.Best.Success, loop.Best.RunId, loop.Cost, loop.Best.Errors, loop.Best.Value is null ? null : new { loop.Best.Value.ProjectDirectory, Review = loop.Review?.Overall, loop.Best.Warnings });
             break;
         }
         case "illustrate":

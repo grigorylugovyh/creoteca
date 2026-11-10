@@ -6,6 +6,12 @@
       "runtimeExecutable": "dotnet",
       "runtimeArgs": ["run", "--project", "src/Creoteca.Poc.Web", "--urls", "http://localhost:5287"],
       "port": 5287
+    },
+    {
+      "name": "landing",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "http.server", "5310", "--directory", "landing"],
+      "port": 5310
     }
   ]
 }

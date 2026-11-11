@@ -30,6 +30,8 @@ public static class PlanLayout
         return css.ToString();
     }
 
+    const double HiddenOpacity = 0.05;
+
     public static async Task<List<string>> CheckAsync(PlayerSession session, IReadOnlyList<PlanElement> placed)
     {
         var errors = new List<string>();
@@ -38,7 +40,7 @@ public static class PlanLayout
             var shown = e.Enter.At + e.Enter.Duration + 0.1;
             var at = await session.PlacementAsync(e.Id, e.Exit is { } exit ? Math.Min(shown, (e.Enter.At + e.Enter.Duration + exit.At) / 2) : shown);
             var box = e.Box!;
-            if (at is { Visible: < 0.5 })
+            if (at is { Visible: < HiddenOpacity })
                 errors.Add($"#{e.Id}: layout.visible #{e.Id} is invisible at {N(shown)} s (opacity {N(at.Visible)}), the plan shows it from {N(e.Enter.At)} s; check that its tweens end visible and that no autoAlpha or visibility setting hides it before it leaves");
             if (at is null)
                 errors.Add($"#{e.Id}: layout.box the plan element #{e.Id} is missing; put an element with data-id=\"{e.Id}\" in the html");

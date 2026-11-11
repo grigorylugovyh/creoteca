@@ -259,6 +259,20 @@ public class CompositionStageTests
     }
 
     [Fact]
+    public async Task TranslucentPlanElementIsNotTakenForHidden()
+    {
+        var glow = Reply("<div data-id=\"glow\"></div>", "[data-id=\"glow\"] { background: #C9A227; opacity: 0.3; }");
+        var chat = new FakeChatClient(glow);
+        var (stage, _) = Create(chat);
+        var direction = Direction() with { Elements = [Placed("glow", null, new(120, 900, 400, 200))] };
+
+        var result = await stage.RunAsync(Facts, Brief, Script, Target, "run-direction", Model, direction: direction);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Single(chat.Calls);
+    }
+
+    [Fact]
     public async Task PlanElementNestedOffItsBoxIsReported()
     {
         var nested = Reply("<div class=\"holder\"><div class=\"tag\" data-id=\"tag\">Подобрать</div></div>", ".holder { position: absolute; left: 300px; top: 1000px; width: 500px; height: 200px; }");

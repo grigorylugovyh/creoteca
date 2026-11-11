@@ -178,12 +178,26 @@ public class DirectionStageTests
         var fix = await FixAfter(d =>
         {
             d["storyboard"]![2]!["frame"] = "бренд и красная кнопка с курсором";
-            d["signature"] = "галочка ставится в чекбокс";
+            d["signature"] = "стрелка указывает на цену";
         });
 
         Assert.Contains("/storyboard/2/frame", fix);
         Assert.Contains("/signature", fix);
         Assert.Contains("clickbait", fix);
+    }
+
+    [Fact]
+    public async Task CheckboxesAreAllowed()
+    {
+        var plan = Valid();
+        plan["signature"] = "галочки ставятся в чекбоксы списка";
+        var chat = new FakeChatClient(plan.ToJsonString());
+        var (stage, _) = Create(chat);
+
+        var result = await stage.RunAsync(Facts, Brief, Script, "9x16", "run-script", Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Single(chat.Calls);
     }
 
     [Fact]

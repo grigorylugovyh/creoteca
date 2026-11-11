@@ -310,7 +310,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
         }
         foreach (var (path, text) in texts)
             if (text is not null && Interface().Match(text) is { Success: true } match)
-                errors.Add(Fail("plan.clickbait", $"{path}: mentions \"{match.Value}\"; buttons, cursors and checkboxes invite a click, ad platforms reject them as clickbait; product cards, panels, screens and feeds are fine, but nothing that asks to be pressed"));
+                errors.Add(Fail("plan.clickbait", $"{path}: mentions \"{match.Value}\"; buttons, cursors and arrows invite a click, ad platforms reject them as clickbait; product cards, panels, screens and feeds are fine, but nothing that asks to be pressed"));
         foreach (var (path, text) in texts)
             if (text is not null && Condition().Matches(text).FirstOrDefault(m => !script.Steps.Any(st => (st.ScreenText ?? "").Contains(m.Value, StringComparison.OrdinalIgnoreCase))) is { } match)
                 notes.Add($"{path}: \"{match.Value}\" sets a condition outside the video");
@@ -426,7 +426,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
         new("plan.devices", $"devices: от 1 до {MaxDevices} приёмов, id — только из каталога, step — id шага сценария"),
         new("plan.storyboard", $"storyboard: по одному шагу на каждый шаг сценария в том же порядке, у каждого описаны frame и transition; первый start = 0, каждый следующий start = end прошлого, последний end = {duration}"),
         new("plan.hook", $"если у идеи есть формат, первый шаг — сцена-хук: его end от {MinHookSeconds} до {MaxHookSeconds} с"),
-        new("plan.clickbait", "нигде в плане нет кнопок, курсоров и чекбоксов: они зовут нажать, площадки отклоняют такие ролики; карточки, панели, экраны и ленты допустимы"),
+        new("plan.clickbait", "нигде в плане нет кнопок, курсоров и стрелок: они зовут нажать, площадки отклоняют такие ролики; карточки, панели, экраны и ленты допустимы"),
         new("plan.ids", "id элемента — уникальный kebab-case, например copy-badge"),
         new("plan.timing", $"enter.at от 0 до {duration} с; exit.at позже enter.at; changes — только пока элемент в кадре"),
         new("plan.finale", $"последние {FinaleSeconds} с видны логотип сайта, если он есть, — отдельный элемент, what называет его id, — и каждый контакт из списка (сайт и телефон, если они есть): элемент с role contact, текст ровно как в списке; других контактов в ролике нет"),
@@ -473,7 +473,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
 
     static double Needed(int words) => QualityRules.BeatSeconds(words);
 
-    [GeneratedRegex(@"(?i)(кнопк\w*|курсор\w*|чекбокс\w*)")]
+    [GeneratedRegex(@"(?i)(кнопк\w*|курсор\w*|стрелк\w*|стрелочк\w*)")]
     private static partial Regex Interface();
 
     [GeneratedRegex(@"(?i)(уточнить|уточните|согласовать|согласуйте|не допуска\w*|до получения|перед производством|перед публикацией)")]

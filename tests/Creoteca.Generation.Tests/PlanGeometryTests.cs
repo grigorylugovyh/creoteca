@@ -341,6 +341,32 @@ public class PlanGeometryTests
         Assert.Equal(3.9, plan.Elements![1].Changes![1].At, 2);
     }
 
+    static PlanElement Text(string id, string text, PlanBox box, double enter, double size = 44, int layer = 5, PlanMove? exit = null, List<PlanChange>? changes = null) =>
+        new(id, id, "смысл", null, new(enter, "появляется", 0.7), exit, changes, text, Box: box, Font: "heading", FontSize: size, MaxLines: 2, Layer: layer);
+
+    [Fact]
+    public void MovingTextIsCheckedWhereItIsNotAlongItsWholePath()
+    {
+        var badge = Text("badge", "Найдено", new(600, 424, 260, 56), 0, changes: [new(6.8, "едет", new(560, 704, 260, 56), 1.8)]);
+        var title = Text("title", "Ищем нарушения", new(120, 380, 700, 140), 7.7, 60, 6);
+
+        var errors = PlanGeometry.Check([badge, title], Target, 15, new Dictionary<int, Creoteca.Render.Capture.TextLayout>());
+
+        Assert.DoesNotContain(errors, e => e.Contains("overlap"));
+    }
+
+    [Fact]
+    public void CodeNudgesAFewPixelsOfOverlapAway()
+    {
+        var badge = Text("badge", "Найдено", new(600, 704, 260, 56), 0);
+        var offer = Text("offer", "Бесплатная консультация", new(120, 560, 700, 150), 10.6, 60, 6);
+
+        var repaired = PlanGeometry.Repair([badge, offer], Target, []);
+
+        Assert.True(repaired[1].Box!.Y < 560);
+        Assert.DoesNotContain(PlanGeometry.Check(repaired, Target, 15, new Dictionary<int, Creoteca.Render.Capture.TextLayout>()), e => e.Contains("overlap"));
+    }
+
     [Fact]
     public async Task CodeMovesABoxThatSticksOutOfTheSafeZoneInside()
     {

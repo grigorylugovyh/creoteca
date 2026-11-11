@@ -17,6 +17,8 @@ public static class PlanGeometry
     const double MinOfferFont = Creoteca.Render.Validation.HardRules.MinOfferFont;
     const double VisibleShare = 0.3;
     const double TransitionLead = 0.5;
+    const double MoveStep = 0.1;
+    const double MaxNudge = 12;
 
     public static bool Placed(IReadOnlyList<PlanElement> elements) => elements.Count > 0 && elements.All(e => e.Box is not null);
 
@@ -65,12 +67,13 @@ public static class PlanGeometry
                 notes.Add($"#{e.Id}: moved inside the safe zone or slowed down to the platform limits");
             repaired.Add(next);
         }
-        Untangle(repaired, target.Duration, notes);
+        Untangle(repaired, target, notes);
         return repaired;
     }
 
-    static void Untangle(List<PlanElement> elements, double duration, List<string> notes)
+    static void Untangle(List<PlanElement> elements, RenderTarget target, List<string> notes)
     {
+        var duration = target.Duration;
         for (var round = 0; round < elements.Count * 2; round++)
         {
             var moved = false;
@@ -82,12 +85,36 @@ public static class PlanGeometry
                         moved = true;
                         break;
                     }
+                var (late, early) = elements[ka].Enter.At >= elements[kb].Enter.At ? (ka, kb) : (kb, ka);
+                if (!moved && Nudge(elements, late, early, at, target, notes))
+                    moved = true;
                 if (moved)
                     break;
             }
             if (!moved)
                 return;
         }
+    }
+
+    static bool Nudge(List<PlanElement> elements, int k, int other, double at, RenderTarget target, List<string> notes)
+    {
+        var e = elements[k];
+        if ((e.Changes ?? []).Any(c => c.Box is not null) || Shown(elements[other], target.Duration).Where(s => s.From <= at + 0.05 && s.To > at).Select(s => s.Box).FirstOrDefault() is not { } fixedBox)
+            return false;
+        var box = e.Box!;
+        var dx = Math.Min(box.X + box.W, fixedBox.X + fixedBox.W) - Math.Max(box.X, fixedBox.X);
+        var dy = Math.Min(box.Y + box.H, fixedBox.Y + fixedBox.H) - Math.Max(box.Y, fixedBox.Y);
+        if (Math.Min(dx, dy) > MaxNudge)
+            return false;
+        var moved = dy <= dx
+            ? box with { Y = box.Y + (box.Y + box.H / 2 < fixedBox.Y + fixedBox.H / 2 ? -(dy + 2) : dy + 2) }
+            : box with { X = box.X + (box.X + box.W / 2 < fixedBox.X + fixedBox.W / 2 ? -(dx + 2) : dx + 2) };
+        var safe = (Left: target.Width * target.SafeInsets.Left, Top: target.Height * target.SafeInsets.Top, Right: target.Width * (1 - target.SafeInsets.Right), Bottom: target.Height * (1 - target.SafeInsets.Bottom));
+        if (e.Text is not null && Outside(moved, safe, e.Role != "ticker"))
+            return false;
+        elements[k] = e with { Box = moved };
+        notes.Add($"#{e.Id}: moved {N(Math.Abs(moved.X - box.X) + Math.Abs(moved.Y - box.Y))} px off #{elements[other].Id}");
+        return true;
     }
 
     static bool Delay(List<PlanElement> elements, int k, PlanMove leaving, List<string> notes)
@@ -239,13 +266,24 @@ public static class PlanGeometry
             var moved = change.At + (change.Duration ?? 0);
             if (change.At > start)
                 yield return (start, change.At, box);
-            yield return (Math.Max(start, change.At), Math.Max(start, moved), Union(box, change.Box!));
+            if (moved <= change.At)
+                yield return (Math.Max(start, change.At), Math.Max(start, moved), Union(box, change.Box!));
+            for (var t = change.At; t < moved - 1e-9; t += MoveStep)
+            {
+                var next = Math.Min(moved, t + MoveStep);
+                var (from, to) = (Math.Max(start, t), Math.Max(start, next));
+                if (to > from)
+                    yield return (from, to, Union(Lerp(box, change.Box!, (t - change.At) / (moved - change.At)), Lerp(box, change.Box!, (next - change.At) / (moved - change.At))));
+            }
             box = change.Box!;
             start = Math.Max(start, moved);
         }
         if (end > start)
             yield return (start, end, box);
     }
+
+    static PlanBox Lerp(PlanBox a, PlanBox b, double p) =>
+        new(a.X + (b.X - a.X) * p, a.Y + (b.Y - a.Y) * p, a.W + (b.W - a.W) * p, a.H + (b.H - a.H) * p);
 
     static PlanBox Union(PlanBox a, PlanBox b)
     {

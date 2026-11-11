@@ -22,6 +22,7 @@ public sealed record BriefStrength(string Fact, int Level);
 
 public sealed record BriefContacts(string? Site, List<string> Phones, List<string> Emails, List<string> Socials)
 {
+    [System.Text.Json.Serialization.JsonIgnore]
     public IEnumerable<string> All => new[] { Site }.OfType<string>().Concat(Phones).Concat(Emails).Concat(Socials);
 
     public static BriefContacts From(SiteFacts facts) => new(

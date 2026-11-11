@@ -107,15 +107,28 @@ public class CompositionStageTests
     }
 
     [Fact]
-    public async Task LinterErrorsGoBackWithElementIds()
+    public async Task BrokenCodeGoesBackToTheModel()
     {
-        var chat = new FakeChatClient(Reply(css: ".cta { font-size: 24px; }"), Reply());
+        var chat = new FakeChatClient(Reply(js: "throw new Error('boom');"), Reply());
         var (stage, _) = Create(chat);
 
         var result = await stage.RunAsync(Facts, Brief, Script, Target, "run-script", Model);
 
         Assert.True(result.Success, string.Join("; ", result.Errors));
-        Assert.Contains("#cta: text.small", chat.Calls[1].Messages[2].Text);
+        Assert.Contains("composition.error", chat.Calls[1].Messages[2].Text);
+    }
+
+    [Fact]
+    public async Task QualityFindingsAreAReportWithoutARetry()
+    {
+        var chat = new FakeChatClient(Reply(css: ".cta { font-size: 24px; }"));
+        var (stage, _) = Create(chat);
+
+        var result = await stage.RunAsync(Facts, Brief, Script, Target, "run-script", Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Single(chat.Calls);
+        Assert.Contains(result.Warnings!, w => w.Contains("#cta: text.small"));
     }
 
     [Fact]
@@ -246,19 +259,18 @@ public class CompositionStageTests
     }
 
     [Fact]
-    public async Task PlanElementNestedOffItsBoxIsSentBack()
+    public async Task PlanElementNestedOffItsBoxIsReported()
     {
         var nested = Reply("<div class=\"holder\"><div class=\"tag\" data-id=\"tag\">Подобрать</div></div>", ".holder { position: absolute; left: 300px; top: 1000px; width: 500px; height: 200px; }");
-        var chat = new FakeChatClient(nested, Reply("<div class=\"tag\" data-id=\"tag\">Подобрать</div>"));
+        var chat = new FakeChatClient(nested);
         var (stage, _) = Create(chat);
         var direction = Direction() with { Elements = [Placed("tag", "Подобрать", new(120, 580, 400, 80), 48, 3)] };
 
         var result = await stage.RunAsync(Facts, Brief, Script, Target, "run-direction", Model, direction: direction);
 
         Assert.True(result.Success, string.Join("; ", result.Errors));
-        var fix = chat.Calls[1].Messages.Last().Text!;
-        Assert.Contains("#tag", fix);
-        Assert.Contains("layout.box", fix);
+        Assert.Single(chat.Calls);
+        Assert.Contains(result.Warnings!, w => w.Contains("#tag") && w.Contains("layout.box"));
     }
 
     static CreativeDirection Direction(string heading = "Unbounded") => new(
@@ -338,29 +350,28 @@ public class CompositionStageTests
     [Fact]
     public async Task CompositionGetsOneFixInPlaceAndNoFreshDraft()
     {
-        var broken = Reply(css: ".cta { font-size: 24px; }");
+        var broken = Reply(js: "throw new Error('boom');");
         var chat = new FakeChatClient(broken, broken, Reply(), Review(5));
 
         var result = await Loop(chat).RunAsync(Facts, Brief, Script, Target, "run-direction", Model, Model, Direction());
 
         Assert.False(result.Best.Success);
         Assert.Equal(2, chat.Calls.Count);
-        Assert.Contains("text.small", chat.Calls[1].Messages.Last().Text);
+        Assert.Contains("composition.error", chat.Calls[1].Messages.Last().Text);
         Assert.Empty(result.Rounds);
     }
 
     [Fact]
-    public async Task VisualDefectLeftAfterTheFixShipsWithAWarning()
+    public async Task VisualDefectShipsAsAReportWithoutAFix()
     {
         var covered = Reply("<div class=\"sheet\" data-id=\"sheet\"></div>", ".sheet { left: 108px; top: 690px; width: 300px; height: 140px; background: #F4F1EA; }");
-        var chat = new FakeChatClient(covered, covered, Review(4));
+        var chat = new FakeChatClient(covered, Review(4));
 
         var result = await Loop(chat).RunAsync(Facts, Brief, Script, Target, "run-direction", Model, Model, Direction());
 
         Assert.True(result.Best.Success, string.Join("; ", result.Best.Errors));
         Assert.Contains(result.Best.Warnings!, w => w.Contains("text.covered"));
-        Assert.Contains("text.covered", chat.Calls[1].Messages.Last().Text);
-        Assert.Equal(3, chat.Calls.Count);
+        Assert.Equal(2, chat.Calls.Count);
     }
 
     [Fact]

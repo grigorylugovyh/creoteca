@@ -32,7 +32,7 @@ public static class SceneRenderer
     {
         var composition = Composition.Parse(compositionJson);
         await using var session = await PlayerSession.OpenCompositionAsync(composition, assetRoot, target);
-        var errors = await CompositionLinter.LintAsync(session, composition);
+        var errors = (await CompositionLinter.LintAsync(session, composition)).Where(e => HardRules.Breakage.Contains(e.Code)).ToList();
         if (errors.Count > 0)
             throw new InvalidDocumentException(errors);
 

@@ -21,6 +21,8 @@ public static class HardRules
     public const double CoverSeconds = 0.5;
     public const double EasePeak = 2;
 
+    public static readonly IReadOnlySet<string> Breakage = new HashSet<string> { "composition.error", "composition.stray", "composition.network", "composition.format", "text.id" };
+
     public static double Px(double value, RenderTarget target) => value * target.Width / 1080;
 
     public static string SafeZone(RenderTarget target) =>

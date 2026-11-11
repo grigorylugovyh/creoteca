@@ -400,4 +400,16 @@ public class CompositionTests
         Assert.Contains(error.Errors, e => e.Code == "composition.error");
         Assert.False(File.Exists(output));
     }
+
+    [Fact]
+    public async Task QualityFindingsDoNotBlockTheRender()
+    {
+        var target = TestTargets.Get("vk", "9x16", 5);
+        var output = Path.Combine(Path.GetTempPath(), $"creoteca-{Guid.NewGuid():N}", "small.mp4");
+        var sample = Sample(duration: 5);
+
+        await SceneRenderer.RenderCompositionAsync((sample with { Css = sample.Css + ".cta { font-size: 24px; }" }).ToJson(), Repo.Path("fixtures/scenes"), target, output);
+
+        Assert.True(File.Exists(output));
+    }
 }

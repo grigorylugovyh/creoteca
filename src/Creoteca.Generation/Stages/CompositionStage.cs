@@ -19,7 +19,6 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
     public const string StageName = "Composition";
     public const int MaxOutputTokens = 64000;
     public const int MaxFixAttempts = 1;
-    static readonly HashSet<string> VisualDefects = ["text.covered", "text.clipped", "text.overlap", "text.contrast", "text.wrap", "shape.attr"];
     const double FinaleSeconds = Creoteca.Render.Validation.HardRules.FinaleSeconds;
     const double VisibleOpacity = 0.95;
     const int MaxPhotos = 6;
@@ -119,14 +118,13 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
         await using var session = await PlayerSession.OpenCompositionAsync(composition, project, target);
         var frames = await CompositionLinter.SampleAsync(session);
         var placement = await PlanLayout.CheckAsync(session, PlanLayout.Placed(direction));
-        var warnings = placement.Where(e => !e.Contains(" layout.visible ")).ToList();
+        var notes = placement.Where(e => !e.Contains(" layout.visible ")).ToList();
         var errors = placement.Where(e => e.Contains(" layout.visible ")).ToList();
         foreach (var e in await CompositionLinter.LintAsync(session, composition, frames))
-            (VisualDefects.Contains(e.Code) ? warnings : errors).Add($"{e.Path}: {e.Code} {e.Message}");
-        var notes = new List<string>();
+            (HardRules.Breakage.Contains(e.Code) ? errors : notes).Add($"{e.Path}: {e.Code} {e.Message}");
         foreach (var e in ContentErrors(facts, brief, script, target, frames))
             (e.Contains(" must be fully on screen ") ? notes : errors).Add(e);
-        return new(new CompositionResult(project, composition), errors, warnings, notes);
+        return new(new CompositionResult(project, composition), errors, null, notes);
     }
 
     static IEnumerable<string> ContentErrors(SiteFacts facts, Brief brief, VideoScript script, RenderTarget target, IReadOnlyList<(double Time, IReadOnlyList<FrameText> Texts)> frames)

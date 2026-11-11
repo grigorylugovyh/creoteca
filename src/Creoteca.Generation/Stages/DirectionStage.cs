@@ -150,6 +150,8 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
                 ["minOffer"] = Px(44.0 * (target?.Width ?? 1080) / 1080),
                 ["lineHeight"] = PlanGeometry.LineHeight.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 ["adFormat"] = adFormat is null ? "не задан" : DeviceCatalog.Sections(prompts.Latest("shared", "formats").Body, [adFormat]),
+                ["logo"] = facts.Assets.FirstOrDefault(a => a.Id == facts.LogoAssetId) is { } logo ? $"{logo.Id}, {logo.Width}×{logo.Height} px{(logo.Description is { } d ? $": {d}" : "")}; рамка не шире {MaxLogoScale * (logo.Width ?? 0)} px, иначе логотип будет мыльным" : "нет",
+                ["contacts"] = Contacts(facts) is { Count: > 0 } contacts ? string.Join("\n", contacts.Select(c => $"- {c}")) : "нет",
                 ["figures"] = facts.Figures is { Count: > 0 } figures ? string.Join("\n", figures.Select(f => $"- {f.Text} — {f.Caption}{(f.InferredUnit ? " (единица выведена из контекста страницы)" : "")}")) : "нет",
                 ["numbers"] = string.Join("\n", Numbers(brief, script).Select(n => $"- {n}")),
                 ["hero"] = hero is null ? "не задан: выбери сам один предмет, который несёт сюжет" : $"{hero.Object}: {string.Join(" → ", hero.States)}",
@@ -179,8 +181,8 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
         async Task<(StageCheck<CreativeDirection> Check, bool Reviewable)> Verify(Creoteca.Generation.Runs.RunStore.RunWriter run, string reply)
         {
             var check = Check(reply, script, catalog, duration, adFormat is not null);
-            if (check.Errors.Count == 0 && check.Value!.Elements is { } planned && FigureErrors(planned, facts.Figures ?? []) is { Count: > 0 } figureErrors)
-                return (check with { Errors = figureErrors }, false);
+            if (check.Errors.Count == 0 && check.Value!.Elements is { } planned && FigureErrors(planned, facts.Figures ?? []).Concat(FinaleErrors(planned, facts, duration)).ToList() is { Count: > 0 } contentErrors)
+                return (check with { Errors = contentErrors }, false);
             if (check.Errors.Count > 0 || target is null || check.Value!.Elements is not { } elements)
                 return (check, false);
             if (prompt.Format == "json-text" && !PlanGeometry.Placed(elements))
@@ -218,7 +220,8 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
             if (errors.Count > 0)
                 return (check with { Errors = errors }, false);
             var lines = script.Steps.Select(s => Verbatim.Normalize(s.ScreenText ?? "")).ToList();
-            var claims = elements.Select((e, k) => (e, k)).Where(x => x.e.Text is { } text && !lines.Any(l => l.Contains(Verbatim.Normalize(text)))).ToList();
+            var contacts = Contacts(facts).Select(Verbatim.Normalize).ToList();
+            var claims = elements.Select((e, k) => (e, k)).Where(x => x.e.Text is { } text && !lines.Any(l => l.Contains(Verbatim.Normalize(text))) && !contacts.Contains(Verbatim.Normalize(text))).ToList();
             if (claims.Count > 0)
             {
                 var failures = await new ClaimCheck(runner, prompts).FailuresAsync(new VideoScript("plan", [.. claims.Select(x => new ScriptStep(x.e.Id, "claim", x.e.Text!, "", [], null, 0, ""))]), FactCheck.FactsText(facts), BriefStage.SourceText(facts), judgeModel ?? model);
@@ -366,6 +369,36 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
 
     static string Fail(string code, string message) => message;
 
+    const double MaxLogoScale = 2;
+    const double FinaleSeconds = 2;
+
+    static List<string> Contacts(SiteFacts facts)
+    {
+        var list = new List<string>(facts.Contacts ?? []);
+        if (Uri.TryCreate(facts.Url, UriKind.Absolute, out var url))
+            list.Add(url.Host.StartsWith("www.") ? url.Host[4..] : url.Host);
+        return list;
+    }
+
+    static List<string> FinaleErrors(IReadOnlyList<PlanElement> elements, SiteFacts facts, int duration)
+    {
+        var errors = new List<string>();
+        bool AtTheEnd(PlanElement e) => e.Enter.At <= duration - FinaleSeconds && (e.Exit is null || e.Exit.At >= duration - 0.05) && !(e.Gaps ?? []).Any(g => g.To > duration - FinaleSeconds);
+        if (facts.Assets.FirstOrDefault(a => a.Id == facts.LogoAssetId) is { } logo)
+        {
+            var mark = new Regex($@"\b{Regex.Escape(logo.Id)}\b");
+            var shown = elements.Select((e, k) => (e, k)).Where(x => mark.IsMatch($"{x.e.What} {x.e.Place}")).ToList();
+            if (!shown.Any(x => AtTheEnd(x.e)))
+                errors.Add(Fail("plan.finale", $"/elements: the site has a logo {logo.Id} ({logo.Width}×{logo.Height} px); show it in the last {FinaleSeconds} s as its own element whose what names {logo.Id}"));
+            foreach (var (e, k) in shown.Where(x => logo.Width is > 0 && x.e.Box is { } box && box.W > MaxLogoScale * logo.Width + 1))
+                errors.Add(Fail("plan.logo", $"/elements/{k}/box: logo {logo.Id} is {logo.Width} px wide, a {e.Box!.W} px box blurs it; keep the box at most {MaxLogoScale * logo.Width} px wide"));
+        }
+        var contacts = Contacts(facts);
+        if (contacts.Count > 0 && !elements.Any(e => AtTheEnd(e) && e.Text is { } text && contacts.Any(c => Verbatim.Normalize(text).Contains(Verbatim.Normalize(c)))))
+            errors.Add(Fail("plan.finale", $"/elements: show a contact in the last {FinaleSeconds} s as an element with role contact and its text exactly as on the site, one of: {string.Join("; ", contacts)}"));
+        return errors;
+    }
+
     static List<string> FigureErrors(IReadOnlyList<PlanElement> elements, IReadOnlyList<SiteFigure> figures)
     {
         var errors = new List<string>();
@@ -397,6 +430,8 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
         new("plan.clickbait", "нигде в плане нет кнопок, курсоров и чекбоксов: они зовут нажать, площадки отклоняют такие ролики; карточки, панели, экраны и ленты допустимы"),
         new("plan.ids", "id элемента — уникальный kebab-case, например copy-badge"),
         new("plan.timing", $"enter.at от 0 до {duration} с; exit.at позже enter.at; changes — только пока элемент в кадре"),
+        new("plan.finale", $"последние {FinaleSeconds} с видны логотип сайта — отдельный элемент, what называет его id — и контакт: элемент с role contact, текст ровно как в списке контактов"),
+        new("plan.logo", $"рамка логотипа не шире {MaxLogoScale} его ширины в пикселях: крупнее он мыльный"),
         new("plan.figure", "цена, сумма, процент и диапазон — отдельный элемент, text ровно как в списке фигур сайта, с единицей; пояснение — отдельным элементом; других цен и процентов в кадре нет"),
         new("plan.box", "у каждого элемента есть рамка box: x, y, w, h в px кадра"),
         .. target is null ? [] : Creoteca.Render.Validation.HardRules.Plan(target),

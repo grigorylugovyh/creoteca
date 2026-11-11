@@ -277,7 +277,8 @@ public class DirectionStageTests
           { "id": "leaf", "what": "жёлтый лист", "purpose": "показывает проблему и зеленеет с решением", "place": "центр, 60 % ширины", "enter": { "at": 0, "how": "стоит с первого кадра", "duration": 0 }, "changes": [ { "at": 3, "what": "зеленеет" } ], "exit": { "at": 9.6, "how": "растворяется", "duration": 0.3 } },
           { "id": "price", "what": "цена доставки", "text": "Доставка 490 ₽", "purpose": "оффер", "place": "центр, 70 % ширины", "enter": { "at": 4.2, "how": "проявляется", "duration": 0.4 }, "exit": { "at": 9.6, "how": "растворяется", "duration": 0.3 } },
           { "id": "price-line", "what": "линия под ценой", "highlights": "price", "purpose": "подчёркивает цену", "place": "под ценой", "enter": { "at": 5, "how": "прорисовывается", "duration": 0.5 }, "exit": { "at": 9.6, "how": "растворяется", "duration": 0.3 } },
-          { "id": "cta", "what": "призыв", "text": "Подобрать растение", "purpose": "призыв", "place": "низ по центру", "enter": { "at": 10.2, "how": "проявляется", "duration": 0.4 } }
+          { "id": "cta", "what": "призыв", "text": "Подобрать растение", "purpose": "призыв", "place": "низ по центру", "enter": { "at": 10.2, "how": "проявляется", "duration": 0.4 } },
+          { "id": "site", "what": "адрес сайта", "text": "green.example.com", "role": "contact", "purpose": "контакт", "place": "под призывом", "enter": { "at": 10.4, "how": "проявляется", "duration": 0.4 } }
         ]
         """)!.AsArray();
 

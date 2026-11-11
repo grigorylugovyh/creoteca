@@ -54,7 +54,8 @@ public class PlanGeometryTests
             { "id": "leaf", "what": "жёлтый лист", "text": null, "role": null, "font": null, "fontSize": null, "maxLines": null, "layer": 1, "box": { "x": 300, "y": 640, "w": 480, "h": 480 }, "purpose": "проблема", "highlights": null, "place": "центр", "enter": { "at": 0, "how": "стоит", "duration": 0 }, "changes": [ { "at": 3, "what": "зеленеет", "box": null, "duration": null } ], "exit": { "at": 9.6, "how": "растворяется", "duration": 0.3 } },
             { "id": "price", "what": "цена", "text": "Доставка 490 ₽", "role": "offer", "font": "heading", "fontSize": 72, "maxLines": 1, "layer": 3, "box": { "x": 120, "y": 1200, "w": 740, "h": 100 }, "purpose": "оффер", "highlights": null, "place": "низ", "enter": { "at": 4.2, "how": "проявляется", "duration": 0.4 }, "changes": [], "exit": { "at": 9.6, "how": "растворяется", "duration": 0.3 } },
             { "id": "price-line", "what": "линия под ценой", "text": null, "role": null, "font": null, "fontSize": null, "maxLines": null, "layer": 2, "box": { "x": 120, "y": 1310, "w": 500, "h": 8 }, "purpose": "подчёркивает цену", "highlights": "price", "place": "под ценой", "enter": { "at": 5, "how": "прорисовывается", "duration": 0.5 }, "changes": [], "exit": { "at": 9.6, "how": "растворяется", "duration": 0.3 } },
-            { "id": "cta", "what": "призыв", "text": "Подобрать растение", "role": "cta", "font": "body", "fontSize": 64, "maxLines": 1, "layer": 3, "box": { "x": 120, "y": 1200, "w": 740, "h": 100 }, "purpose": "призыв", "highlights": null, "place": "низ", "enter": { "at": 10.2, "how": "проявляется", "duration": 0.4 }, "changes": [], "exit": null }
+            { "id": "cta", "what": "призыв", "text": "Подобрать растение", "role": "cta", "font": "body", "fontSize": 64, "maxLines": 1, "layer": 3, "box": { "x": 120, "y": 1200, "w": 740, "h": 100 }, "purpose": "призыв", "highlights": null, "place": "низ", "enter": { "at": 10.2, "how": "проявляется", "duration": 0.4 }, "changes": [], "exit": null },
+            { "id": "site", "what": "адрес сайта", "text": "green.example.com", "role": "contact", "font": "body", "fontSize": 48, "maxLines": 1, "layer": 3, "box": { "x": 120, "y": 1320, "w": 740, "h": 70 }, "purpose": "контакт", "highlights": null, "place": "под призывом", "enter": { "at": 10.4, "how": "проявляется", "duration": 0.4 }, "changes": [], "exit": null }
           ]
         }
         """)!.AsObject();
@@ -71,6 +72,44 @@ public class PlanGeometryTests
         var chat = new FakeChatClient(replies);
         var stage = new DirectionStage(new StageRunner(new LlmClient(chat, Catalog), new RunStore(Path.Combine(Path.GetTempPath(), $"creoteca-runs-{Guid.NewGuid():N}"))), Prompts);
         return (await stage.RunAsync(facts, Brief, Script, "9x16", "run-script", Model, target: Target, judgeModel: Judge, reviewModel: reviewModel), chat);
+    }
+
+    [Fact]
+    public async Task FinaleShowsTheSiteLogoAndAContact()
+    {
+        var facts = Facts with { Url = "", Contacts = ["+7 495 000-00-00"], LogoAssetId = "image-1", Assets = [new SiteAsset("image-1", "image", "logo", "images/1.png", "Зелёный дом", 176, 40, null)] };
+        var finished = Placed();
+        var elements = finished["elements"]!.AsArray();
+        elements.RemoveAt(5);
+        elements.Add(JsonNode.Parse("""{ "id": "logo", "what": "логотип сайта image-1", "text": null, "role": null, "font": null, "fontSize": null, "maxLines": null, "layer": 3, "box": { "x": 120, "y": 1040, "w": 352, "h": 80 }, "purpose": "бренд", "highlights": null, "enter": { "at": 10.2, "how": "проявляется", "duration": 0.4 }, "changes": [], "exit": null }"""));
+        elements.Add(JsonNode.Parse("""{ "id": "phone", "what": "телефон", "text": "+7 495 000-00-00", "role": "contact", "font": "body", "fontSize": 48, "maxLines": 1, "layer": 3, "box": { "x": 120, "y": 1320, "w": 740, "h": 70 }, "purpose": "контакт", "highlights": null, "enter": { "at": 10.4, "how": "проявляется", "duration": 0.4 }, "changes": [], "exit": null }"""));
+
+        var bare = Placed();
+        bare["elements"]!.AsArray().RemoveAt(5);
+        var (result, chat) = await RunWith(facts with { Url = "" }, null, bare.ToJsonString(), finished.ToJsonString());
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        var prompt = chat.Calls[0].Messages[0].Text!;
+        Assert.Contains("image-1", prompt);
+        Assert.Contains("+7 495 000-00-00", prompt);
+        var fix = chat.Calls[1].Messages[2].Text!;
+        Assert.Contains("logo image-1", fix);
+        Assert.Contains("contact", fix);
+    }
+
+    [Fact]
+    public async Task LogoIsNotBlownUpBeyondTwiceItsPixels()
+    {
+        var facts = Facts with { LogoAssetId = "image-1", Assets = [new SiteAsset("image-1", "image", "logo", "images/1.png", "Зелёный дом", 176, 40, null)] };
+        var big = Placed();
+        big["elements"]!.AsArray().Add(JsonNode.Parse("""{ "id": "logo", "what": "логотип image-1", "text": null, "role": null, "font": null, "fontSize": null, "maxLines": null, "layer": 3, "box": { "x": 120, "y": 1040, "w": 700, "h": 160 }, "purpose": "бренд", "highlights": null, "enter": { "at": 10.2, "how": "проявляется", "duration": 0.4 }, "changes": [], "exit": null }"""));
+        var fine = Placed();
+        fine["elements"]!.AsArray().Add(JsonNode.Parse("""{ "id": "logo", "what": "логотип image-1", "text": null, "role": null, "font": null, "fontSize": null, "maxLines": null, "layer": 3, "box": { "x": 120, "y": 1040, "w": 352, "h": 80 }, "purpose": "бренд", "highlights": null, "enter": { "at": 10.2, "how": "проявляется", "duration": 0.4 }, "changes": [], "exit": null }"""));
+
+        var (result, chat) = await RunWith(facts, null, big.ToJsonString(), fine.ToJsonString());
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Contains("352", chat.Calls[1].Messages[2].Text);
     }
 
     [Fact]

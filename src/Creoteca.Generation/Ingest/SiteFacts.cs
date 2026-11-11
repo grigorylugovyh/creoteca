@@ -35,7 +35,13 @@ public sealed record SiteSnapshot(string Url, string FinalUrl, DateTimeOffset Fe
         JsonSerializer.Deserialize<SiteSnapshot>(File.ReadAllText(Path.Combine(directory, "snapshot.json")), Json)! with { Directory = Path.GetFullPath(directory) };
 }
 
-public sealed record SiteFigure(string Text, string Kind, string? Caption, string Source, bool InferredUnit);
+public sealed partial record SiteFigure(string Text, string Kind, string? Caption, string Source, bool InferredUnit)
+{
+    public string Shown => Rouble().Replace(Text, " ₽").Trim();
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\s*\b(руб(лей|ля|ль)?\.?|р\.)(?=$|[\s,;)])", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex Rouble();
+}
 
 public sealed record SitePrice(string Label, decimal Value, string? Currency, decimal? OldValue);
 

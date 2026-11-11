@@ -8,7 +8,7 @@ namespace Creoteca.Generation.Stages;
 
 public sealed record DirectionPalette(string Background, string Text, string Accent, List<string>? Extra = null);
 
-public sealed record DirectionFonts(string Heading, string Body);
+public sealed record DirectionFonts(string Heading, string Body, string? Figure = null);
 
 public sealed record DirectionDevice(string Id, string Purpose, string Step);
 
@@ -152,7 +152,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
                 ["adFormat"] = adFormat is null ? "не задан" : DeviceCatalog.Sections(prompts.Latest("shared", "formats").Body, [adFormat]),
                 ["logo"] = facts.Assets.FirstOrDefault(a => a.Id == facts.LogoAssetId) is { } logo ? $"{logo.Id}, {logo.Width}×{logo.Height} px{(logo.Description is { } d ? $": {d}" : "")}; рамка не шире {MaxLogoScale * (logo.Width ?? 0)} px, иначе логотип будет мыльным" : "нет",
                 ["contacts"] = Contacts(brief) is { Count: > 0 } contacts ? string.Join("\n", contacts.Select(c => $"- {c}")) : "нет",
-                ["figures"] = facts.Figures is { Count: > 0 } figures ? string.Join("\n", figures.Select(f => $"- {f.Text} — {f.Caption}{(f.InferredUnit ? " (единица выведена из контекста страницы)" : "")}")) : "нет",
+                ["figures"] = facts.Figures is { Count: > 0 } figures ? string.Join("\n", figures.Select(f => $"- {f.Shown} — {f.Caption}{(f.InferredUnit ? " (единица выведена из контекста страницы)" : "")}")) : "нет",
                 ["numbers"] = string.Join("\n", Numbers(brief, script).Select(n => $"- {n}")),
                 ["hero"] = hero is null ? "не задан: выбери сам один предмет, который несёт сюжет" : $"{hero.Object}: {string.Join(" → ", hero.States)}",
             },
@@ -183,6 +183,11 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
             var check = Check(reply, script, catalog, duration, adFormat is not null);
             if (check.Errors.Count == 0 && check.Value!.Elements is { } planned && FigureErrors(planned, facts.Figures ?? []).Concat(FinaleErrors(planned, facts, brief, duration)).ToList() is { Count: > 0 } contentErrors)
                 return (check with { Errors = contentErrors }, false);
+            if (check.Errors.Count == 0 && check.Value!.Elements is { } typed && facts.Figures is { Count: > 0 } siteFigures)
+            {
+                var shownFigures = siteFigures.Select(f => Verbatim.Normalize(f.Shown)).ToHashSet();
+                check = check with { Value = check.Value with { Fonts = check.Value.Fonts with { Figure = check.Value.Fonts.Figure ?? DefaultFigureFont }, Elements = [.. typed.Select(e => e.Text is { } t && shownFigures.Contains(Verbatim.Normalize(t)) ? e with { Font = "figure" } : e)] } };
+            }
             if (check.Errors.Count > 0 || target is null || check.Value!.Elements is not { } elements)
                 return (check, false);
             if (prompt.Format == "json-text" && !PlanGeometry.Placed(elements))
@@ -256,6 +261,8 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
             errors.Add(Fail("plan.fonts", $"/fonts/heading: \"{direction.Fonts?.Heading}\" is not available, choose from: {string.Join(", ", Fonts)}"));
         if (!Fonts.Contains(direction.Fonts?.Body))
             errors.Add(Fail("plan.fonts", $"/fonts/body: \"{direction.Fonts?.Body}\" is not available, choose from: {string.Join(", ", Fonts)}"));
+        if (direction.Fonts?.Figure is { } figureFont && !Fonts.Contains(figureFont))
+            errors.Add(Fail("plan.fonts", $"/fonts/figure: \"{figureFont}\" is not available, choose from: {string.Join(", ", Fonts)}"));
 
         var steps = script.Steps.Select(s => s.Id).ToList();
         var devices = direction.Devices ?? [];
@@ -369,6 +376,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
 
     static string Fail(string code, string message) => message;
 
+    public const string DefaultFigureFont = "Unbounded";
     const double MaxLogoScale = 2;
     const double FinaleSeconds = 2;
 
@@ -409,10 +417,10 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
                 continue;
             var numbers = Verbatim.Numbers(text);
             var figure = figures.FirstOrDefault(f => Verbatim.Numbers(f.Text) is { Count: > 0 } own && own.All(numbers.Contains));
-            if (figure is not null && Verbatim.Normalize(text) != Verbatim.Normalize(figure.Text))
-                errors.Add(Fail("plan.figure", $"/elements/{k}/text: \"{text}\" holds the figure \"{figure.Text}\"; show the figure alone as \"{figure.Text}\" and put its words in a separate element next to it"));
+            if (figure is not null && Verbatim.Normalize(text) != Verbatim.Normalize(figure.Shown))
+                errors.Add(Fail("plan.figure", $"/elements/{k}/text: \"{text}\" holds the figure \"{figure.Shown}\"; show the figure alone as \"{figure.Shown}\" and put its words in a separate element next to it"));
             else if (figure is null && numbers.Count > 0 && FigureUnit().IsMatch(text))
-                errors.Add(Fail("plan.figure", $"/elements/{k}/text: \"{text}\" shows a price or percent that is not among the site figures; use one of: {string.Join(", ", figures.Select(f => f.Text))}"));
+                errors.Add(Fail("plan.figure", $"/elements/{k}/text: \"{text}\" shows a price or percent that is not among the site figures; use one of: {string.Join(", ", figures.Select(f => f.Shown))}"));
         }
         return errors;
     }

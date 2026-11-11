@@ -20,9 +20,7 @@ public static class PlanLayout
             css.Append($"[data-id=\"{e.Id}\"] {{ position: absolute !important; left: {N(box.X)}px !important; top: {N(box.Y)}px !important; width: {N(box.W)}px !important; height: {N(box.H)}px !important; margin: 0 !important; box-sizing: border-box !important; z-index: {e.Layer ?? 0} !important;");
             if (e is { Text: not null, FontSize: > 0 })
             {
-                var body = e.Font == "body";
-                var family = body ? direction!.Fonts.Body : direction!.Fonts.Heading;
-                css.Append($" padding: 0 !important; font-family: \"{family}\", sans-serif !important; font-weight: {(body ? PlanGeometry.BodyWeight : PlanGeometry.HeadingWeight)} !important; font-size: {N(e.FontSize!.Value)}px !important; line-height: {N(PlanGeometry.LineHeight)} !important; letter-spacing: normal !important;");
+                css.Append($" padding: 0 !important; font-family: \"{PlanGeometry.Family(e, direction!.Fonts)}\", sans-serif !important; font-weight: {PlanGeometry.Weight(e)} !important; font-size: {N(e.FontSize!.Value)}px !important; line-height: {N(PlanGeometry.LineHeight)} !important; letter-spacing: normal !important;");
                 css.Append($" }}\n[data-id=\"{e.Id}\"] * {{ font-family: inherit !important; font-weight: inherit !important; font-size: inherit !important; line-height: inherit !important; letter-spacing: inherit !important;");
             }
             css.Append(" }\n");

@@ -65,6 +65,12 @@
         },
         "body": {
           "type": "string"
+        },
+        "figure": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       }
     },

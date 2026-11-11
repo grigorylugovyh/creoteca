@@ -213,6 +213,17 @@ public class IngestTests
     }
 
     [Fact]
+    public async Task RoublesInFiguresAreShownWithTheRoubleSign()
+    {
+        var chat = new FakeChatClient(WithFigures("""[{ "text": "490 руб.", "kind": "price", "caption": "доставка", "source": "Доставка 490 ₽", "inferredUnit": false }]"""));
+
+        var result = await Stage(chat).RunAsync(Snapshot("sample-landing", "https://green.example.com/"), Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Equal("490 ₽", Assert.Single(result.Value!.Figures!).Text);
+    }
+
+    [Fact]
     public async Task ExactlyOneSegmentIsPrimary()
     {
         var two = LandingDraft.Replace("\"palette\":",

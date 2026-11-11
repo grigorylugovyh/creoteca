@@ -25,7 +25,12 @@ public static class PlanGeometry
     public static List<(int Index, TextSpec Spec)> Specs(IReadOnlyList<PlanElement> elements, DirectionFonts fonts) =>
         [.. elements.Select((e, k) => (e, k))
             .Where(x => x.e is { Text: not null, Box: not null, FontSize: > 0 })
-            .Select(x => (x.k, new TextSpec(NoBreak(x.e.Text!),x.e.Font == "body" ? fonts.Body : fonts.Heading, x.e.Font == "body" ? BodyWeight : HeadingWeight, x.e.FontSize!.Value, x.e.Box!.W, LineHeight)))];
+            .Select(x => (x.k, new TextSpec(NoBreak(x.e.Text!), Family(x.e, fonts), Weight(x.e), x.e.FontSize!.Value, x.e.Box!.W, LineHeight)))];
+
+    public static string Family(PlanElement e, DirectionFonts fonts) =>
+        e.Font switch { "body" => fonts.Body, "figure" => fonts.Figure ?? DirectionStage.DefaultFigureFont, _ => fonts.Heading };
+
+    public static int Weight(PlanElement e) => e.Font == "body" ? BodyWeight : HeadingWeight;
 
     public static string NoBreak(string text) =>
         System.Text.RegularExpressions.Regex.Replace(text, @"(?<=\d)[  ]+(?=\d|[₽$€%]|руб)", " ");

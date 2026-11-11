@@ -189,6 +189,8 @@ public class PlanGeometryTests
         Assert.Contains("/elements/2/text", fix);
         Assert.Contains("\"490 ₽\"", fix);
         Assert.Contains("- 490 ₽ — доставка", chat.Calls[0].Messages[0].Text);
+        Assert.Equal("figure", result.Value!.Elements![2].Font);
+        Assert.Contains("[data-id=\"price\"] { position: absolute !important; left: 120px !important; top: 1200px !important; width: 740px !important; height: 100px !important; margin: 0 !important; box-sizing: border-box !important; z-index: 3 !important; padding: 0 !important; font-family: \"Unbounded\"", PlanLayout.Css(result.Value));
     }
 
     static string PlanReview(int score) => $$"""{ "score": {{score}}, "comment": "лист теряется", "fixes": {{(score >= 4 ? "[]" : """[{ "target": "#leaf", "problem": "лист мелкий и висит в пустоте", "fix": "сделай лист вдвое крупнее, рядом с вопросом" }]""")}} }""";

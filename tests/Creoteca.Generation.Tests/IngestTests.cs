@@ -194,6 +194,24 @@ public class IngestTests
         Assert.Equal(490, Assert.Single(result.Value!.Segments!).EntryPrice);
     }
 
+    static string WithFigures(string figures) => LandingDraft.Replace("\"palette\":", "\"figures\": " + figures + ", \"palette\":");
+
+    [Fact]
+    public async Task FiguresCarryTheirUnitAndComeFromThePage()
+    {
+        var bad = WithFigures("""[{ "text": "777 ₽", "kind": "price", "caption": "доставка", "source": "Доставка 777 ₽", "inferredUnit": false }, { "text": "3000", "kind": "price", "caption": "бесплатно от", "source": "бесплатно от 3000", "inferredUnit": false }]""");
+        var good = WithFigures("""[{ "text": "490 ₽", "kind": "price", "caption": "доставка", "source": "Доставка 490 ₽", "inferredUnit": false }, { "text": "от 3000 ₽", "kind": "price", "caption": "бесплатная доставка", "source": "бесплатно от 3000", "inferredUnit": false }]""");
+        var chat = new FakeChatClient(bad, good);
+
+        var result = await Stage(chat).RunAsync(Snapshot("sample-landing", "https://green.example.com/"), Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        var fix = chat.Calls[1].Messages[2].Text!;
+        Assert.Contains("/figures/0", fix);
+        Assert.Contains("/figures/1/text", fix);
+        Assert.Equal(["490 ₽", "от 3000 ₽"], result.Value!.Figures!.Select(f => f.Text));
+    }
+
     [Fact]
     public async Task ExactlyOneSegmentIsPrimary()
     {

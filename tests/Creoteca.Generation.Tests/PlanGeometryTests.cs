@@ -63,11 +63,32 @@ public class PlanGeometryTests
 
     static async Task<(StageResult<CreativeDirection> Result, FakeChatClient Chat)> Run(params string[] replies) => await Reviewed(null, replies);
 
-    static async Task<(StageResult<CreativeDirection> Result, FakeChatClient Chat)> Reviewed(string? reviewModel, params string[] replies)
+    static async Task<(StageResult<CreativeDirection> Result, FakeChatClient Chat)> Reviewed(string? reviewModel, params string[] replies) =>
+        await RunWith(Facts, reviewModel, replies);
+
+    static async Task<(StageResult<CreativeDirection> Result, FakeChatClient Chat)> RunWith(SiteFacts facts, string? reviewModel, params string[] replies)
     {
         var chat = new FakeChatClient(replies);
         var stage = new DirectionStage(new StageRunner(new LlmClient(chat, Catalog), new RunStore(Path.Combine(Path.GetTempPath(), $"creoteca-runs-{Guid.NewGuid():N}"))), Prompts);
-        return (await stage.RunAsync(Facts, Brief, Script, "9x16", "run-script", Model, target: Target, judgeModel: Judge, reviewModel: reviewModel), chat);
+        return (await stage.RunAsync(facts, Brief, Script, "9x16", "run-script", Model, target: Target, judgeModel: Judge, reviewModel: reviewModel), chat);
+    }
+
+    [Fact]
+    public async Task FigureStandsAloneWithItsUnit()
+    {
+        var facts = Facts with { Figures = [new SiteFigure("490 ₽", "price", "доставка", "Доставка 490 ₽", false)] };
+        var glued = Placed();
+        var alone = Placed();
+        Element(alone, "price")["text"] = "490 ₽";
+        var claims = """{ "claims": [{ "stepId": "price", "supported": true, "reason": "" }] }""";
+
+        var (result, chat) = await RunWith(facts, null, glued.ToJsonString(), alone.ToJsonString(), claims);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        var fix = chat.Calls[1].Messages[2].Text!;
+        Assert.Contains("/elements/2/text", fix);
+        Assert.Contains("\"490 ₽\"", fix);
+        Assert.Contains("- 490 ₽ — доставка", chat.Calls[0].Messages[0].Text);
     }
 
     static string PlanReview(int score) => $$"""{ "score": {{score}}, "comment": "лист теряется", "fixes": {{(score >= 4 ? "[]" : """[{ "target": "#leaf", "problem": "лист мелкий и висит в пустоте", "fix": "сделай лист вдвое крупнее, рядом с вопросом" }]""")}} }""";
@@ -101,7 +122,7 @@ public class PlanGeometryTests
 
         var prompt = chat.Calls[0].Messages[0].Text!;
         Assert.Contains("- Доставка 490 ₽\n", prompt);
-        Assert.Contains("в одном элементе", prompt);
+        Assert.Contains("отдельный элемент", prompt);
     }
 
     [Fact]

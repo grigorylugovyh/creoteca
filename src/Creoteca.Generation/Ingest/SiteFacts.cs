@@ -35,6 +35,8 @@ public sealed record SiteSnapshot(string Url, string FinalUrl, DateTimeOffset Fe
         JsonSerializer.Deserialize<SiteSnapshot>(File.ReadAllText(Path.Combine(directory, "snapshot.json")), Json)! with { Directory = Path.GetFullPath(directory) };
 }
 
+public sealed record SiteFigure(string Text, string Kind, string? Caption, string Source, bool InferredUnit);
+
 public sealed record SitePrice(string Label, decimal Value, string? Currency, decimal? OldValue);
 
 public sealed record SiteProduct(string Source, string? Name, decimal? Price, decimal? OldPrice, string? Currency, string? Availability, double? Rating, int? ReviewCount, IReadOnlyList<string> Features);
@@ -60,6 +62,7 @@ public sealed record SiteFacts(
     IReadOnlyList<SiteAsset> Assets,
     string SnapshotDirectory,
     string SourceText = "",
-    IReadOnlyList<AudienceSegment>? Segments = null);
+    IReadOnlyList<AudienceSegment>? Segments = null,
+    IReadOnlyList<SiteFigure>? Figures = null);
 
 public sealed record AudienceSegment(string Id, string Who, string Situation, string Proof, int Level, decimal? EntryPrice = null, bool Primary = false);

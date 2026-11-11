@@ -150,6 +150,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
                 ["minOffer"] = Px(44.0 * (target?.Width ?? 1080) / 1080),
                 ["lineHeight"] = PlanGeometry.LineHeight.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 ["adFormat"] = adFormat is null ? "не задан" : DeviceCatalog.Sections(prompts.Latest("shared", "formats").Body, [adFormat]),
+                ["figures"] = facts.Figures is { Count: > 0 } figures ? string.Join("\n", figures.Select(f => $"- {f.Text} — {f.Caption}{(f.InferredUnit ? " (единица выведена из контекста страницы)" : "")}")) : "нет",
                 ["numbers"] = string.Join("\n", Numbers(brief, script).Select(n => $"- {n}")),
                 ["hero"] = hero is null ? "не задан: выбери сам один предмет, который несёт сюжет" : $"{hero.Object}: {string.Join(" → ", hero.States)}",
             },
@@ -178,6 +179,8 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
         async Task<(StageCheck<CreativeDirection> Check, bool Reviewable)> Verify(Creoteca.Generation.Runs.RunStore.RunWriter run, string reply)
         {
             var check = Check(reply, script, catalog, duration, adFormat is not null);
+            if (check.Errors.Count == 0 && check.Value!.Elements is { } planned && FigureErrors(planned, facts.Figures ?? []) is { Count: > 0 } figureErrors)
+                return (check with { Errors = figureErrors }, false);
             if (check.Errors.Count > 0 || target is null || check.Value!.Elements is not { } elements)
                 return (check, false);
             if (prompt.Format == "json-text" && !PlanGeometry.Placed(elements))
@@ -363,6 +366,25 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
 
     static string Fail(string code, string message) => message;
 
+    static List<string> FigureErrors(IReadOnlyList<PlanElement> elements, IReadOnlyList<SiteFigure> figures)
+    {
+        var errors = new List<string>();
+        if (figures.Count == 0)
+            return errors;
+        for (var k = 0; k < elements.Count; k++)
+        {
+            if (elements[k].Text is not { } text)
+                continue;
+            var numbers = Verbatim.Numbers(text);
+            var figure = figures.FirstOrDefault(f => Verbatim.Numbers(f.Text).Any(numbers.Contains));
+            if (figure is not null && Verbatim.Normalize(text) != Verbatim.Normalize(figure.Text))
+                errors.Add(Fail("plan.figure", $"/elements/{k}/text: \"{text}\" holds the figure \"{figure.Text}\"; show the figure alone as \"{figure.Text}\" and put its words in a separate element next to it"));
+            else if (figure is null && numbers.Count > 0 && FigureUnit().IsMatch(text))
+                errors.Add(Fail("plan.figure", $"/elements/{k}/text: \"{text}\" shows a price or percent that is not among the site figures; use one of: {string.Join(", ", figures.Select(f => f.Text))}"));
+        }
+        return errors;
+    }
+
     public static IReadOnlyList<Creoteca.Render.Validation.HardRule> Rules(Creoteca.Render.Capture.RenderTarget? target, int duration) =>
     [
         new("plan.fields", "metaphor, motif, motion и signature заполнены; у каждого элемента заполнено what"),
@@ -375,6 +397,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
         new("plan.clickbait", "нигде в плане нет кнопок, курсоров и чекбоксов: они зовут нажать, площадки отклоняют такие ролики; карточки, панели, экраны и ленты допустимы"),
         new("plan.ids", "id элемента — уникальный kebab-case, например copy-badge"),
         new("plan.timing", $"enter.at от 0 до {duration} с; exit.at позже enter.at; changes — только пока элемент в кадре"),
+        new("plan.figure", "цена, сумма, процент и диапазон — отдельный элемент, text ровно как в списке фигур сайта, с единицей; пояснение — отдельным элементом; других цен и процентов в кадре нет"),
         new("plan.box", "у каждого элемента есть рамка box: x, y, w, h в px кадра"),
         .. target is null ? [] : Creoteca.Render.Validation.HardRules.Plan(target),
     ];
@@ -427,4 +450,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
 
     [GeneratedRegex("^#[0-9A-Fa-f]{6}$")]
     private static partial Regex Hex();
+
+    [GeneratedRegex(@"(₽|%|руб|\$|€|£|¥)", RegexOptions.IgnoreCase)]
+    private static partial Regex FigureUnit();
 }

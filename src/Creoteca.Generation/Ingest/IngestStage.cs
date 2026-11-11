@@ -28,7 +28,8 @@ public sealed partial class IngestStage(StageRunner runner, PromptRegistry promp
         DraftProduct? Product,
         List<string> Contacts,
         SitePalette Palette,
-        List<AudienceSegment>? Segments = null);
+        List<AudienceSegment>? Segments = null,
+        List<SiteFigure>? Figures = null);
 
     sealed record DraftProduct(string? Name, decimal? Price, decimal? OldPrice, string? Currency, List<string> Features);
 
@@ -121,6 +122,20 @@ public sealed partial class IngestStage(StageRunner runner, PromptRegistry promp
                 errors.Add($"/segments/{i}/proof: \"{segments[i].Proof}\" is not on the page word for word; copy the strongest argument for this audience exactly");
         }
 
+        var figures = draft.Figures ?? [];
+        for (var i = 0; i < figures.Count; i++)
+        {
+            var figure = figures[i];
+            if (figure.Kind is not ("price" or "amount" or "percent" or "range"))
+                errors.Add($"/figures/{i}/kind: \"{figure.Kind}\" must be price, amount, percent or range");
+            if (!Unit().IsMatch(figure.Text ?? ""))
+                errors.Add($"/figures/{i}/text: \"{figure.Text}\" must show its unit: ₽, %, руб. or another currency; if the page omits it, infer it from the context and set inferredUnit to true");
+            if (!(figure.Text ?? "").Any(char.IsDigit) || FactCheck.MissingNumbers(figure.Text ?? "", sourceText).Count > 0)
+                errors.Add($"/figures/{i}: the number of \"{figure.Text}\" is not on the page; list only figures the page shows");
+            if (!haystack.Contains(Verbatim.Normalize(figure.Source ?? "")))
+                errors.Add($"/figures/{i}/source: \"{figure.Source}\" is not on the page word for word; copy the phrase the figure comes from exactly");
+        }
+
         return new(Merge(draft, snapshot) with { SourceText = sourceText }, errors);
     }
 
@@ -161,8 +176,12 @@ public sealed partial class IngestStage(StageRunner runner, PromptRegistry promp
             snapshot.Assets.FirstOrDefault(a => a.Role == "logo")?.Id,
             snapshot.Assets,
             snapshot.Directory,
-            Segments: draft.Segments);
+            Segments: draft.Segments,
+            Figures: draft.Figures);
     }
+
+    [GeneratedRegex(@"(₽|%|руб|\$|€|£|¥|USD|EUR|RUB)", RegexOptions.IgnoreCase)]
+    private static partial Regex Unit();
 
     [GeneratedRegex("^#[0-9A-Fa-f]{6}$")]
     private static partial Regex HexColor();

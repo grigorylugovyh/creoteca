@@ -41,6 +41,27 @@ public class AssetReviewStageTests
     const string Blurred = "-f lavfi -i testsrc2=size=800x800 -vf gblur=sigma=6";
 
     [Fact]
+    public async Task PhotoWithAFaceIsRejectedWhateverTheVerdict()
+    {
+        var snapshot = await Snapshot(("image-1", Sharp), ("image-2", Sharp));
+        var chat = new FakeChatClient("""
+            {
+              "assets": [
+                { "id": "image-1", "description": "Мужчина в кепке у ограды, портрет по пояс", "verdict": "keep", "reason": null, "risk": null, "face": true },
+                { "id": "image-2", "description": "Мужчина со спины за двумя мониторами", "verdict": "keep", "reason": null, "risk": null, "face": false }
+              ]
+            }
+            """);
+
+        var result = await Stage(chat).RunAsync(snapshot, Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Equal("image-2", Assert.Single(result.Value!.Assets).Id);
+        Assert.StartsWith("real-person", result.Value.Rejected.Single(r => r.Id == "image-1").Reason);
+        Assert.Contains("видно лицо человека", chat.Calls[0].Messages[0].Text);
+    }
+
+    [Fact]
     public async Task KeepsDescribedAssetsAndRecordsRejections()
     {
         var snapshot = await Snapshot(("image-1", Sharp), ("image-2", Sharp), ("image-3", Blurred));

@@ -6,7 +6,7 @@ using Microsoft.Extensions.AI;
 
 namespace Creoteca.Generation.Ingest;
 
-public sealed record AssetNote(string Id, string Description, string Verdict, string? Reason, string? Risk);
+public sealed record AssetNote(string Id, string Description, string Verdict, string? Reason, string? Risk, bool? Face = null);
 
 public sealed record AssetReviewReply(List<AssetNote> Assets);
 
@@ -62,6 +62,8 @@ public sealed class AssetReviewStage(StageRunner runner, PromptRegistry prompts)
         {
             if (!byId.TryGetValue(s.Asset.Id, out var note))
                 assets.Add(s.Asset with { Backdrop = s.Backdrop });
+            else if (note.Face == true)
+                rejected.Add(new RejectedAsset(s.Asset.Id, s.Asset.File, $"real-person: {note.Description}"));
             else if (note.Verdict == "reject")
                 rejected.Add(new RejectedAsset(s.Asset.Id, s.Asset.File, $"{note.Reason}: {note.Description}"));
             else

@@ -445,8 +445,10 @@ public sealed partial class ScriptStage(StageRunner runner, PromptRegistry promp
             var check = Check(reply, facts, factsText, brief, concept, targetDuration);
             if (check.Errors.Count > 0 || brief.Lead is null)
                 return check;
-            var failures = await new ClaimCheck(runner, prompts).FailuresAsync(check.Value!, factsText, BriefStage.SourceText(facts), judgeModel ?? model);
-            return check with { Errors = [.. failures.Select(f => $"/steps/{f.Index}/screenText: \"{f.Step.ScreenText}\" — {f.Claim.Reason}; keep to what the site says, do not add terms, schedules or promises")] };
+            var verified = (concept.Lines ?? []).Select(l => Verbatim.Normalize(l.Text)).ToHashSet();
+            var judged = check.Value!.Steps.Select((step, i) => (step, i)).Where(x => !verified.Contains(Verbatim.Normalize(x.step.ScreenText ?? ""))).ToList();
+            var failures = await new ClaimCheck(runner, prompts).FailuresAsync(check.Value with { Steps = [.. judged.Select(x => x.step)] }, factsText, BriefStage.SourceText(facts), judgeModel ?? model);
+            return check with { Errors = [.. failures.Select(f => $"/steps/{judged[f.Index].i}/screenText: \"{f.Step.ScreenText}\" — {f.Claim.Reason}; keep to what the site says, do not add terms, schedules or promises")] };
         });
     }
 

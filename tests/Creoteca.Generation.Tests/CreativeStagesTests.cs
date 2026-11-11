@@ -544,6 +544,18 @@ public class CreativeStagesTests
             Assert.Contains("Доставка за 2 часа", chat.Calls[1].Messages[2].Text);
     }
 
+    [Fact]
+    public async Task ConceptLinesCheckedAtConceptsAreNotJudgedAgainInTheScript()
+    {
+        var concept = JsonReply.Parse<ConceptSet>(LinedConcepts()).Value!.Concepts[0] with { Id = "concept-2" };
+        var chat = new FakeChatClient(Script(lastDuration: 4));
+
+        var result = await new ScriptStage(Runner(chat), Prompts).RunAsync(Facts, LeadBrief, concept, 15, "run-concepts", Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Single(chat.Calls);
+    }
+
     const string HookScenes = """[{"text":"Растения погибают?","style":"situation","scene":"Лист желтеет на глазах"},{"text":"Фикус за 2 часа","style":"product","scene":"Горшок въезжает на подоконник"},{"text":"Гарантия 30 дней","style":"product","scene":"Календарь листается"}]""";
 
     static string FormattedConcepts(string format = "problem-solution", string hooks = HookScenes) =>

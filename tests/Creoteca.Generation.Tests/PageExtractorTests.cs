@@ -11,6 +11,20 @@ public class PageExtractorTests
         PageExtractor.Extract(File.ReadAllText(Repo.Path("fixtures/sites/sample-product/page.html")), new Uri("https://shop.example.com/monstera"));
 
     [Fact]
+    public void SocialLinksAreFoundEvenWithoutText()
+    {
+        var html = """
+            <a href="https://t.me/vosmaya_zapoved" class="tellegramm"></a>
+            <a href="https://vk.com/vosmaya_zapoved/" class="vkontakte"></a>
+            <a href="https://t.me/vosmaya_zapoved" target="_blank"></a>
+            <a href="https://vk.com/share.php?url=x">поделиться</a>
+            <a href="https://example.com/about">о нас</a>
+            """;
+
+        Assert.Equal(["t.me/vosmaya_zapoved", "vk.com/vosmaya_zapoved"], PageExtractor.Socials(html));
+    }
+
+    [Fact]
     public void LandingTextsAndMeta()
     {
         var page = Landing();

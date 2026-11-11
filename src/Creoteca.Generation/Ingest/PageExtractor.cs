@@ -105,6 +105,16 @@ public static partial class PageExtractor
             videos);
     }
 
+    public static List<string> Socials(string html) =>
+        [.. new HtmlParser().ParseDocument(html).QuerySelectorAll("a[href]")
+            .Select(a => Uri.TryCreate(a.GetAttribute("href"), UriKind.Absolute, out var url) ? url : null)
+            .OfType<Uri>()
+            .Where(url => SocialHosts.Contains(url.Host.StartsWith("www.") ? url.Host[4..] : url.Host) && url.AbsolutePath.Trim('/').Length > 0 && !url.AbsolutePath.Contains("share", StringComparison.OrdinalIgnoreCase))
+            .Select(url => $"{(url.Host.StartsWith("www.") ? url.Host[4..] : url.Host)}/{url.AbsolutePath.Trim('/')}")
+            .Distinct()];
+
+    static readonly HashSet<string> SocialHosts = ["vk.com", "t.me", "wa.me", "ok.ru", "youtube.com", "rutube.ru", "dzen.ru", "instagram.com", "tiktok.com", "max.ru"];
+
     public static IReadOnlyList<string> LinkedImageAlts(string html, Uri pageUrl) =>
         new HtmlParser().ParseDocument(html).QuerySelectorAll("a[href] img[alt]")
             .Where(img => img.Closest("a[href]") is { } a

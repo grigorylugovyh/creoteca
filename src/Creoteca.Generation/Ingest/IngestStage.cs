@@ -177,7 +177,8 @@ public sealed partial class IngestStage(StageRunner runner, PromptRegistry promp
             snapshot.Assets,
             snapshot.Directory,
             Segments: draft.Segments,
-            Figures: draft.Figures);
+            Figures: draft.Figures,
+            Socials: File.Exists(Path.Combine(snapshot.Directory, "page.html")) ? PageExtractor.Socials(File.ReadAllText(Path.Combine(snapshot.Directory, "page.html"))) : []);
     }
 
     [GeneratedRegex(@"(₽|%|руб|\$|€|£|¥|USD|EUR|RUB)", RegexOptions.IgnoreCase)]

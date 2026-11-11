@@ -67,17 +67,20 @@ public class PlanGeometryTests
     static async Task<(StageResult<CreativeDirection> Result, FakeChatClient Chat)> Reviewed(string? reviewModel, params string[] replies) =>
         await RunWith(Facts, reviewModel, replies);
 
-    static async Task<(StageResult<CreativeDirection> Result, FakeChatClient Chat)> RunWith(SiteFacts facts, string? reviewModel, params string[] replies)
+    static Task<(StageResult<CreativeDirection> Result, FakeChatClient Chat)> RunWith(SiteFacts facts, string? reviewModel, params string[] replies) =>
+        RunWithBrief(facts, Brief, reviewModel, replies);
+
+    static async Task<(StageResult<CreativeDirection> Result, FakeChatClient Chat)> RunWithBrief(SiteFacts facts, Brief brief, string? reviewModel, params string[] replies)
     {
         var chat = new FakeChatClient(replies);
         var stage = new DirectionStage(new StageRunner(new LlmClient(chat, Catalog), new RunStore(Path.Combine(Path.GetTempPath(), $"creoteca-runs-{Guid.NewGuid():N}"))), Prompts);
-        return (await stage.RunAsync(facts, Brief, Script, "9x16", "run-script", Model, target: Target, judgeModel: Judge, reviewModel: reviewModel), chat);
+        return (await stage.RunAsync(facts, brief, Script, "9x16", "run-script", Model, target: Target, judgeModel: Judge, reviewModel: reviewModel), chat);
     }
 
     [Fact]
     public async Task FinaleShowsTheSiteLogoAndAContact()
     {
-        var facts = Facts with { Url = "", Contacts = ["+7 495 000-00-00"], LogoAssetId = "image-1", Assets = [new SiteAsset("image-1", "image", "logo", "images/1.png", "Зелёный дом", 176, 40, null)] };
+        var facts = Facts with { LogoAssetId = "image-1", Assets = [new SiteAsset("image-1", "image", "logo", "images/1.png", "Зелёный дом", 176, 40, null)] };
         var finished = Placed();
         var elements = finished["elements"]!.AsArray();
         elements.RemoveAt(5);
@@ -86,7 +89,7 @@ public class PlanGeometryTests
 
         var bare = Placed();
         bare["elements"]!.AsArray().RemoveAt(5);
-        var (result, chat) = await RunWith(facts with { Url = "" }, null, bare.ToJsonString(), finished.ToJsonString());
+        var (result, chat) = await RunWithBrief(facts, Brief with { Contacts = new(null, ["+7 495 000-00-00"], [], []) }, null, bare.ToJsonString(), finished.ToJsonString());
 
         Assert.True(result.Success, string.Join("; ", result.Errors));
         var prompt = chat.Calls[0].Messages[0].Text!;
@@ -95,6 +98,18 @@ public class PlanGeometryTests
         var fix = chat.Calls[1].Messages[2].Text!;
         Assert.Contains("logo image-1", fix);
         Assert.Contains("contact", fix);
+    }
+
+    [Fact]
+    public async Task NoContactIsRequiredWhenTheBriefHasNone()
+    {
+        var bare = Placed();
+        bare["elements"]!.AsArray().RemoveAt(5);
+
+        var (result, chat) = await RunWithBrief(Facts, Brief with { Contacts = new(null, [], [], []) }, null, bare.ToJsonString());
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Single(chat.Calls);
     }
 
     [Fact]

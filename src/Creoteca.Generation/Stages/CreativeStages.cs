@@ -20,6 +20,17 @@ public sealed record BriefLead(string Benefit, string Proof, string Awareness);
 
 public sealed record BriefStrength(string Fact, int Level);
 
+public sealed record BriefContacts(string? Site, List<string> Phones, List<string> Emails, List<string> Socials)
+{
+    public IEnumerable<string> All => new[] { Site }.OfType<string>().Concat(Phones).Concat(Emails).Concat(Socials);
+
+    public static BriefContacts From(SiteFacts facts) => new(
+        Uri.TryCreate(facts.Url, UriKind.Absolute, out var url) && url.Scheme.StartsWith("http") ? (url.Host.StartsWith("www.") ? url.Host[4..] : url.Host) : null,
+        [.. facts.Contacts.Where(c => !c.Contains('@') && c.Count(char.IsDigit) >= 7)],
+        [.. facts.Contacts.Where(c => c.Contains('@'))],
+        [.. facts.Socials ?? []]);
+}
+
 public sealed record Brief(
     string? ProductName = null,
     string? Category = null,
@@ -40,7 +51,8 @@ public sealed record Brief(
     List<string>? Facts = null,
     List<BriefGap>? Missing = null,
     BriefLead? Lead = null,
-    List<BriefStrength>? Strengths = null)
+    List<BriefStrength>? Strengths = null,
+    BriefContacts? Contacts = null)
 {
     public bool IsV2 => Avatar is not null || Product is not null || CallToAction is not null;
 
@@ -137,6 +149,8 @@ public sealed partial class BriefStage(StageRunner runner, PromptRegistry prompt
         return await runner.RunAsync(call, async (_, reply) =>
         {
             var check = Check(reply, facts, factsText, source);
+            if (check.Value is not null)
+                check = check with { Value = check.Value with { Contacts = BriefContacts.From(facts) } };
             if (check.Errors.Count > 0 || check.Value?.Lead is null)
                 return check;
             var failures = await new HookTest(runner, prompts).FailuresAsync(check.Value, model);

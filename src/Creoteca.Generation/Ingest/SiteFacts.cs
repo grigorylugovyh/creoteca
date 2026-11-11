@@ -63,6 +63,7 @@ public sealed record SiteFacts(
     string SnapshotDirectory,
     string SourceText = "",
     IReadOnlyList<AudienceSegment>? Segments = null,
-    IReadOnlyList<SiteFigure>? Figures = null);
+    IReadOnlyList<SiteFigure>? Figures = null,
+    IReadOnlyList<string>? Socials = null);
 
 public sealed record AudienceSegment(string Id, string Who, string Situation, string Proof, int Level, decimal? EntryPrice = null, bool Primary = false);

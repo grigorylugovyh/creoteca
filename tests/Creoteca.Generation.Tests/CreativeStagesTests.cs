@@ -84,6 +84,8 @@ public class CreativeStagesTests
 
         Assert.True(result.Success, string.Join("; ", result.Errors));
         Assert.Equal("Доставка за 490 ₽", result.Value!.Offer);
+        Assert.Equal("green.example.com", result.Value.Contacts!.Site);
+        Assert.Equal(["+7 495 000-00-00"], result.Value.Contacts!.Phones);
         Assert.Contains("Гарантия 30 дней", chat.Calls[0].Messages[0].Text);
         Assert.IsType<Microsoft.Extensions.AI.ChatResponseFormatJson>(chat.Calls[0].Options!.ResponseFormat);
     }

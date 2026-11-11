@@ -40,11 +40,11 @@ public sealed class ClaimCheck(StageRunner runner, PromptRegistry prompts)
             var parsed = JsonReply.Parse<StepClaims>(reply);
             if (parsed.Error is not null)
                 return new StageCheck<StepClaims>(null, [parsed.Error]);
-            var missing = ids.Except(parsed.Value!.Claims.Select(c => c.StepId)).ToList();
+            var missing = ids.Except((parsed.Value!.Claims ?? []).Select(c => c.StepId)).ToList();
             return new(parsed.Value, missing.Count == 0 ? [] : [$"give a verdict for every step, missing: {string.Join(", ", missing)}"]);
         });
         if (result.Value is not { } claims)
             return [];
-        return [.. all.Select((step, i) => (Index: i, Step: step, Claim: claims.Claims.FirstOrDefault(c => c.StepId == step.Id))).Where(x => x.Claim is { Supported: false }).Select(x => (x.Index, x.Step, x.Claim!))];
+        return [.. all.Select((step, i) => (Index: i, Step: step, Claim: (claims.Claims ?? []).FirstOrDefault(c => c.StepId == step.Id))).Where(x => x.Claim is { Supported: false }).Select(x => (x.Index, x.Step, x.Claim!))];
     }
 }

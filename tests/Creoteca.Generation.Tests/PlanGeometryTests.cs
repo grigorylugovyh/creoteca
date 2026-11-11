@@ -283,6 +283,26 @@ public class PlanGeometryTests
     }
 
     [Fact]
+    public async Task CodeLetsATextEnterAfterTheOneLeavingItsPlace()
+    {
+        var plan = await RepairedByCode(p => Element(p, "cta")["enter"]!["at"] = 9.5);
+
+        Assert.Equal(9.9, plan.Elements![4].Enter.At, 2);
+    }
+
+    [Fact]
+    public async Task CodeLetsAShapeMoveOverATextAfterTheTextLeaves()
+    {
+        var plan = await RepairedByCode(p =>
+        {
+            Element(p, "leaf")["layer"] = 4;
+            Element(p, "leaf")["changes"]!.AsArray().Add(JsonNode.Parse("""{ "at": 3.5, "what": "подъезжает к вопросу", "box": { "x": 300, "y": 400, "w": 480, "h": 480 }, "duration": 0.4 }"""));
+        });
+
+        Assert.Equal(3.9, plan.Elements![1].Changes![1].At, 2);
+    }
+
+    [Fact]
     public async Task CodeMovesABoxThatSticksOutOfTheSafeZoneInside()
     {
         var plan = await RepairedByCode(p => Element(p, "hook-title")["box"]!["y"] = 260);

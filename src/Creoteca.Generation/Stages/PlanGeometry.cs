@@ -16,6 +16,7 @@ public static class PlanGeometry
     const double MinKickerFont = Creoteca.Render.Validation.HardRules.MinKickerFont;
     const double MinOfferFont = Creoteca.Render.Validation.HardRules.MinOfferFont;
     const double VisibleShare = 0.3;
+    const double TransitionLead = 0.5;
 
     public static bool Placed(IReadOnlyList<PlanElement> elements) => elements.Count > 0 && elements.All(e => e.Box is not null);
 
@@ -64,7 +65,69 @@ public static class PlanGeometry
                 notes.Add($"#{e.Id}: moved inside the safe zone or slowed down to the platform limits");
             repaired.Add(next);
         }
+        Untangle(repaired, target.Duration, notes);
         return repaired;
+    }
+
+    static void Untangle(List<PlanElement> elements, double duration, List<string> notes)
+    {
+        for (var round = 0; round < elements.Count * 2; round++)
+        {
+            var moved = false;
+            foreach (var (ka, kb, at) in Clashes(elements, duration))
+            {
+                foreach (var (leave, arrive) in new[] { (ka, kb), (kb, ka) })
+                    if (elements[leave].Exit is { } exit && at >= exit.At - TransitionLead && Delay(elements, arrive, exit, notes))
+                    {
+                        moved = true;
+                        break;
+                    }
+                if (moved)
+                    break;
+            }
+            if (!moved)
+                return;
+        }
+    }
+
+    static bool Delay(List<PlanElement> elements, int k, PlanMove leaving, List<string> notes)
+    {
+        var e = elements[k];
+        var from = leaving.At - TransitionLead;
+        var end = Math.Ceiling((leaving.At + leaving.Duration) * 10) / 10;
+        var changes = (e.Changes ?? []).ToList();
+        if (e.Enter.At >= from && e.Enter.At < end && changes.All(c => c.At >= end) && (e.Exit is null || e.Exit.At > end))
+        {
+            elements[k] = e with { Enter = e.Enter with { At = end } };
+            notes.Add($"#{e.Id}: enters at {N(end)} s, after the text in its place has left");
+            return true;
+        }
+        var i = changes.FindIndex(c => c.Box is not null && c.At >= from && c.At < end);
+        if (i < 0)
+            return false;
+        var done = end + (changes[i].Duration ?? 0);
+        if (i + 1 < changes.Count && changes[i + 1].At < done || e.Exit is { } exit && exit.At < done)
+            return false;
+        changes[i] = changes[i] with { At = end };
+        elements[k] = e with { Changes = changes };
+        notes.Add($"#{e.Id}: moves at {N(end)} s, after the text in its way has left");
+        return true;
+    }
+
+    static IEnumerable<(int A, int B, double At)> Clashes(IReadOnlyList<PlanElement> elements, double duration)
+    {
+        var shown = elements.Select((e, k) => (e, k)).ToList();
+        foreach (var (a, ka) in shown.Where(x => x.e.Text is not null))
+            foreach (var (b, kb) in shown.Where(x => x.k != ka))
+            {
+                if (b.Text is not null && kb < ka)
+                    continue;
+                if (b.Text is null && ((b.Layer ?? 0) <= (a.Layer ?? 0) || b.Highlights == a.Id))
+                    continue;
+                var clash = Segments(a, duration).SelectMany(sa => Segments(b, duration).Where(sb => Math.Min(sa.To, sb.To) - Math.Max(sa.From, sb.From) > 0.05 && Intersect(sa.Box, sb.Box)).Select(sb => Math.Max(sa.From, sb.From))).Order().FirstOrDefault(-1);
+                if (clash >= 0)
+                    yield return (ka, kb, clash);
+            }
     }
 
     static PlanMove Slow(PlanMove move, RenderTarget target)
@@ -129,21 +192,13 @@ public static class PlanGeometry
             }
         }
 
-        var shown = elements.Select((e, k) => (e, k)).ToList();
-        foreach (var (a, ka) in shown.Where(x => x.e.Text is not null))
-            foreach (var (b, kb) in shown.Where(x => x.k != ka))
-            {
-                if (b.Text is not null && kb < ka)
-                    continue;
-                if (b.Text is null && ((b.Layer ?? 0) <= (a.Layer ?? 0) || b.Highlights == a.Id))
-                    continue;
-                var clash = Segments(a, duration).SelectMany(sa => Segments(b, duration).Where(sb => Math.Min(sa.To, sb.To) - Math.Max(sa.From, sb.From) > 0.05 && Intersect(sa.Box, sb.Box)).Select(sb => Math.Max(sa.From, sb.From))).Order().FirstOrDefault(-1);
-                if (clash < 0)
-                    continue;
-                errors.Add(b.Text is not null
+        foreach (var (ka, kb, clash) in Clashes(elements, duration))
+        {
+            var (a, b) = (elements[ka], elements[kb]);
+            errors.Add(b.Text is not null
                     ? $"/elements/{ka}: #{a.Id} \"{a.Text}\" and #{b.Id} \"{b.Text}\" overlap from {N(clash)} s; texts shown together must not overlap: move one box, or let the first text leave before the second enters"
                     : $"/elements/{kb}: #{b.Id} on layer {b.Layer} covers #{a.Id} \"{a.Text}\" on layer {a.Layer} from {N(clash)} s; move it away from the text or put it on a lower layer");
-            }
+        }
         return errors;
     }
 

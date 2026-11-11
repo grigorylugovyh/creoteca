@@ -20,6 +20,17 @@ public class ClaimCheckTests
         new("claims", [.. texts.Select((t, i) => new ScriptStep($"step-{i + 1}", "claim", t, "", [], null, 0, ""))]);
 
     [Fact]
+    public async Task ReplyWithoutClaimsIsSentBackNotACrash()
+    {
+        var chat = new FakeChatClient("""{ "verdict": "ok" }""", """{ "claims": [{ "stepId": "step-1", "supported": true, "reason": "" }] }""");
+
+        var failures = await Create(chat).FailuresAsync(Steps("Бесплатно оценим, сколько вам должны"), "", Source, Judge);
+
+        Assert.Empty(failures);
+        Assert.Contains("step-1", chat.Calls[1].Messages.Last().Text);
+    }
+
+    [Fact]
     public async Task PhrasesFoundOnTheSiteWordForWordSkipTheJudge()
     {
         var chat = new FakeChatClient("""{ "claims": [{ "stepId": "step-2", "supported": false, "reason": "на сайте нет оценки суммы" }] }""");

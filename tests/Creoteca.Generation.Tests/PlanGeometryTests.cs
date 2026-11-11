@@ -160,6 +160,20 @@ public class PlanGeometryTests
     }
 
     [Fact]
+    public async Task PhoneIsNotMistakenForAFigureThatSharesANumber()
+    {
+        var facts = Facts with { Figures = [new SiteFigure("490 ₽", "price", "доставка", "Доставка 490 ₽", false), new SiteFigure("50–500 тыс. руб.", "range", "реально взыскать", "реально взыскать 50–500 тыс. руб.", false)] };
+        var brief = Brief with { Contacts = new("green.example.com", ["8 (800) 500-01-96"], [], []) };
+        var plan = WithPhone(Placed(), "8 (800) 500-01-96");
+        Element(plan, "price")["text"] = "490 ₽";
+
+        var (result, chat) = await RunWithBrief(facts, brief, null, plan.ToJsonString());
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Single(chat.Calls);
+    }
+
+    [Fact]
     public async Task FigureStandsAloneWithItsUnit()
     {
         var facts = Facts with { Figures = [new SiteFigure("490 ₽", "price", "доставка", "Доставка 490 ₽", false)] };

@@ -405,10 +405,10 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
             return errors;
         for (var k = 0; k < elements.Count; k++)
         {
-            if (elements[k].Text is not { } text)
+            if (elements[k].Text is not { } text || elements[k].Role == "contact")
                 continue;
             var numbers = Verbatim.Numbers(text);
-            var figure = figures.FirstOrDefault(f => Verbatim.Numbers(f.Text).Any(numbers.Contains));
+            var figure = figures.FirstOrDefault(f => Verbatim.Numbers(f.Text) is { Count: > 0 } own && own.All(numbers.Contains));
             if (figure is not null && Verbatim.Normalize(text) != Verbatim.Normalize(figure.Text))
                 errors.Add(Fail("plan.figure", $"/elements/{k}/text: \"{text}\" holds the figure \"{figure.Text}\"; show the figure alone as \"{figure.Text}\" and put its words in a separate element next to it"));
             else if (figure is null && numbers.Count > 0 && FigureUnit().IsMatch(text))

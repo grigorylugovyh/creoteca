@@ -412,4 +412,19 @@ public class CompositionTests
 
         Assert.True(File.Exists(output));
     }
+
+    [Fact]
+    public async Task PlacementOfAnSvgElementIsMeasuredFromItsBox()
+    {
+        var sample = Sample();
+        var withSvg = sample with { Html = sample.Html + "<svg data-id=\"mark\" class=\"mark\" viewBox=\"0 0 10 10\"><circle cx=\"5\" cy=\"5\" r=\"5\" fill=\"#C9A227\"/></svg>", Css = sample.Css + ".mark { position: absolute; left: 200px; top: 600px; width: 120px; height: 80px; }" };
+
+        await using var session = await Open(withSvg);
+        var placement = await session.PlacementAsync("mark", 1);
+
+        Assert.NotNull(placement);
+        Assert.Equal(200, placement!.X, 1);
+        Assert.Equal(600, placement.Y, 1);
+        Assert.Equal(120, placement.Width, 1);
+    }
 }

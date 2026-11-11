@@ -451,13 +451,18 @@
     const stage = document.getElementById('stage');
     const el = stage.querySelector(`[data-id="${CSS.escape(id)}"]`);
     if (!el) return null;
+    const visible = getComputedStyle(el).visibility === 'visible' ? opacityOf(el, stage) : 0;
+    if (!(el instanceof HTMLElement)) {
+      const frame = stage.getBoundingClientRect();
+      const r = el.getBoundingClientRect();
+      return { placed: el.parentElement === stage, x: r.left - frame.left, y: r.top - frame.top, width: r.width, height: r.height, visible };
+    }
     let x = 0, y = 0, node = el;
     while (node && node !== stage) {
       x += node.offsetLeft;
       y += node.offsetTop;
       node = node.offsetParent;
     }
-    const visible = getComputedStyle(el).visibility === 'visible' ? opacityOf(el, stage) : 0;
     return { placed: node === stage, x, y, width: el.offsetWidth, height: el.offsetHeight, visible };
   }
 

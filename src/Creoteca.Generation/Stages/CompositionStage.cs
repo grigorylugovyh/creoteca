@@ -52,7 +52,7 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
             prompt ?? prompts.Latest("composition", "default"),
             new Dictionary<string, string>
             {
-                ["brief"] = JsonSerializer.Serialize(brief, PromptJson.Options),
+                ["brief"] = JsonSerializer.Serialize(brief with { Contacts = null }, PromptJson.Options),
                 ["script"] = JsonSerializer.Serialize(script, PromptJson.Options),
                 ["assets"] = JsonSerializer.Serialize(images.Select(a => new { a.Id, Src = AssetPath(a), a.Role, a.Alt, a.Description, a.Risk, a.Backdrop, a.Width, a.Height }), PromptJson.Options),
                 ["palette"] = $"фон {facts.Colors.Background}, текст {facts.Colors.Text}, акцент {facts.Colors.Accent}",

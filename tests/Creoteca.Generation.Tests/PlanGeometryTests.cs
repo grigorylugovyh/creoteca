@@ -100,6 +100,38 @@ public class PlanGeometryTests
         Assert.Contains("contact", fix);
     }
 
+    static readonly BriefContacts AllContacts = new("green.example.com", ["+7 495 000-00-00", "+7 495 111-11-11"], ["hello@green.example.com"], ["t.me/green"]);
+
+    static JsonObject WithPhone(JsonObject plan, string text = "+7 495 000-00-00")
+    {
+        plan["elements"]!.AsArray().Add(JsonNode.Parse($$"""{ "id": "phone", "what": "телефон", "text": "{{text}}", "role": "contact", "font": "body", "fontSize": 40, "maxLines": 1, "layer": 3, "box": { "x": 120, "y": 1392, "w": 740, "h": 48 }, "purpose": "контакт", "highlights": null, "enter": { "at": 10.6, "how": "проявляется", "duration": 0.4 }, "changes": [], "exit": null }"""));
+        return plan;
+    }
+
+    [Fact]
+    public async Task FinaleShowsTheSiteAndThePhoneOnly()
+    {
+        var (result, chat) = await RunWithBrief(Facts, Brief with { Contacts = AllContacts }, null, Placed().ToJsonString(), WithPhone(Placed()).ToJsonString());
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        var prompt = chat.Calls[0].Messages[0].Text!;
+        Assert.Contains("- green.example.com", prompt);
+        Assert.Contains("- +7 495 000-00-00", prompt);
+        Assert.DoesNotContain("hello@green.example.com", prompt);
+        Assert.DoesNotContain("t.me/green", prompt);
+        Assert.DoesNotContain("111-11-11", prompt);
+        Assert.Contains("+7 495 000-00-00", chat.Calls[1].Messages[2].Text);
+    }
+
+    [Fact]
+    public async Task OtherContactsStayOutOfTheVideo()
+    {
+        var (result, chat) = await RunWithBrief(Facts, Brief with { Contacts = AllContacts }, null, WithPhone(Placed(), "t.me/green").ToJsonString(), WithPhone(Placed()).ToJsonString());
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Contains("t.me/green", chat.Calls[1].Messages[2].Text);
+    }
+
     [Fact]
     public async Task NoContactIsRequiredWhenTheBriefHasNone()
     {

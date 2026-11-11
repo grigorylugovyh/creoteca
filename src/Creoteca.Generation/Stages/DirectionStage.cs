@@ -127,7 +127,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
             prompt,
             new Dictionary<string, string>
             {
-                ["brief"] = JsonSerializer.Serialize(brief, PromptJson.Options),
+                ["brief"] = JsonSerializer.Serialize(brief with { Contacts = null }, PromptJson.Options),
                 ["script"] = JsonSerializer.Serialize(script, PromptJson.Options),
                 ["brand"] = facts.BrandName,
                 ["palette"] = $"фон {facts.Colors.Background}, текст {facts.Colors.Text}, акцент {facts.Colors.Accent}",
@@ -372,7 +372,8 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
     const double MaxLogoScale = 2;
     const double FinaleSeconds = 2;
 
-    static List<string> Contacts(Brief brief) => [.. brief.Contacts?.All ?? []];
+    static List<string> Contacts(Brief brief) =>
+        brief.Contacts is { } c ? [.. new[] { c.Site, c.Phones.FirstOrDefault() }.OfType<string>()] : [];
 
     static List<string> FinaleErrors(IReadOnlyList<PlanElement> elements, SiteFacts facts, Brief brief, int duration)
     {
@@ -387,9 +388,13 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
             foreach (var (e, k) in shown.Where(x => logo.Width is > 0 && x.e.Box is { } box && box.W > MaxLogoScale * logo.Width + 1))
                 errors.Add(Fail("plan.logo", $"/elements/{k}/box: logo {logo.Id} is {logo.Width} px wide, a {e.Box!.W} px box blurs it; keep the box at most {MaxLogoScale * logo.Width} px wide"));
         }
-        var contacts = Contacts(brief);
-        if (contacts.Count > 0 && !elements.Any(e => AtTheEnd(e) && e.Text is { } text && contacts.Any(c => Verbatim.Normalize(text).Contains(Verbatim.Normalize(c)))))
-            errors.Add(Fail("plan.finale", $"/elements: show a contact in the last {FinaleSeconds} s as an element with role contact and its text exactly as on the site, one of: {string.Join("; ", contacts)}"));
+        var shownAtEnd = elements.Where(AtTheEnd).Select(e => Verbatim.Normalize(e.Text ?? "")).ToList();
+        foreach (var contact in Contacts(brief).Where(c => !shownAtEnd.Any(t => t.Contains(Verbatim.Normalize(c)))))
+            errors.Add(Fail("plan.finale", $"/elements: show \"{contact}\" in the last {FinaleSeconds} s as an element with role contact, text exactly \"{contact}\""));
+        var others = (brief.Contacts?.All ?? []).Except(Contacts(brief)).ToList();
+        for (var k = 0; k < elements.Count; k++)
+            if (elements[k].Text is { } text && others.FirstOrDefault(o => Verbatim.Normalize(text).Contains(Verbatim.Normalize(o))) is { } other)
+                errors.Add(Fail("plan.finale", $"/elements/{k}/text: \"{other}\" is not shown in the ad; show only {string.Join(" and ", Contacts(brief))}"));
         return errors;
     }
 
@@ -424,7 +429,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
         new("plan.clickbait", "нигде в плане нет кнопок, курсоров и чекбоксов: они зовут нажать, площадки отклоняют такие ролики; карточки, панели, экраны и ленты допустимы"),
         new("plan.ids", "id элемента — уникальный kebab-case, например copy-badge"),
         new("plan.timing", $"enter.at от 0 до {duration} с; exit.at позже enter.at; changes — только пока элемент в кадре"),
-        new("plan.finale", $"последние {FinaleSeconds} с видны логотип сайта, если он есть, — отдельный элемент, what называет его id, — и, если в брифе есть контакты, контакт: элемент с role contact, текст ровно как в списке контактов брифа"),
+        new("plan.finale", $"последние {FinaleSeconds} с видны логотип сайта, если он есть, — отдельный элемент, what называет его id, — и каждый контакт из списка (сайт и телефон, если они есть): элемент с role contact, текст ровно как в списке; других контактов в ролике нет"),
         new("plan.logo", $"рамка логотипа не шире {MaxLogoScale} его ширины в пикселях: крупнее он мыльный"),
         new("plan.figure", "цена, сумма, процент и диапазон — отдельный элемент, text ровно как в списке фигур сайта, с единицей; пояснение — отдельным элементом; других цен и процентов в кадре нет"),
         new("plan.box", "у каждого элемента есть рамка box: x, y, w, h в px кадра"),
@@ -443,7 +448,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
             else if (node is System.Text.Json.Nodes.JsonValue v && v.TryGetValue<string>(out var text))
                 strings.Add(text);
         }
-        Walk(JsonSerializer.SerializeToNode(brief, PromptJson.Options));
+        Walk(JsonSerializer.SerializeToNode(brief with { Contacts = null }, PromptJson.Options));
         return script.Steps.Select(s => s.ScreenText ?? "").Concat(strings).Where(t => t.Any(char.IsDigit)).Select(t => t.Trim()).Distinct();
     }
 

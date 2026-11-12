@@ -119,6 +119,12 @@ public sealed partial class PlayerSession : IAsyncDisposable
         return layouts.Deserialize<List<TextLayout>>(JsonSerializerOptions.Web)!;
     }
 
+    public async Task<IReadOnlyList<Creoteca.Render.Layout.LayoutBox>> LayoutAsync(string html, string css)
+    {
+        var boxes = await page.EvaluateAsync<JsonElement>("([h, c]) => window.__creoteca.layout(h, c)", new object[] { html, css });
+        return boxes.Deserialize<List<Creoteca.Render.Layout.LayoutBox>>(JsonSerializerOptions.Web)!;
+    }
+
     public async Task<Placement?> PlacementAsync(string id, double seconds)
     {
         var placement = await page.EvaluateAsync<JsonElement>("([id, s]) => window.__creoteca.placement(id, s)", new object[] { id, seconds });

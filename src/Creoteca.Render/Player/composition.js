@@ -466,7 +466,51 @@
     return { placed: node === stage, x, y, width: el.offsetWidth, height: el.offsetHeight, visible };
   }
 
-  window.__creoteca = { load, seek, inspect, textLayout, placement, motion, shapes, boxes, hideText, measure, sheet, errors: () => errors };
+  async function layout(html, css) {
+    const stage = document.getElementById('stage');
+    const style = document.createElement('style');
+    style.textContent = css;
+    document.head.append(style);
+    const holder = document.createElement('div');
+    holder.innerHTML = html;
+    const root = holder.firstElementChild;
+    stage.append(root);
+    await document.fonts.ready;
+    void root.offsetHeight;
+    const frame = stage.getBoundingClientRect();
+    const boxes = [...root.querySelectorAll('[data-slot]')].map(el => {
+      const r = el.getBoundingClientRect();
+      const s = getComputedStyle(el);
+      const own = [...el.childNodes].filter(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim());
+      let lines = 0;
+      let overflow = false;
+      if (own.length > 0) {
+        const range = document.createRange();
+        range.setStart(own[0], 0);
+        range.setEnd(own[own.length - 1], own[own.length - 1].textContent.length);
+        const rects = [...range.getClientRects()].filter(q => q.width > 0);
+        lines = new Set(rects.map(q => Math.round(q.top))).size;
+        const lineHeight = parseFloat(s.lineHeight) || parseFloat(s.fontSize) * 1.2;
+        overflow = lines * lineHeight > r.height + 1 || rects.some(q => q.right > r.right + 1 || q.left < r.left - 1);
+      }
+      return {
+        id: el.dataset.slot,
+        step: el.closest('[data-step]').dataset.step,
+        x: r.left - frame.left,
+        y: r.top - frame.top,
+        width: r.width,
+        height: r.height,
+        fontSize: parseFloat(s.fontSize),
+        lines,
+        overflow,
+      };
+    });
+    root.remove();
+    style.remove();
+    return boxes;
+  }
+
+  window.__creoteca = { load, seek, inspect, textLayout, placement, layout, motion, shapes, boxes, hideText, measure, sheet, errors: () => errors };
 
   window.addEventListener('message', async e => {
     if (e.source !== window.parent || !e.data || !['ping', 'load', 'seek'].includes(e.data.method)) return;

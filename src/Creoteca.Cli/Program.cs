@@ -72,6 +72,8 @@ static async Task<int> Plan(string directionRun, string? platform, string? forma
         foreach (var frame in format is null ? DirectionStage.Formats(target) : [target])
         {
             var placed = (await AdaptivePlan.SolveAsync(direction, frame, Path.GetTempPath())).Placed;
+            foreach (var error in PlanGeometry.Check(placed.Elements!, frame, frame.Duration))
+                Console.WriteLine($"[{frame.Format}] {error}");
             var sheetFile = Path.Combine(runs.Root, directionRun, $"wireframe-{frame.Format}.png");
             File.WriteAllBytes(sheetFile, await PlanWireframe.SheetAsync(placed, runs.LoadInput<SiteFacts>(directionRun, "facts"), frame, Path.Combine(runs.Root, directionRun, $"wireframe-{frame.Format}")));
             Console.WriteLine($"wireframe {frame.Format} {sheetFile}");

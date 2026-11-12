@@ -367,11 +367,25 @@ public class PlanGeometryTests
     }
 
     [Fact]
-    public void CodeMovesABoxThatSticksOutOfTheSafeZoneInside()
+    public void TextOutsideTheSafeZoneIsReportedNotPulledOntoOtherTexts()
     {
         var plan = RepairedByCode(p => Element(p, "hook-title")["box"]!["y"] = 260);
 
-        Assert.Equal(288, plan.Elements![0].Box!.Y);
+        Assert.Equal(260, plan.Elements![0].Box!.Y);
+        Assert.Contains(PlanGeometry.Check(plan.Elements, Target, 15), e => e.Contains("#hook-title") && e.Contains("safe zone") && e.Contains("make the step's content smaller in this format"));
+    }
+
+    [Fact]
+    public void ShortMoveThatCrossesAnEnteringTextFades()
+    {
+        var label = Text("label", "Выездная консультация", new(120, 974, 740, 62), 8, changes: [AdaptivePlan.Move(10.2, "step-5", new(120, 974, 740, 62), new(120, 1144, 740, 62), Target)]);
+        var terms = Text("terms", "Стоимость определяется индивидуально", new(120, 1050, 740, 80), 10.4);
+
+        var repaired = PlanGeometry.Repair([label, terms], Target, []);
+
+        Assert.Null(label.Changes![0].Fade);
+        Assert.True(repaired[0].Changes![0].Fade);
+        Assert.Empty(PlanGeometry.Check(repaired, Target, 15));
     }
 
     static PlanElement Text(string id, string text, PlanBox box, double enter, double size = 44, int layer = 5, PlanMove? exit = null, List<PlanChange>? changes = null) =>

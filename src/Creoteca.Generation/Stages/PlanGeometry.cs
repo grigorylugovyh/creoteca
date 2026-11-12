@@ -29,18 +29,11 @@ public static class PlanGeometry
 
     public static List<PlanElement> Repair(IReadOnlyList<PlanElement> elements, RenderTarget target, List<string> notes)
     {
-        var safe = (Left: target.Width * target.SafeInsets.Left, Top: target.Height * target.SafeInsets.Top, Right: target.Width * (1 - target.SafeInsets.Right), Bottom: target.Height * (1 - target.SafeInsets.Bottom));
         var repaired = new List<PlanElement>();
         foreach (var e in elements)
         {
             var box = e.Box!;
             var changes = (e.Changes ?? []).ToList();
-            if (e.Text is not null)
-            {
-                var horizontal = e.Role != "ticker";
-                box = Inside(box, safe, horizontal);
-                changes = [.. changes.Select(c => c.Box is { } b ? c with { Box = Inside(b, safe, horizontal) } : c)];
-            }
             var from = box;
             for (var i = 0; i < changes.Count; i++)
             {
@@ -55,7 +48,7 @@ public static class PlanGeometry
             }
             var next = e with { Box = box, Changes = e.Changes is null && changes.Count == 0 ? e.Changes : changes, Enter = Slow(e.Enter, target), Exit = e.Exit is { } exit ? Slow(exit, target) : null };
             if (next.Box != e.Box || next.Enter != e.Enter || next.Exit != e.Exit || !(next.Changes ?? []).SequenceEqual(e.Changes ?? []))
-                notes.Add($"#{e.Id}: moved inside the safe zone or slowed down to the platform limits");
+                notes.Add($"#{e.Id}: slowed down to the platform limits");
             repaired.Add(next);
         }
         Untangle(repaired, target, notes);
@@ -76,6 +69,8 @@ public static class PlanGeometry
                         moved = true;
                         break;
                     }
+                if (!moved && (Fade(elements, ka, at, notes) || Fade(elements, kb, at, notes)))
+                    moved = true;
                 var (late, early) = elements[ka].Enter.At >= elements[kb].Enter.At ? (ka, kb) : (kb, ka);
                 if (!moved && Nudge(elements, late, early, at, target, notes))
                     moved = true;
@@ -85,6 +80,19 @@ public static class PlanGeometry
             if (!moved)
                 return;
         }
+    }
+
+    static bool Fade(List<PlanElement> elements, int k, double at, List<string> notes)
+    {
+        var e = elements[k];
+        var changes = (e.Changes ?? []).ToList();
+        var i = changes.FindIndex(c => c.Box is not null && c.Fade != true && at >= c.At - 1e-9 && at < c.At + (c.Duration ?? 0));
+        if (i < 0)
+            return false;
+        changes[i] = changes[i] with { Fade = true };
+        elements[k] = e with { Changes = changes };
+        notes.Add($"#{e.Id}: fades into its new place at {N(changes[i].At)} s instead of passing through another text");
+        return true;
     }
 
     static bool Nudge(List<PlanElement> elements, int k, int other, double at, RenderTarget target, List<string> notes)
@@ -163,13 +171,6 @@ public static class PlanGeometry
         return seconds <= 0 ? 0 : Math.Ceiling(seconds * 10) / 10;
     }
 
-    static PlanBox Inside(PlanBox box, (double Left, double Top, double Right, double Bottom) safe, bool horizontal)
-    {
-        var y = box.H <= safe.Bottom - safe.Top ? Math.Clamp(box.Y, safe.Top, safe.Bottom - box.H) : box.Y;
-        var x = horizontal && box.W <= safe.Right - safe.Left ? Math.Clamp(box.X, safe.Left, safe.Right - box.W) : box.X;
-        return x == box.X && y == box.Y ? box : box with { X = x, Y = y };
-    }
-
     public static List<string> Check(IReadOnlyList<PlanElement> elements, RenderTarget target, int duration)
     {
         var errors = new List<string>();
@@ -182,7 +183,7 @@ public static class PlanGeometry
             if (e.Text is not null)
             {
                 foreach (var (_, _, box) in Segments(e, duration).Where(s => Outside(s.Box, safe, e.Role != "ticker")).Take(1))
-                    errors.Add($"{path}/box: #{e.Id} \"{e.Text}\" is at x {N(box.X)}–{N(box.X + box.W)}, y {N(box.Y)}–{N(box.Y + box.H)}; text stays inside the safe zone x {N(safe.Left)}–{N(safe.Right)}, y {N(safe.Top)}–{N(safe.Bottom)}");
+                    errors.Add($"{path}/box: #{e.Id} \"{e.Text}\" is at x {N(box.X)}–{N(box.X + box.W)}, y {N(box.Y)}–{N(box.Y + box.H)}; text stays inside the safe zone x {N(safe.Left)}–{N(safe.Right)}, y {N(safe.Top)}–{N(safe.Bottom)}: the step's content does not fit the zone, make the step's content smaller in this format or show less in it");
                 var minimum = (e.Role == "kicker" && !e.Text.Any(char.IsDigit) ? MinKickerFont : e.Role == "offer" ? MinOfferFont : MinFont) * scale;
                 if (e.FontSize is not { } size || size < minimum - 0.5)
                     errors.Add($"{path}/fontSize: #{e.Id} is {N(e.FontSize ?? 0)} px, text must be at least {N(minimum)} px to be read on a phone; raise its font-size in the layout");

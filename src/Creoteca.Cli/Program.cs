@@ -78,13 +78,6 @@ static async Task<int> Plan(string directionRun, string? platform, string? forma
         }
         return 0;
     }
-    if (!PlanLayout.Placed(direction).Any())
-        return 0;
-    var project = Path.Combine(runs.Root, directionRun, "wireframe");
-    var sheet = await PlanWireframe.SheetAsync(direction, runs.LoadInput<SiteFacts>(directionRun, "facts"), target, project);
-    var file = Path.Combine(runs.Root, directionRun, "wireframe.png");
-    File.WriteAllBytes(file, sheet);
-    Console.WriteLine($"wireframe {file}: frames at {string.Join(", ", PlanWireframe.Times(target).Select(t => t.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)))} s");
     return 0;
 }
 

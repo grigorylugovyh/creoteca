@@ -142,7 +142,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
                 ["maxDevices"] = MaxDevices.ToString(),
                 ["wishes"] = string.IsNullOrWhiteSpace(wishes) ? "нет" : wishes,
                 ["assets"] = JsonSerializer.Serialize(facts.Assets.Where(x => x.Role != "logo").Select(x => new { x.Id, x.Kind, x.Description, x.Alt, x.Width, x.Height, x.Risk }), PromptJson.Options),
-                ["schema"] = prompt.Format == "json-text" ? JsonSerializer.Serialize(Schemas.Load(prompt.SchemaOr("direction"))) : "",
+                ["schema"] = prompt.Format == "json-text" ? JsonSerializer.Serialize(Schemas.Load(prompt.SchemaOr("direction-beats-v9"))) : "",
                 ["frame"] = target is null ? format : $"{target.Width}×{target.Height}",
                 ["safe"] = target is null ? "площадки" : Creoteca.Render.Validation.HardRules.SafeZone(target),
                 ["rules"] = Creoteca.Render.Validation.HardRules.Text(Rules(target, duration)),
@@ -161,76 +161,25 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
             new { sourceRun = sourceRunId, format, duration, script, brief, facts, wishes, hero, adFormat, target },
             prompts.Latest("shared", "fix"),
             Temperature: 0.9,
-            Schema: prompt.Format == "json-text" ? null : Schemas.Load(prompt.SchemaOr("direction")),
+            Schema: prompt.Format == "json-text" ? null : Schemas.Load(prompt.SchemaOr("direction-beats-v9")),
             JsonMode: prompt.Format == "json-text",
             MaxOutputTokens: MaxOutputTokens);
-        var attempt = 0;
         return await runner.RunAsync(call, async (run, reply) =>
-        {
-            attempt++;
-            var (check, reviewable) = await Verify(run, reply);
-            if (check.Errors.Count > 0 || !reviewable || reviewModel is null)
-                return check;
-            var sheet = await PlanWireframe.SheetAsync(check.Value!, facts, target!, Path.Combine(run.Directory, "wireframe"));
-            File.WriteAllBytes(Path.Combine(run.Directory, "wireframe.png"), sheet);
-            var review = await new PlanReviewStage(runner, prompts).RunAsync(sheet, ShotList(check.Value!, script), target!, sourceRunId, reviewModel);
-            if (review.Value is not { } verdict)
-                return check;
-            return check with { Notes = [.. check.Notes ?? [], $"wireframe review {verdict.Score}/5: {verdict.Comment}", .. verdict.Fixes.Select(f => $"{f.Target}: {f.Problem} → {f.Fix}")] };
-        });
-
-        async Task<(StageCheck<CreativeDirection> Check, bool Reviewable)> Verify(Creoteca.Generation.Runs.RunStore.RunWriter run, string reply)
         {
             var check = Check(reply, script, catalog, duration, adFormat is not null);
             if (check.Errors.Count == 0 && check.Value!.Elements is { } planned && FigureErrors(planned, facts.Figures ?? []).Concat(FinaleErrors(planned, facts, brief, duration)).ToList() is { Count: > 0 } contentErrors)
-                return (check with { Errors = contentErrors }, false);
+                return check with { Errors = contentErrors };
             if (check.Errors.Count == 0 && check.Value!.Elements is { } typed && facts.Figures is { Count: > 0 } siteFigures)
             {
                 var shownFigures = siteFigures.Select(f => Verbatim.Normalize(f.Shown)).ToHashSet();
                 check = check with { Value = check.Value with { Fonts = check.Value.Fonts with { Figure = check.Value.Fonts.Figure ?? DefaultFigureFont }, Elements = [.. typed.Select(e => e.Text is { } t && shownFigures.Contains(Verbatim.Normalize(t)) ? e with { Font = "figure" } : e)] } };
             }
-            if (check.Errors.Count > 0 || target is null || check.Value!.Elements is not { } elements)
-                return (check, false);
-            if (check.Value.Layout is { Length: > 0 } layout)
-                return await Adaptive(run, check, layout, target);
-            if (prompt.SchemaOr("direction") == "direction-beats-v9" && !PlanGeometry.Placed(elements))
-                return (check with { Errors = [Fail("plan.box", "/layout: write the layout CSS that places every element in each step where it is on screen")] }, false);
-            if (prompt.Format == "json-text" && !PlanGeometry.Placed(elements))
-                return (check with { Errors = [.. elements.Select((e, k) => (e, k)).Where(x => x.e.Box is null).Select(x => Fail("plan.box", $"/elements/{x.k}/box: give the box x, y, w, h of #{x.e.Id} in px"))] }, false);
-            if (!PlanGeometry.Placed(elements))
-                return (check, false);
-            var repairs = new List<string>();
-            elements = PlanGeometry.Repair(elements, target, repairs);
-            var specs = PlanGeometry.Specs(elements, check.Value.Fonts);
-            var layouts = new Dictionary<int, Creoteca.Render.Capture.TextLayout>();
-            if (specs.Count > 0)
-            {
-                await using var session = await Creoteca.Render.Capture.PlayerSession.OpenCompositionAsync(new Creoteca.Render.Model.Composition(target.Format, target.Duration, "", "", "Creative.timeline(() => {});"), run.Directory, target);
-                var measured = await session.TextLayoutAsync([.. specs.Select(s => s.Spec)]);
-                for (var i = 0; i < specs.Count; i++)
-                    layouts[specs[i].Index] = measured[i];
-                var smaller = specs.Where(x => !PlanGeometry.Fits(elements[x.Index], layouts[x.Index]))
-                    .SelectMany(x => SmallerFonts(elements[x.Index], target).Select(size => (x.Index, Size: size, Spec: x.Spec with { Size = size }))).ToList();
-                if (smaller.Count > 0)
-                {
-                    var tried = await session.TextLayoutAsync([.. smaller.Select(x => x.Spec)]);
-                    foreach (var group in smaller.Select((x, i) => (x.Index, x.Size, Layout: tried[i])).GroupBy(x => x.Index))
-                        if (group.FirstOrDefault(x => PlanGeometry.Fits(elements[x.Index], x.Layout)) is { Layout: not null } fit)
-                        {
-                            repairs.Add($"#{elements[fit.Index].Id}: font {elements[fit.Index].FontSize} px → {fit.Size} px to fit its box");
-                            elements[fit.Index] = elements[fit.Index] with { FontSize = fit.Size };
-                            layouts[fit.Index] = fit.Layout;
-                        }
-                }
-            }
-            if (repairs.Count > 0)
-                File.WriteAllText(Path.Combine(run.Directory, $"repairs-{attempt}.txt"), string.Join("\n", repairs));
-            check = check with { Value = check.Value with { Elements = elements } };
-            var errors = PlanGeometry.Check(elements, target, duration, layouts);
-            if (errors.Count > 0)
-                return (check with { Errors = errors }, false);
-            return (await Claims(check, elements), true);
-        }
+            if (check.Errors.Count > 0 || target is null || check.Value!.Elements is null)
+                return check;
+            if (check.Value.Layout is not { Length: > 0 } layout)
+                return check with { Errors = [Fail("plan.layout", "/layout: write the layout CSS that places every element in each step where it is on screen")] };
+            return await Adaptive(run, check, layout, target);
+        });
 
         async Task<StageCheck<CreativeDirection>> Claims(StageCheck<CreativeDirection> check, IReadOnlyList<PlanElement> elements)
         {
@@ -243,11 +192,11 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
             return failures.Count == 0 ? check : check with { Notes = [.. check.Notes ?? [], .. failures.Select(f => $"/elements/{claims[f.Index].k}/text: \"{f.Step.ScreenText}\" — {f.Claim.Reason}")] };
         }
 
-        async Task<(StageCheck<CreativeDirection> Check, bool Reviewable)> Adaptive(Creoteca.Generation.Runs.RunStore.RunWriter run, StageCheck<CreativeDirection> check, string layout, Creoteca.Render.Capture.RenderTarget main)
+        async Task<StageCheck<CreativeDirection>> Adaptive(Creoteca.Generation.Runs.RunStore.RunWriter run, StageCheck<CreativeDirection> check, string layout, Creoteca.Render.Capture.RenderTarget main)
         {
             var errors = AdaptivePlan.CssErrors(layout);
             if (errors.Count > 0)
-                return (check with { Errors = errors }, false);
+                return check with { Errors = errors };
             var laidOut = new List<(Creoteca.Render.Capture.RenderTarget Format, CreativeDirection Plan)>();
             var fills = new List<string>();
             foreach (var format in Formats(main))
@@ -259,12 +208,12 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
                 if (placeErrors.Count > 0)
                     continue;
                 var repaired = PlanGeometry.Repair(placed.Elements!, format, []);
-                errors.AddRange(PlanGeometry.Check(repaired, format, duration, new Dictionary<int, Creoteca.Render.Capture.TextLayout>()).Select(e => $"[{format.Format}] {e}"));
+                errors.AddRange(PlanGeometry.Check(repaired, format, duration).Concat(LogoErrors(repaired, facts)).Select(e => $"[{format.Format}] {e}"));
                 File.WriteAllText(Path.Combine(run.Directory, $"plan-{format.Format}.json"), JsonSerializer.Serialize(placed with { Elements = repaired }, PromptJson.Options));
                 laidOut.Add((format, placed with { Elements = repaired }));
             }
             if (errors.Count > 0)
-                return (check with { Errors = errors }, false);
+                return check with { Errors = errors };
             check = await Claims(check, check.Value!.Elements!);
             if (fills.Count > 0)
                 check = check with { Notes = [.. check.Notes ?? [], .. fills] };
@@ -278,7 +227,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
                 if (review.Value is { } verdict)
                     check = check with { Notes = [.. check.Notes ?? [], $"[{format.Format}] wireframe review {verdict.Score}/5: {verdict.Comment}", .. verdict.Fixes.Select(f => $"[{format.Format}] {f.Target}: {f.Problem} → {f.Fix}")] };
             }
-            return (check, false);
+            return check;
         }
     }
 
@@ -435,6 +384,16 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
     static List<string> Contacts(Brief brief) =>
         brief.Contacts is { } c ? [.. new[] { c.Site, c.Phones.FirstOrDefault() }.OfType<string>()] : [];
 
+    static List<string> LogoErrors(IReadOnlyList<PlanElement> elements, SiteFacts facts)
+    {
+        if (facts.Assets.FirstOrDefault(a => a.Id == facts.LogoAssetId) is not { Width: > 0 } logo)
+            return [];
+        var mark = new Regex($@"\b{Regex.Escape(logo.Id)}\b");
+        return [.. elements.Select((e, k) => (e, k))
+            .Where(x => mark.IsMatch($"{x.e.What} {x.e.Place}") && x.e.Box is { } box && box.W > MaxLogoScale * logo.Width + 1)
+            .Select(x => Fail("plan.logo", $"/elements/{x.k}: logo {logo.Id} is {logo.Width} px wide, a {x.e.Box!.W} px slot blurs it; keep its width at most {MaxLogoScale * logo.Width} px in this format"))];
+    }
+
     static List<string> FinaleErrors(IReadOnlyList<PlanElement> elements, SiteFacts facts, Brief brief, int duration)
     {
         var errors = new List<string>();
@@ -445,8 +404,6 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
             var shown = elements.Select((e, k) => (e, k)).Where(x => mark.IsMatch($"{x.e.What} {x.e.Place}")).ToList();
             if (!shown.Any(x => AtTheEnd(x.e)))
                 errors.Add(Fail("plan.finale", $"/elements: the site has a logo {logo.Id} ({logo.Width}×{logo.Height} px); show it in the last {FinaleSeconds} s as its own element whose what names {logo.Id}"));
-            foreach (var (e, k) in shown.Where(x => logo.Width is > 0 && x.e.Box is { } box && box.W > MaxLogoScale * logo.Width + 1))
-                errors.Add(Fail("plan.logo", $"/elements/{k}/box: logo {logo.Id} is {logo.Width} px wide, a {e.Box!.W} px box blurs it; keep the box at most {MaxLogoScale * logo.Width} px wide"));
         }
         var shownAtEnd = elements.Where(AtTheEnd).Select(e => Verbatim.Normalize(e.Text ?? "")).ToList();
         foreach (var contact in Contacts(brief).Where(c => !shownAtEnd.Any(t => t.Contains(Verbatim.Normalize(c)))))
@@ -492,7 +449,6 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
         new("plan.finale", $"последние {FinaleSeconds} с видны логотип сайта, если он есть, — отдельный элемент, what называет его id, — и каждый контакт из списка (сайт и телефон, если они есть): элемент с role contact, текст ровно как в списке; других контактов в ролике нет"),
         new("plan.logo", $"рамка логотипа не шире {MaxLogoScale} его ширины в пикселях: крупнее он мыльный"),
         new("plan.figure", "цена, сумма, процент и диапазон — отдельный элемент, text ровно как в списке фигур сайта, с единицей; пояснение — отдельным элементом; других цен и процентов в кадре нет"),
-        new("plan.box", "у каждого элемента есть место в кадре: в адаптивном плане — слот в вёрстке layout в каждом шаге, где он виден"),
         new("plan.layout", "вёрстка layout — CSS в долях кадра (cqw, cqh, %, em); px только для обводок до 8px; position не задаётся; текст помещается в maxLines в каждом формате"),
         .. target is null ? [] : Creoteca.Render.Validation.HardRules.Plan(target),
     ];
@@ -511,14 +467,6 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
         }
         Walk(JsonSerializer.SerializeToNode(brief with { Contacts = null }, PromptJson.Options));
         return script.Steps.Select(s => s.ScreenText ?? "").Concat(strings).Where(t => t.Any(char.IsDigit)).Select(t => t.Trim()).Distinct();
-    }
-
-    static IEnumerable<double> SmallerFonts(PlanElement e, Creoteca.Render.Capture.RenderTarget target)
-    {
-        var minimum = Math.Ceiling(PlanGeometry.MinimumFont(e, target));
-        for (var size = Math.Floor(e.FontSize!.Value) - 2; size > minimum; size -= 2)
-            yield return size;
-        yield return minimum;
     }
 
     static string Px(double value) => Math.Round(value).ToString(System.Globalization.CultureInfo.InvariantCulture);

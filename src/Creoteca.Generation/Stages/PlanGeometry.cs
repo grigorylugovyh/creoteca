@@ -22,24 +22,10 @@ public static class PlanGeometry
 
     public static bool Placed(IReadOnlyList<PlanElement> elements) => elements.Count > 0 && elements.All(e => e.Box is not null);
 
-    public static List<(int Index, TextSpec Spec)> Specs(IReadOnlyList<PlanElement> elements, DirectionFonts fonts) =>
-        [.. elements.Select((e, k) => (e, k))
-            .Where(x => x.e is { Text: not null, Box: not null, FontSize: > 0 })
-            .Select(x => (x.k, new TextSpec(NoBreak(x.e.Text!), Family(x.e, fonts), Weight(x.e), x.e.FontSize!.Value, x.e.Box!.W, LineHeight)))];
-
     public static string Family(PlanElement e, DirectionFonts fonts) =>
         e.Font switch { "body" => fonts.Body, "figure" => fonts.Figure ?? DirectionStage.DefaultFigureFont, _ => fonts.Heading };
 
     public static int Weight(PlanElement e) => e.Font == "body" ? BodyWeight : HeadingWeight;
-
-    public static string NoBreak(string text) =>
-        System.Text.RegularExpressions.Regex.Replace(text, @"(?<=\d)[  ]+(?=\d|[₽$€%]|руб)", " ");
-
-    public static double MinimumFont(PlanElement e, RenderTarget target) =>
-        (e.Role == "kicker" && !(e.Text ?? "").Any(char.IsDigit) ? MinKickerFont : e.Role == "offer" ? MinOfferFont : MinFont) * target.Width / 1080.0;
-
-    public static bool Fits(PlanElement e, TextLayout layout) =>
-        layout.Lines <= (e.MaxLines ?? int.MaxValue) && layout.Height <= e.Box!.H + Tolerance && layout.Width <= e.Box.W + Tolerance;
 
     public static List<PlanElement> Repair(IReadOnlyList<PlanElement> elements, RenderTarget target, List<string> notes)
     {
@@ -181,7 +167,7 @@ public static class PlanGeometry
         return x == box.X && y == box.Y ? box : box with { X = x, Y = y };
     }
 
-    public static List<string> Check(IReadOnlyList<PlanElement> elements, RenderTarget target, int duration, IReadOnlyDictionary<int, TextLayout> layouts)
+    public static List<string> Check(IReadOnlyList<PlanElement> elements, RenderTarget target, int duration)
     {
         var errors = new List<string>();
         var safe = (Left: target.Width * target.SafeInsets.Left, Top: target.Height * target.SafeInsets.Top, Right: target.Width * (1 - target.SafeInsets.Right), Bottom: target.Height * (1 - target.SafeInsets.Bottom));
@@ -196,13 +182,7 @@ public static class PlanGeometry
                     errors.Add($"{path}/box: #{e.Id} \"{e.Text}\" is at x {N(box.X)}–{N(box.X + box.W)}, y {N(box.Y)}–{N(box.Y + box.H)}; text stays inside the safe zone x {N(safe.Left)}–{N(safe.Right)}, y {N(safe.Top)}–{N(safe.Bottom)}");
                 var minimum = (e.Role == "kicker" && !e.Text.Any(char.IsDigit) ? MinKickerFont : e.Role == "offer" ? MinOfferFont : MinFont) * scale;
                 if (e.FontSize is not { } size || size < minimum - 0.5)
-                    errors.Add($"{path}/fontSize: #{e.Id} is {N(e.FontSize ?? 0)} px, text must be at least {N(minimum)} px to be read on a phone");
-                else if (layouts.TryGetValue(k, out var layout))
-                {
-                    var lines = e.MaxLines ?? int.MaxValue;
-                    if (layout.Lines > lines || layout.Height > e.Box!.H + Tolerance || layout.Width > e.Box.W + Tolerance)
-                        errors.Add($"{path}: \"{e.Text}\" does not fit its box: at {N(size)} px it takes {layout.Lines} lines, {N(layout.Width)}×{N(layout.Height)} px, the box is {N(e.Box!.W)}×{N(e.Box.H)} px{(e.MaxLines is { } max ? $" for {max} lines" : "")}; make the box larger, the text smaller, or allow more lines");
-                }
+                    errors.Add($"{path}/fontSize: #{e.Id} is {N(e.FontSize ?? 0)} px, text must be at least {N(minimum)} px to be read on a phone; raise its font-size in the layout");
             }
             CheckMove(e.Enter, e.Box!, $"{path}/enter", target, errors);
             if (e.Exit is { } exit)

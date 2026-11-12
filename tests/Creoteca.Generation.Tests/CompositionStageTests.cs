@@ -312,27 +312,6 @@ public class CompositionStageTests
         Assert.DoesNotContain("### blinds", prompt);
     }
 
-    [Fact]
-    public async Task ReviseSendsPreviousCodeAndCritique()
-    {
-        var chat = new FakeChatClient(Reply());
-        var (stage, _) = Create(chat);
-        var previous = new Composition("9x16", 15, Part("html"), Part("css"), Part("js"));
-        var review = new ArtReview(new(4, "ок"), new(2, "резко"), new(4, "ок"), new(4, "ок"), new(5, "ок"), [new("#price", "цена появляется скачком", "вводи цену из-под маски")])
-        {
-            Sheet = [1, 2, 3],
-        };
-
-        var result = await stage.ReviseAsync(previous, review, Facts, Brief, Script, Target, "run-review", Model, Direction());
-
-        Assert.True(result.Success, string.Join("; ", result.Errors));
-        var messages = chat.Calls[0].Messages;
-        Assert.Equal(3, messages.Count);
-        Assert.Contains("```html", messages[1].Text);
-        Assert.Contains("вводи цену из-под маски", messages[2].Text);
-        Assert.Contains(messages[2].Contents, c => c is DataContent { MediaType: "image/png" });
-    }
-
     static string Review(int score) => $$"""
         {
           "harmony": { "score": {{score}}, "comment": "" }, "flow": { "score": {{score}}, "comment": "" }, "devices": { "score": {{score}}, "comment": "" },

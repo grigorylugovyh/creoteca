@@ -438,28 +438,6 @@
       ({ ...rest, x: left, y: top, width: right - left, height: bottom - top, partial: total > 0 && shown < total * 0.9 }));
   }
 
-  async function textLayout(specs) {
-    const box = document.createElement('div');
-    box.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden;';
-    document.body.append(box);
-    const items = specs.map(s => {
-      const el = document.createElement('div');
-      el.style.cssText = `position:absolute;left:0;top:0;width:${s.width}px;font-family:"${s.family}",sans-serif;font-weight:${s.weight};font-size:${s.size}px;line-height:${s.lineHeight};`;
-      el.textContent = s.text;
-      box.append(el);
-      return el;
-    });
-    await document.fonts.ready;
-    const result = items.map(el => {
-      const range = document.createRange();
-      range.selectNodeContents(el);
-      const rects = [...range.getClientRects()].filter(r => r.width > 0);
-      return { lines: new Set(rects.map(r => Math.round(r.top))).size, height: el.getBoundingClientRect().height, width: Math.max(0, ...rects.map(r => r.width)) };
-    });
-    box.remove();
-    return result;
-  }
-
   async function rect(id, seconds) {
     await seek(seconds);
     const stage = document.getElementById('stage');
@@ -538,7 +516,7 @@
     return boxes;
   }
 
-  window.__creoteca = { load, seek, inspect, textLayout, placement, layout, rect, motion, shapes, boxes, hideText, measure, sheet, errors: () => errors };
+  window.__creoteca = { load, seek, inspect, placement, layout, rect, motion, shapes, boxes, hideText, measure, sheet, errors: () => errors };
 
   window.addEventListener('message', async e => {
     if (e.source !== window.parent || !e.data || !['ping', 'load', 'seek'].includes(e.data.method)) return;

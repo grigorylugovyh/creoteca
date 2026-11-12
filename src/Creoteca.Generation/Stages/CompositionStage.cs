@@ -36,20 +36,6 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
         return await RunCallAsync(Call(facts, brief, script, target, sourceRunId, model, prompt, direction, reasoningEffort, frames), facts, brief, script, target, direction, frames);
     }
 
-    public Task<StageResult<CompositionResult>> ReviseAsync(Composition previous, ArtReview review, SiteFacts facts, Brief brief, VideoScript script, RenderTarget target, string sourceRunId, string model, CreativeDirection? direction = null, PromptTemplate? prompt = null, string? reasoningEffort = "low")
-    {
-        var critique = prompts.Latest("shared", "revise-composition").Render(new Dictionary<string, string>
-        {
-            ["fixes"] = string.Join("\n", review.Fixes.Select(f => $"- {f.Target}: {f.Problem} → {f.Fix}")),
-        });
-        var code = $"```html\n{previous.Html}\n```\n\n```css\n{(PlanLayout.Css(direction) is { Length: > 0 } layout ? previous.Css.Replace(layout, "").TrimEnd() : previous.Css)}\n```\n\n```js\n{previous.Js}\n```";
-        var call = Call(facts, brief, script, target, sourceRunId, model, prompt, direction, reasoningEffort) with
-        {
-            FollowUp = [new ChatMessage(ChatRole.Assistant, code), new ChatMessage(ChatRole.User, [new TextContent(critique), .. review.Sheet is { } sheet ? [new DataContent(sheet, "image/png")] : Array.Empty<AIContent>()])],
-        };
-        return RunCallAsync(call, facts, brief, script, target, direction, null);
-    }
-
     StageCall Call(SiteFacts facts, Brief brief, VideoScript script, RenderTarget target, string sourceRunId, string model, PromptTemplate? prompt, CreativeDirection? direction, string? reasoningEffort, List<AdaptivePlan.Frame>? frames = null)
     {
         var images = facts.Assets.Where(a => a.Kind is "image" or "svg").ToList();

@@ -388,22 +388,64 @@ public class CompositionStageTests
         Assert.Equal(2, chat.Calls.Count);
     }
 
-    [Fact]
-    public async Task AdaptivePlanIsLaidOutForTheFormatBeforeComposing()
+    static CreativeDirection AdaptiveTag() => Direction() with
     {
-        var chat = new FakeChatClient(Reply(), Review(5));
-        var adaptive = Direction() with
-        {
-            Storyboard = [new("step-1", "вопрос", "лист уезжает", Start: 0, End: 5), new("step-2", "цена", "заливка", Start: 5, End: 10), new("step-3", "бренд", "финал", Start: 10, End: 15)],
-            Elements = [new("hook", "заголовок", "ситуация", null, new(0, "стоит", 0), new(4.6, "растворяется", 0.3), Text: "Листья желтеют?", Font: "heading", MaxLines: 2, Layer: 3)],
-            Layout = ".safe { display: flex; flex-direction: column; padding: 5cqw; } [data-slot=\"hook\"] { font-size: 9cqw; }",
-        };
+        Storyboard = [new("step-1", "вопрос", "лист уезжает", Start: 0, End: 5), new("step-2", "цена", "заливка", Start: 5, End: 10), new("step-3", "бренд", "финал", Start: 10, End: 15)],
+        Elements = [new("tag", "метка", "призыв", null, new(0, "стоит", 0), new(9.6, "растворяется", 0.3), Text: "Подобрать", Font: "heading", MaxLines: 1, Layer: 3)],
+        Layout = ".safe { display: flex; flex-direction: column; padding: 5cqw; } [data-slot=\"tag\"] { font-size: 5cqw; } .step-2 [data-slot=\"tag\"] { margin-top: 30cqh; }",
+    };
 
-        var result = await Loop(chat).RunAsync(Facts, Brief, Script, Target, "run-direction", Model, Model, adaptive);
+    static string TagReply(string move) => Reply("<div class=\"tag\" data-id=\"tag\">Подобрать</div>", "", "Creative.timeline((tl, ctx) => { tl.to('[data-id=\"tag\"]', { " + move + ", duration: 0.8, ease: 'power1.inOut' }, 5); });");
 
-        Assert.True(result.Best.Success, string.Join("; ", result.Best.Errors));
-        Assert.Contains("[data-id=\"hook\"] { position: absolute !important;", result.Best.Value!.Composition.Css);
-        Assert.Contains("font-size: 97.2px", result.Best.Value.Composition.Css);
+    [Fact]
+    public async Task AdaptiveCompositionMovesByTheLayoutOfEachFormat()
+    {
+        var chat = new FakeChatClient(TagReply("...ctx.to('tag', 'step-2'), transformOrigin: '0 0'"));
+        var (stage, _) = Create(chat);
+
+        var result = await stage.RunAsync(Facts, Brief, Script, Target, "run-direction", Model, direction: AdaptiveTag());
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Single(chat.Calls);
+        Assert.Contains("ctx.to", chat.Calls[0].Messages[0].Text);
+        Assert.Contains("[data-id=\"tag\"] { position: absolute !important;", result.Value!.Composition.Css);
+        Assert.Contains("step-2", result.Value.Composition.Geometry!["tag"].Keys);
+    }
+
+    [Fact]
+    public async Task OneAdaptiveCompositionIsLaidOutForAnotherFormatWithoutAModel()
+    {
+        var chat = new FakeChatClient(TagReply("...ctx.to('tag', 'step-2'), transformOrigin: '0 0'"));
+        var (stage, _) = Create(chat);
+        var built = await stage.RunAsync(Facts, Brief, Script, Target, "run-direction", Model, direction: AdaptiveTag());
+        var square = RenderTargets.Resolve(new Targets(["vk"], ["1x1"], [15]), PlatformProfiles.Load(Repo.Path("platforms"))).Targets.Single();
+
+        var composition = await AdaptiveComposition.ForFormatAsync(built.Value!.ProjectDirectory, square);
+
+        Assert.Equal("1x1", composition.Format);
+        Assert.Equal(built.Value.Composition.Js, composition.Js);
+        Assert.Equal(built.Value.Composition.Html, composition.Html);
+        Assert.NotEqual(built.Value.Composition.Geometry!["tag"]["step-2"], composition.Geometry!["tag"]["step-2"]);
+        await using var session = await Creoteca.Render.Capture.PlayerSession.OpenCompositionAsync(composition, built.Value.ProjectDirectory, square);
+        var tag = await session.RectAsync("tag", 7);
+        Assert.Equal(composition.Geometry["tag"]["step-2"].Y, tag!.Y, 2);
+        Assert.Single(chat.Calls);
+    }
+
+    [Fact]
+    public async Task PixelsFittingOnlyOneFormatAreSentBack()
+    {
+        var chat = new FakeChatClient(TagReply("y: 576"), TagReply("...ctx.to('tag', 'step-2'), transformOrigin: '0 0'"));
+        var (stage, _) = Create(chat);
+
+        var result = await stage.RunAsync(Facts, Brief, Script, Target, "run-direction", Model, direction: AdaptiveTag());
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        var fix = chat.Calls[1].Messages[2].Text!;
+        Assert.Contains("[1x1]", fix);
+        Assert.Contains("#tag", fix);
+        Assert.Contains("layout.box", fix);
+        Assert.DoesNotContain("[9x16]", fix);
     }
 
     [Fact]

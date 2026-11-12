@@ -41,13 +41,16 @@ public static partial class AdaptivePlan
     public static List<LayoutItem> Items(CreativeDirection direction, double duration) =>
         [.. direction.Elements!.Select(e => new LayoutItem(e.Id, Steps(e, direction.Storyboard, duration), e.Text, e.Text is null ? null : FontClass(e), e.Bleed == true, e.AttachTo))];
 
-    public static async Task<(CreativeDirection Placed, List<string> Errors)> PlaceAsync(PlayerSession session, CreativeDirection direction, RenderTarget target)
+    public sealed record Frame(RenderTarget Target, CreativeDirection Placed, Dictionary<string, IReadOnlyDictionary<string, GeometryBox>> Geometry);
+
+    public static async Task<(CreativeDirection Placed, List<string> Errors, Dictionary<string, IReadOnlyDictionary<string, GeometryBox>> Geometry)> PlaceAsync(PlayerSession session, CreativeDirection direction, RenderTarget target)
     {
         var steps = direction.Storyboard.Select(b => b.StepId).ToList();
         var items = Items(direction, target.Duration);
         var boxes = await LayoutSolver.SolveAsync(session, steps, items, FontCss(direction.Fonts) + direction.Layout);
         var errors = new List<string>();
         var placed = new List<PlanElement>();
+        var geometry = new Dictionary<string, IReadOnlyDictionary<string, GeometryBox>>();
         for (var k = 0; k < direction.Elements!.Count; k++)
         {
             var e = direction.Elements[k];
@@ -62,6 +65,7 @@ public static partial class AdaptivePlan
                 errors.Add($"[{target.Format}] /elements/{k}: #{e.Id} has no size in {box.Step} ({N(box.Width)}×{N(box.Height)} px), so it would be invisible; give its slot a width and a height or aspect-ratio in that step");
             foreach (var box in own.Where(b => e.Text is not null && (b.Overflow || e.MaxLines is { } max && b.Lines > max)))
                 errors.Add($"[{target.Format}] /elements/{k}: #{e.Id} \"{e.Text}\" does not fit its slot in {box.Step}: {box.Lines} lines at {N(box.FontSize)} px in {N(box.Width)}×{N(box.Height)} px{(e.MaxLines is { } m ? $", maxLines {m}" : "")}; change the layout: a wider slot, a smaller font-size or more lines");
+            geometry[e.Id] = own.ToDictionary(b => b.Step, b => new GeometryBox(Math.Round(b.X, 1), Math.Round(b.Y, 1), Math.Round(b.Width, 1), Math.Round(b.Height, 1)));
             var changes = (e.Changes ?? []).Where(c => c.Box is null).ToList();
             for (var i = 1; i < own.Count; i++)
                 if (Differs(own[i - 1], own[i]) && direction.Storyboard.FirstOrDefault(b => b.StepId == own[i].Step)?.Start is { } at)
@@ -75,14 +79,45 @@ public static partial class AdaptivePlan
                 Exit = e.Exit is { } exit ? Scale(exit, target) : null,
             });
         }
-        return (direction with { Elements = placed }, errors);
+        return (direction with { Elements = placed }, errors, geometry);
     }
 
-    public static async Task<CreativeDirection> SolveAsync(CreativeDirection direction, RenderTarget target, string assetRoot)
+    public static async Task<Frame> SolveAsync(CreativeDirection direction, RenderTarget target, string assetRoot)
     {
         await using var session = await PlayerSession.OpenCompositionAsync(new Composition(target.Format, target.Duration, "", "", "Creative.timeline(() => {});"), assetRoot, target);
-        var placed = (await PlaceAsync(session, direction, target)).Placed;
-        return placed with { Elements = PlanGeometry.Repair(placed.Elements!, target, []) };
+        var (placed, _, geometry) = await PlaceAsync(session, direction, target);
+        return new(target, placed with { Elements = PlanGeometry.Repair(placed.Elements!, target, []) }, geometry);
+    }
+
+    const double Tolerance = 0.04;
+    const double SizeTolerance = 0.25;
+
+    public static async Task<List<string>> CheckGeometryAsync(PlayerSession session, CreativeDirection direction, Frame frame)
+    {
+        var errors = new List<string>();
+        var target = frame.Target;
+        foreach (var e in direction.Elements!.Where(e => e.Bleed != true))
+        {
+            if (!frame.Geometry.TryGetValue(e.Id, out var steps))
+                continue;
+            var first = true;
+            foreach (var (step, box) in steps)
+            {
+                var beat = direction.Storyboard.FirstOrDefault(b => b.StepId == step);
+                var settled = Math.Max(e.Enter.At + e.Enter.Duration, first ? 0 : (beat?.Start ?? 0) + MoveSeconds) + 0.15;
+                var until = Math.Min(e.Exit?.At ?? target.Duration, beat?.End ?? target.Duration) - 0.05;
+                first = false;
+                if (settled > until || (e.Gaps ?? []).Any(g => g.From <= settled && settled <= g.To))
+                    continue;
+                if (await session.RectAsync(e.Id, settled) is not { } at)
+                    continue;
+                var off = Math.Abs(at.X + at.Width / 2 - (box.X + box.W / 2)) > Tolerance * target.Width || Math.Abs(at.Y + at.Height / 2 - (box.Y + box.H / 2)) > Tolerance * target.Height;
+                var resized = box.W > 0 && box.H > 0 && (Math.Abs(at.Width / box.W - 1) > SizeTolerance || Math.Abs(at.Height / box.H - 1) > SizeTolerance);
+                if (off || resized)
+                    errors.Add($"[{target.Format}] #{e.Id}: layout.box in {step} at {N(settled)} s it stands at x {N(at.X)}, y {N(at.Y)}, {N(at.Width)}×{N(at.Height)} px, the layout of {target.Format} puts it at x {N(box.X)}, y {N(box.Y)}, {N(box.W)}×{N(box.H)} px; the same code plays every format, so move it with ctx.to('{e.Id}', '{step}') and write no pixel positions");
+            }
+        }
+        return errors;
     }
 
     static PlanMove Scale(PlanMove move, RenderTarget target) =>

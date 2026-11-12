@@ -252,7 +252,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
             foreach (var format in Formats(main))
             {
                 await using var session = await Creoteca.Render.Capture.PlayerSession.OpenCompositionAsync(new Creoteca.Render.Model.Composition(format.Format, format.Duration, "", "", "Creative.timeline(() => {});"), run.Directory, format);
-                var (placed, placeErrors) = await AdaptivePlan.PlaceAsync(session, check.Value!, format);
+                var (placed, placeErrors, _) = await AdaptivePlan.PlaceAsync(session, check.Value!, format);
                 errors.AddRange(placeErrors);
                 if (placeErrors.Count > 0)
                     continue;

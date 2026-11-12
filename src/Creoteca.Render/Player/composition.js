@@ -61,7 +61,21 @@
     const script = document.createElement('script');
     script.textContent = composition.js;
     document.body.append(script);
-    const ctx = { format: target.format, width: target.width, height: target.height, safe, duration: total, random: Math.random };
+    const geometry = composition.geometry || {};
+    const box = (id, step) => {
+      const steps = geometry[id];
+      if (!steps) throw new Error(`ctx.box: #${id} has no layout`);
+      const found = step ? steps[step] : Object.values(steps)[0];
+      if (!found) throw new Error(`ctx.box: #${id} is not laid out in ${step}`);
+      return { x: found.x, y: found.y, w: found.w, h: found.h };
+    };
+    const to = (id, step) => {
+      const from = box(id);
+      const into = box(id, step);
+      return { x: into.x - from.x, y: into.y - from.y, scaleX: into.w / from.w, scaleY: into.h / from.h };
+    };
+    const ctx = { format: target.format, width: target.width, height: target.height, safe, duration: total, random: Math.random, box, to, steps: id => Object.keys(geometry[id] || {}) };
+    window.__creoteca.ctx = ctx;
     if (builders.length === 0) errors.push({ code: 'composition.error', message: 'Creative.timeline((tl, ctx) => { ... }) was not called' });
     for (const builder of builders) {
       try { builder(master, ctx); } catch (e) { errors.push({ code: 'composition.error', message: e.message || String(e) }); }
@@ -446,6 +460,16 @@
     return result;
   }
 
+  async function rect(id, seconds) {
+    await seek(seconds);
+    const stage = document.getElementById('stage');
+    const el = stage.querySelector(`[data-id="${CSS.escape(id)}"]`);
+    if (!el) return null;
+    const frame = stage.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    return { x: r.left - frame.left, y: r.top - frame.top, width: r.width, height: r.height };
+  }
+
   async function placement(id, seconds) {
     await seek(seconds);
     const stage = document.getElementById('stage');
@@ -510,7 +534,7 @@
     return boxes;
   }
 
-  window.__creoteca = { load, seek, inspect, textLayout, placement, layout, motion, shapes, boxes, hideText, measure, sheet, errors: () => errors };
+  window.__creoteca = { load, seek, inspect, textLayout, placement, layout, rect, motion, shapes, boxes, hideText, measure, sheet, errors: () => errors };
 
   window.addEventListener('message', async e => {
     if (e.source !== window.parent || !e.data || !['ping', 'load', 'seek'].includes(e.data.method)) return;

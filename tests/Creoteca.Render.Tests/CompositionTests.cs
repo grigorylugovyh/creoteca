@@ -427,4 +427,28 @@ public class CompositionTests
         Assert.Equal(600, placement.Y, 1);
         Assert.Equal(120, placement.Width, 1);
     }
+
+    [Fact]
+    public async Task TimelineMovesAnElementIntoTheBoxOfAStepFromTheFormatGeometry()
+    {
+        var geometry = new Dictionary<string, IReadOnlyDictionary<string, GeometryBox>>
+        {
+            ["card"] = new Dictionary<string, GeometryBox> { ["step-1"] = new(100, 300, 200, 100), ["step-2"] = new(400, 700, 300, 150) },
+        };
+        var composition = new Composition("9x16", 15, "<div class=\"card\" data-id=\"card\"></div>",
+            ".card { position: absolute; left: 100px; top: 300px; width: 200px; height: 100px; background: #C9A227; }",
+            "Creative.timeline((tl, ctx) => { tl.to('[data-id=\"card\"]', { ...ctx.to('card', 'step-2'), transformOrigin: '0 0', duration: 1, ease: 'power2.inOut' }, 2); });",
+            geometry);
+
+        await using var session = await Open(composition);
+
+        Assert.Equal("{\"x\":400,\"y\":700,\"w\":300,\"h\":150}", await session.EvaluateAsync<string>("() => JSON.stringify(window.__creoteca.ctx.box('card', 'step-2'))"));
+        var before = await session.RectAsync("card", 1);
+        var after = await session.RectAsync("card", 3.5);
+        Assert.Equal(100, before!.X, 1);
+        Assert.Equal(400, after!.X, 1);
+        Assert.Equal(700, after.Y, 1);
+        Assert.Equal(300, after.Width, 1);
+        Assert.Equal(150, after.Height, 1);
+    }
 }

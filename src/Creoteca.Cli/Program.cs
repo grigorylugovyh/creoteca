@@ -21,7 +21,7 @@ var config = new ConfigurationBuilder()
 
 return args.FirstOrDefault() switch
 {
-    "render" when args.Length is 3 or 4 => await Render(args[1], args[2], args.Length > 3 ? args[3] : null),
+    "render" when args.Length >= 3 => await Render(args[1], args[2], args.Length > 3 && !args[3].StartsWith("--") ? args[3] : null, Option(args, "--format")),
     "models" => await Models(config),
     "plan" when args.Length >= 2 => await Plan(args[1], Option(args, "--platform"), Option(args, "--format")),
     "lint-corpus" => await LintCorpusCommand(Option(args, "--since")),
@@ -71,7 +71,7 @@ static async Task<int> Plan(string directionRun, string? platform, string? forma
     {
         foreach (var frame in format is null ? DirectionStage.Formats(target) : [target])
         {
-            var placed = await AdaptivePlan.SolveAsync(direction, frame, Path.GetTempPath());
+            var placed = (await AdaptivePlan.SolveAsync(direction, frame, Path.GetTempPath())).Placed;
             var sheetFile = Path.Combine(runs.Root, directionRun, $"wireframe-{frame.Format}.png");
             File.WriteAllBytes(sheetFile, await PlanWireframe.SheetAsync(placed, runs.LoadInput<SiteFacts>(directionRun, "facts"), frame, Path.Combine(runs.Root, directionRun, $"wireframe-{frame.Format}")));
             Console.WriteLine($"wireframe {frame.Format} {sheetFile}");
@@ -343,10 +343,10 @@ static int Usage()
     return 1;
 }
 
-static async Task<int> Render(string documentArg, string outputArg, string? musicArg)
+static async Task<int> Render(string documentArg, string outputArg, string? musicArg, string? format = null)
 {
     if (Path.GetFileName(documentArg) == "composition.json")
-        return await RenderComposition(documentArg, outputArg, musicArg ?? "vk");
+        return await RenderComposition(documentArg, outputArg, musicArg ?? "vk", format);
     var documentPath = Path.GetFullPath(documentArg);
     var outputDir = Path.GetFullPath(outputArg);
     var musicDir = musicArg is null ? null : Path.GetFullPath(musicArg);
@@ -381,13 +381,25 @@ static async Task<int> Render(string documentArg, string outputArg, string? musi
     }
 }
 
-static async Task<int> RenderComposition(string compositionArg, string outputArg, string platform)
+static async Task<int> RenderComposition(string compositionArg, string outputArg, string platform, string? format)
 {
     var compositionPath = Path.GetFullPath(compositionArg);
     var json = File.ReadAllText(compositionPath);
     var composition = Composition.Parse(json);
     var profiles = PlatformProfiles.Default;
-    var target = RenderTargets.Resolve(new Creoteca.Render.Model.Targets([platform], [composition.Format], [composition.Duration]), profiles).Targets.Single();
+    var target = RenderTargets.Resolve(new Creoteca.Render.Model.Targets([platform], [format ?? composition.Format], [composition.Duration]), profiles).Targets.Single();
+    if (target.Format != composition.Format)
+    {
+        var project = Path.GetDirectoryName(compositionPath)!;
+        if (!AdaptiveComposition.Exists(project))
+        {
+            Console.Error.WriteLine($"{compositionPath} is built for {composition.Format} only; another format needs an adaptive plan");
+            return 2;
+        }
+        composition = await AdaptiveComposition.ForFormatAsync(project, target);
+        json = composition.ToJson();
+        File.WriteAllText(Path.Combine(project, $"composition-{target.Format}.json"), json);
+    }
     var output = Path.Combine(Path.GetFullPath(outputArg), target.FileName);
     try
     {

@@ -110,7 +110,7 @@ public class AdaptivePlanTests
         Assert.Contains("cqw", result.Value!.Layout);
         Assert.Null(result.Value.Elements![1].Box);
 
-        var tall = await AdaptivePlan.SolveAsync(result.Value, Tall, Path.GetTempPath());
+        var tall = (await AdaptivePlan.SolveAsync(result.Value, Tall, Path.GetTempPath())).Placed;
         var title = tall.Elements!.Single(e => e.Id == "hook-title");
         Assert.True(title.Box!.Y >= 0 && title.Box.Y + title.Box.H <= 1440);
         Assert.Equal(8 * 10.8, title.FontSize!.Value, 1);

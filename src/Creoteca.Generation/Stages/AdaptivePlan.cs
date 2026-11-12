@@ -31,7 +31,7 @@ public static partial class AdaptivePlan
     public static List<string> Steps(PlanElement e, IReadOnlyList<StoryboardFrame> beats, double duration)
     {
         var from = e.Enter.At;
-        var to = e.Exit is { } exit ? exit.At + exit.Duration : duration;
+        var to = e.Exit?.At ?? duration;
         var steps = beats.Where(b => b is { Start: not null, End: not null } && Math.Min(b.End!.Value, to) - Math.Max(b.Start!.Value, from) > 0.05).Select(b => b.StepId).ToList();
         if (steps.Count == 0 && beats.FirstOrDefault(b => b.Start <= from && from < b.End) is { } home)
             steps.Add(home.StepId);
@@ -58,6 +58,8 @@ public static partial class AdaptivePlan
                 placed.Add(e);
                 continue;
             }
+            foreach (var box in own.Where(b => b.Width < 1 || b.Height < 1))
+                errors.Add($"[{target.Format}] /elements/{k}: #{e.Id} has no size in {box.Step} ({N(box.Width)}×{N(box.Height)} px), so it would be invisible; give its slot a width and a height or aspect-ratio in that step");
             foreach (var box in own.Where(b => e.Text is not null && (b.Overflow || e.MaxLines is { } max && b.Lines > max)))
                 errors.Add($"[{target.Format}] /elements/{k}: #{e.Id} \"{e.Text}\" does not fit its slot in {box.Step}: {box.Lines} lines at {N(box.FontSize)} px in {N(box.Width)}×{N(box.Height)} px{(e.MaxLines is { } m ? $", maxLines {m}" : "")}; change the layout: a wider slot, a smaller font-size or more lines");
             var changes = (e.Changes ?? []).Where(c => c.Box is null).ToList();

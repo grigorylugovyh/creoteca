@@ -99,6 +99,29 @@ public class AdaptivePlanTests
     }
 
     [Fact]
+    public async Task ElementWithoutSizeInAStepIsSentBack()
+    {
+        var sizeless = Css.Replace("[data-slot=\"leaf\"] { width: 30cqw; aspect-ratio: 1; }", ".step-1 [data-slot=\"leaf\"] { width: 30cqw; aspect-ratio: 1; }");
+
+        var (result, chat) = await Run(Adaptive(sizeless).ToJsonString(), Adaptive().ToJsonString());
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        var fix = chat.Calls[1].Messages[2].Text!;
+        Assert.Contains("#leaf", fix);
+        Assert.Contains("step-2", fix);
+        Assert.Contains("no size", fix);
+    }
+
+    [Fact]
+    public void ElementLeavingAsTheNextStepStartsBelongsOnlyToItsOwnStep()
+    {
+        var beats = new List<StoryboardFrame> { new("step-1", "", "", Start: 0, End: 4), new("step-2", "", "", Start: 4, End: 10) };
+        var leaving = new PlanElement("hook", "заголовок", "ситуация", null, new(0, "стоит", 0), new(3.9, "растворяется", 0.5));
+
+        Assert.Equal(["step-1"], AdaptivePlan.Steps(leaving, beats, 15));
+    }
+
+    [Fact]
     public async Task PixelsInTheLayoutAreSentBack()
     {
         var (result, chat) = await Run(Adaptive(Css + "\n[data-slot=\"cta\"] { font-size: 64px; }").ToJsonString(), Adaptive().ToJsonString());

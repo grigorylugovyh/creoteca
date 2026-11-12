@@ -24,12 +24,15 @@ public sealed class LlmClient(IChatClient chat, ModelCatalog catalog)
         };
 
         var stopwatch = Stopwatch.StartNew();
-        var response = await chat.GetResponseAsync(messages, options);
+        var updates = new List<ChatResponseUpdate>();
+        await foreach (var update in chat.GetStreamingResponseAsync(messages, options))
+            updates.Add(update);
         stopwatch.Stop();
+        var response = updates.ToChatResponse();
 
         var input = response.Usage?.InputTokenCount ?? 0;
         var output = response.Usage?.OutputTokenCount ?? 0;
-        var providerCost = ProviderCost(response.RawRepresentation);
+        var providerCost = updates.Select(u => ProviderCost(u.RawRepresentation)).LastOrDefault(c => c is not null);
         return new LlmReply(
             response.Text,
             input,

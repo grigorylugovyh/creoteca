@@ -104,8 +104,8 @@ static async Task<(OpenRouterOptions Options, Dictionary<string, string> StageMo
     using var http = new HttpClient();
     var catalog = await ModelCatalog.LoadAsync(http, options.BaseUrl);
     ModelRegistry.Verify(options, stageModels, catalog);
-    var apiKey = config["OPENROUTER_API_KEY"] ?? config["OpenRouter:ApiKey"]
-        ?? throw new InvalidOperationException("Set OPENROUTER_API_KEY");
+    var apiKey = config[options.ApiKeyVariable] ?? config["OpenRouter:ApiKey"]
+        ?? throw new InvalidOperationException($"Set {options.ApiKeyVariable}");
     return (options, stageModels, new LlmClient(OpenRouterChat.Create(options, apiKey), catalog));
 }
 
@@ -207,7 +207,7 @@ static async Task<int> Creative(IConfiguration config, string[] args, string sta
             foreach (var step in script.Steps.Where(s => s.Illustration is not null && used.Contains($"illustration-{s.Id}")))
             {
                 var r = await new IllustrationStage(runner, prompts).RunAsync(plan, step, palette, sourceRun, model ?? stageModels[IllustrationStage.StageName]);
-                Console.WriteLine($"  {step.Id}: run {r.RunId} {(r.Success ? "ok" : "failed")}, ${r.Cost:0.######}, removed: {string.Join(", ", r.Value?.Removed ?? [])}");
+                Console.WriteLine($"  {step.Id}: run {r.RunId} {(r.Success ? "ok" : "failed")}, {llm.Catalog.Currency}{r.Cost:0.######}, removed: {string.Join(", ", r.Value?.Removed ?? [])}");
                 success &= r.Success;
                 cost += r.Cost;
                 errors.AddRange(r.Errors);
@@ -235,7 +235,7 @@ static async Task<int> Creative(IConfiguration config, string[] args, string sta
     }
 
     var record = runs.Load(result.RunId);
-    Console.WriteLine($"run {result.RunId}: {(result.Success ? "ok" : "failed")}, {record.Attempts.Count} attempt(s), ${result.Cost:0.######}, {record.Attempts.Sum(a => a.LatencyMs) / 1000.0:0.0} s");
+    Console.WriteLine($"run {result.RunId}: {(result.Success ? "ok" : "failed")}, {record.Attempts.Count} attempt(s), {llm.Catalog.Currency}{result.Cost:0.######}, {record.Attempts.Sum(a => a.LatencyMs) / 1000.0:0.0} s");
     foreach (var error in result.Errors)
         Console.WriteLine($"  {error}");
     if (result.Value is not null)
@@ -265,8 +265,8 @@ static async Task<int> Generate(IConfiguration config, string[] args)
     var started = DateTime.UtcNow;
     var pipeline = new Pipeline(new StageRunner(llm, new RunStore(Path.Combine(root, "runs"))), new PromptRegistry(Path.Combine(root, "prompts")), stageModels);
     var result = await pipeline.RunAsync(snapshot, new PipelineRequest(int.Parse(Option(args, "--concept") ?? "1"), targets, overrides, Materials(args)), stage =>
-        Console.WriteLine($"  {stage.Stage,-12} {(stage.Success ? "ok" : "FAILED"),-6} {stage.Attempts} attempt(s) {stage.LatencyMs / 1000.0,6:0.0} s  ${stage.Cost:0.0000}  {stage.Model}  {stage.RunId}"));
-    Console.WriteLine($"{(result.Success ? "ok" : "failed")}: ${result.TotalCost:0.0000}, {(DateTime.UtcNow - started).TotalSeconds:0} s, project {result.ProjectDirectory}");
+        Console.WriteLine($"  {stage.Stage,-12} {(stage.Success ? "ok" : "FAILED"),-6} {stage.Attempts} attempt(s) {stage.LatencyMs / 1000.0,6:0.0} s  {llm.Catalog.Currency}{stage.Cost:0.0000}  {stage.Model}  {stage.RunId}"));
+    Console.WriteLine($"{(result.Success ? "ok" : "failed")}: {llm.Catalog.Currency}{result.TotalCost:0.0000}, {(DateTime.UtcNow - started).TotalSeconds:0} s, project {result.ProjectDirectory}");
     foreach (var error in result.Errors)
         Console.WriteLine($"  {error}");
 
@@ -289,7 +289,7 @@ static async Task<int> Ingest(IConfiguration config, string source, string? mode
     var runner = new StageRunner(llm, new RunStore(Path.Combine(root, "runs")));
     var prompts = new PromptRegistry(Path.Combine(root, "prompts"));
     var review = await new AssetReviewStage(runner, prompts).RunAsync(snapshot, stageModels[AssetReviewStage.StageName]);
-    Console.WriteLine($"assets {(review.RunId.Length > 0 ? $"run {review.RunId}" : "screened")}: {(review.Success ? "ok" : "failed")}, ${review.Cost:0.######}");
+    Console.WriteLine($"assets {(review.RunId.Length > 0 ? $"run {review.RunId}" : "screened")}: {(review.Success ? "ok" : "failed")}, {llm.Catalog.Currency}{review.Cost:0.######}");
     foreach (var error in review.Errors)
         Console.WriteLine($"  {error}");
     if (review.Value is not { } reviewed)
@@ -303,7 +303,7 @@ static async Task<int> Ingest(IConfiguration config, string source, string? mode
     snapshot = reviewed;
 
     var result = await new IngestStage(runner, prompts).RunAsync(snapshot, model ?? stageModels["Ingest"], materials: materials);
-    Console.WriteLine($"run {result.RunId}: {(result.Success ? "ok" : "failed")}, ${result.Cost:0.######}");
+    Console.WriteLine($"run {result.RunId}: {(result.Success ? "ok" : "failed")}, {llm.Catalog.Currency}{result.Cost:0.######}");
     if (result.Value is { } facts)
     {
         foreach (var segment in facts.Segments ?? [])
@@ -424,19 +424,19 @@ static async Task<int> Models(IConfiguration config)
     {
         var info = catalog.Get(model.Id);
         var stages = string.Join(", ", stageModels.Where(s => s.Value == model.Id).Select(s => s.Key));
-        Console.WriteLine($"{model.Id,-32} {model.Tier,-6} in ${info.PromptPrice * 1_000_000:0.###}/M  out ${info.CompletionPrice * 1_000_000:0.###}/M  {stages}");
+        Console.WriteLine($"{model.Id,-32} {model.Tier,-6} in {catalog.Currency}{info.PromptPrice * 1_000_000:0.###}/M  out {catalog.Currency}{info.CompletionPrice * 1_000_000:0.###}/M  {stages}");
     }
 
-    var apiKey = config["OPENROUTER_API_KEY"] ?? config["OpenRouter:ApiKey"];
+    var apiKey = config[options.ApiKeyVariable] ?? config["OpenRouter:ApiKey"];
     if (string.IsNullOrEmpty(apiKey))
     {
-        Console.WriteLine("OPENROUTER_API_KEY is not set, skipping the test call");
+        Console.WriteLine($"{options.ApiKeyVariable} is not set, skipping the test call");
         return 0;
     }
 
     var probeModel = stageModels["Ingest"];
     var llm = new LlmClient(OpenRouterChat.Create(options, apiKey), catalog);
     var reply = await llm.CompleteAsync([new ChatMessage(ChatRole.User, "Ответь одним словом: готово")], probeModel, null, 0);
-    Console.WriteLine($"test call {probeModel}: \"{reply.Text.Trim()}\", {reply.InputTokens}+{reply.OutputTokens} tokens, ${reply.Cost:0.########} ({reply.CostSource}), {reply.Latency.TotalMilliseconds:0} ms");
+    Console.WriteLine($"test call {probeModel}: \"{reply.Text.Trim()}\", {reply.InputTokens}+{reply.OutputTokens} tokens, {catalog.Currency}{reply.Cost:0.########} ({reply.CostSource}), {reply.Latency.TotalMilliseconds:0} ms");
     return 0;
 }

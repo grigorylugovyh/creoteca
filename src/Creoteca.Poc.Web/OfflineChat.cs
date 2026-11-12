@@ -35,8 +35,11 @@ public sealed class FakeLlm(string repliesRoot) : IChatClient
         });
     }
 
-    public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException();
+    public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        foreach (var update in (await GetResponseAsync(messages, options, cancellationToken)).ToChatResponseUpdates())
+            yield return update;
+    }
 
     public object? GetService(Type serviceType, object? serviceKey = null) => null;
 
@@ -48,10 +51,10 @@ public sealed class FakeLlm(string repliesRoot) : IChatClient
 public sealed class MissingKeyChatClient : IChatClient
 {
     public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>
-        throw new InvalidOperationException("OPENROUTER_API_KEY is not set");
+        throw new InvalidOperationException("The LLM API key is not set");
 
     public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>
-        throw new InvalidOperationException("OPENROUTER_API_KEY is not set");
+        throw new InvalidOperationException("The LLM API key is not set");
 
     public object? GetService(Type serviceType, object? serviceKey = null) => null;
 

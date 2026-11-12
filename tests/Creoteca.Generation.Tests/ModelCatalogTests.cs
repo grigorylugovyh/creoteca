@@ -20,6 +20,19 @@ public class ModelCatalogTests
     }
 
     [Fact]
+    public void ParsesPolzaPricesPerMillionInRubles()
+    {
+        var catalog = ModelCatalog.Parse(File.ReadAllText(Repo.Path("fixtures/polza/models.json")));
+        var sonnet = catalog.Get("anthropic/claude-sonnet-5.5");
+
+        Assert.Equal(0.0002431086m, sonnet.PromptPrice);
+        Assert.Equal(0.001215543m, sonnet.CompletionPrice);
+        Assert.Contains("reasoning_effort", sonnet.SupportedParameters);
+        Assert.Equal("₽", catalog.Currency);
+        Assert.Equal("$", Catalog().Currency);
+    }
+
+    [Fact]
     public void ComputesCostFromTokens()
     {
         var sonnet = Catalog().Get("anthropic/claude-sonnet-5.5");

@@ -32,7 +32,7 @@ builder.Services.AddSingleton<Workspace>();
 builder.Services.AddSingleton<IChatClient>(sp =>
     config.GetValue<bool>("Creoteca:FakeLlm")
         ? new FakeLlm(Path.Combine(sp.GetRequiredService<Workspace>().Root, "fixtures", "fake-llm"))
-        : (config["OPENROUTER_API_KEY"] ?? config["OpenRouter:ApiKey"]) is { Length: > 0 } key
+        : (config[openRouter.ApiKeyVariable] ?? config["OpenRouter:ApiKey"]) is { Length: > 0 } key
             ? OpenRouterChat.Create(openRouter, key)
             : new MissingKeyChatClient());
 builder.Services.AddSingleton(sp => new LlmClient(sp.GetRequiredService<IChatClient>(), catalog));

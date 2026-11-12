@@ -1,0 +1,257 @@
+{
+  "object": "list",
+  "data": [
+    {
+      "id": "anthropic/claude-haiku-5.5",
+      "object": "model",
+      "name": "Anthropic: Claude Haiku 5.5",
+      "context_length": 1000000,
+      "top_provider": {
+        "context_length": 1000000,
+        "pricing": {
+          "prompt_per_million": "12.15543000",
+          "completion_per_million": "60.77715000",
+          "web_search_per_thousand": "1215.54300000",
+          "input_cache_read_per_million": "1.21554300",
+          "input_cache_write_per_million": "15.19428750",
+          "overrides": [
+            {
+              "min_prompt_tokens": 100000,
+              "prompt_per_million": "60.77715000",
+              "completion_per_million": "303.88575000",
+              "input_cache_read_per_million": "6.07771500",
+              "input_cache_write_per_million": "75.97143750"
+            }
+          ],
+          "currency": "RUB"
+        },
+        "supported_parameters": [
+          "reasoning",
+          "include_reasoning",
+          "max_tokens",
+          "stop",
+          "tools",
+          "tool_choice",
+          "structured_outputs",
+          "response_format",
+          "verbosity",
+          "reasoning_effort"
+        ]
+      }
+    },
+    {
+      "id": "openai/gpt-6.1-sol",
+      "object": "model",
+      "name": "OpenAI: GPT-6.1 Sol",
+      "context_length": 1050000,
+      "top_provider": {
+        "context_length": 1050000,
+        "pricing": {
+          "prompt_per_million": "121.55430000",
+          "completion_per_million": "607.77150000",
+          "web_search_per_thousand": "1215.54300000",
+          "input_cache_read_per_million": "6.07771500",
+          "input_cache_write_per_million": "151.94287500",
+          "overrides": [
+            {
+              "min_prompt_tokens": 272000,
+              "prompt_per_million": "243.10860000",
+              "completion_per_million": "911.65725000",
+              "input_cache_read_per_million": "12.15543000",
+              "input_cache_write_per_million": "303.88575000"
+            }
+          ],
+          "currency": "RUB"
+        },
+        "supported_parameters": [
+          "reasoning",
+          "include_reasoning",
+          "seed",
+          "max_tokens",
+          "response_format",
+          "structured_outputs",
+          "tools",
+          "tool_choice",
+          "verbosity",
+          "reasoning_effort"
+        ]
+      }
+    },
+    {
+      "id": "anthropic/claude-sonnet-5.5",
+      "object": "model",
+      "name": "Anthropic: Claude Sonnet 5.5",
+      "context_length": 1000000,
+      "top_provider": {
+        "context_length": 1000000,
+        "pricing": {
+          "prompt_per_million": "243.10860000",
+          "completion_per_million": "1215.54300000",
+          "web_search_per_thousand": "1215.54300000",
+          "input_cache_read_per_million": "12.15543000",
+          "input_cache_write_per_million": "303.88575000",
+          "currency": "RUB"
+        },
+        "supported_parameters": [
+          "reasoning",
+          "include_reasoning",
+          "max_tokens",
+          "stop",
+          "tool_choice",
+          "tools",
+          "response_format",
+          "verbosity",
+          "reasoning_effort"
+        ]
+      }
+    },
+    {
+      "id": "anthropic/claude-opus-5.5",
+      "object": "model",
+      "name": "Anthropic: Claude Opus 5.5",
+      "context_length": 1000000,
+      "top_provider": {
+        "context_length": 1000000,
+        "pricing": {
+          "prompt_per_million": "486.21720000",
+          "completion_per_million": "2431.08600000",
+          "web_search_per_thousand": "1215.54300000",
+          "input_cache_read_per_million": "24.31086000",
+          "input_cache_write_per_million": "607.77150000",
+          "currency": "RUB"
+        },
+        "supported_parameters": [
+          "reasoning",
+          "include_reasoning",
+          "structured_outputs",
+          "max_tokens",
+          "max_completion_tokens",
+          "tools",
+          "tool_choice",
+          "response_format",
+          "verbosity",
+          "stop",
+          "reasoning_effort"
+        ]
+      }
+    },
+    {
+      "id": "deepseek/deepseek-v4.1-flash",
+      "object": "model",
+      "name": "DeepSeek: DeepSeek V4.1 Flash",
+      "context_length": 1048576,
+      "top_provider": {
+        "context_length": 1048576,
+        "pricing": {
+          "prompt_per_million": "2.61961920",
+          "completion_per_million": "47.62944000",
+          "input_cache_read_per_million": "0.47629440",
+          "currency": "RUB"
+        },
+        "supported_parameters": [
+          "reasoning",
+          "include_reasoning",
+          "max_tokens",
+          "temperature",
+          "stop",
+          "top_p",
+          "top_k",
+          "min_p",
+          "frequency_penalty",
+          "presence_penalty",
+          "repetition_penalty",
+          "seed",
+          "logit_bias",
+          "response_format",
+          "structured_outputs",
+          "tools",
+          "tool_choice",
+          "logprobs",
+          "top_logprobs",
+          "reasoning_effort"
+        ]
+      }
+    },
+    {
+      "id": "google/gemini-3.8-flash",
+      "object": "model",
+      "name": "Google: Gemini 3.8 Flash",
+      "context_length": 1048576,
+      "top_provider": {
+        "context_length": 1048576,
+        "pricing": {
+          "prompt_per_million": "45.58286250",
+          "completion_per_million": "227.91431250",
+          "image_input_per_million": "45.58286250",
+          "audio_per_million": "45.58286250",
+          "web_search_per_thousand": "1701.76020000",
+          "internal_reasoning_per_million": "227.91431250",
+          "input_cache_read_per_million": "4.55828625",
+          "input_cache_write_per_million": "2.53238125",
+          "input_audio_cache_per_million": "4.55828625",
+          "currency": "RUB"
+        },
+        "supported_parameters": [
+          "reasoning",
+          "include_reasoning",
+          "max_tokens",
+          "temperature",
+          "top_p",
+          "seed",
+          "response_format",
+          "structured_outputs",
+          "tool_choice",
+          "tools",
+          "reasoning_effort"
+        ]
+      }
+    },
+    {
+      "id": "qwen/qwen3.8-max",
+      "object": "model",
+      "name": "Qwen: Qwen3.8 Max",
+      "context_length": 1000000,
+      "top_provider": {
+        "context_length": 1000000,
+        "pricing": {
+          "prompt_per_million": "238.14720000",
+          "completion_per_million": "714.44160000",
+          "input_cache_read_per_million": "29.76840000",
+          "input_cache_write_per_million": "297.68400000",
+          "currency": "RUB"
+        },
+        "supported_parameters": [
+          "reasoning",
+          "include_reasoning",
+          "max_tokens",
+          "temperature",
+          "top_p",
+          "seed",
+          "presence_penalty",
+          "response_format",
+          "tools",
+          "tool_choice",
+          "structured_outputs",
+          "logprobs",
+          "top_logprobs",
+          "top_k",
+          "frequency_penalty",
+          "stop",
+          "reasoning_effort"
+        ]
+      }
+    },
+    {
+      "id": "ai-sage/gigaam-v3-diarize",
+      "object": "model",
+      "name": "GigaAM-v3 Diarize",
+      "context_length": null,
+      "top_provider": {
+        "pricing": {
+          "stt_per_minute": "0.37210500",
+          "currency": "RUB"
+        }
+      }
+    }
+  ]
+}

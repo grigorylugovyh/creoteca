@@ -61,7 +61,7 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
                 ["rules"] = HardRules.Text(HardRules.Composition(target)),
                 ["direction"] = direction is null ? "" : JsonSerializer.Serialize(direction, PromptJson.Options),
                 ["layout"] = frames is not null ? "/* раскладку под формат код вставит сам; рамки элементов — ctx.box(id, шаг) */" : PlanLayout.Css(direction) is { Length: > 0 } layout ? layout : "нет",
-                ["adaptive"] = frames is null ? "" : Adaptive(frames[0]),
+                ["adaptive"] = frames is null ? "" : Adaptive(frames),
                 ["devices"] = direction is null ? "" : DeviceCatalog.Sections(prompts.Latest("shared", "devices").Body, direction.Devices.Select(d => d.Id)),
                 ["transitions"] = direction is null ? "" : DeviceCatalog.Sections(prompts.Latest("shared", "transitions").Body, direction.Storyboard.Select(f => f.TransitionType).OfType<string>()),
                 ["photos"] = photos.Count == 0 ? "нет" : string.Join("\n", photos.Select((a, i) => $"{i + 1}. {a.Id} ({AssetPath(a)}){(a.Backdrop == "white" ? ", белый фон" : "")}{(a.Description is null ? "" : $": {a.Description}")}")),
@@ -76,15 +76,27 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
             Images: [.. photos.Select(a => new DataContent(File.ReadAllBytes(Path.Combine(facts.SnapshotDirectory, a.File)), Mime(a.File)))]);
     }
 
-    static string Adaptive(AdaptivePlan.Frame frame) => string.Join("\n", new[]
+    static string Adaptive(List<AdaptivePlan.Frame> frames)
     {
-        "Ролик адаптивный: этот же код играет в каждом формате — 1:1, 9:16 и других, — а раскладку под формат код ставит сам. Поэтому в коде нет пиксельных координат:",
-        "- рамка элемента в шаге — ctx.box(id, 'step-N') → { x, y, w, h }; без шага — рамка первого шага, где элемент виден; шаги элемента — ctx.steps(id);",
-        "- переезд между шагами — tl.to(el, { ...ctx.to(id, 'step-N'), transformOrigin: '0 0', duration, ease }, начало шага): ctx.to даёт сдвиг и масштаб из рамки первого шага в рамку шага N;",
-        "- смещения входа и ухода, дрейф и параллакс — в долях: ctx.width * 0.05, ctx.height * 0.03, xPercent, yPercent;",
-        "- чисел положения (x: 300, y: 164) не пиши: код проверит ролик и во втором формате, и вшитое число там промахнётся.",
-        "Шаги, в которых стоит каждый элемент:",
-    }.Concat(frame.Geometry.Select(g => $"- #{g.Key}: {string.Join(", ", g.Value.Keys)}")));
+        var fades = frames.SelectMany(f => f.Placed.Elements!.SelectMany(e => (e.Changes ?? []).Where(c => c.Fade == true)
+                .Select(c => (e.Id, Step: f.Placed.Storyboard.FirstOrDefault(b => b.Start is { } start && Math.Abs(start - c.At) < 0.01)?.StepId))))
+            .Where(m => m.Step is not null).Distinct().ToList();
+        return string.Join("\n", new[]
+        {
+            "Ролик адаптивный: этот же код играет в каждом формате — 1:1, 9:16 и других, — а раскладку под формат код ставит сам. Поэтому в коде нет пиксельных координат:",
+            "- рамка элемента в шаге — ctx.box(id, 'step-N') → { x, y, w, h }; без шага — рамка первого шага, где элемент виден; шаги элемента — ctx.steps(id);",
+            "- переезд между шагами — tl.to(el, { ...ctx.to(id, 'step-N'), transformOrigin: '0 0', duration, ease }, начало шага): ctx.to даёт сдвиг и масштаб из рамки первого шага в рамку шага N;",
+            "- смещения входа и ухода, дрейф и параллакс — в долях: ctx.width * 0.05, ctx.height * 0.03, xPercent, yPercent;",
+            "- чисел положения (x: 300, y: 164) не пиши: код проверит ролик и во втором формате, и вшитое число там промахнётся.",
+            "Шаги, в которых стоит каждый элемент:",
+        }.Concat(frames[0].Geometry.Select(g => $"- #{g.Key}: {string.Join(", ", g.Value.Keys)}"))
+        .Concat(fades.Count == 0 ? [] : new[]
+        {
+            $"Эти элементы переходят в новую рамку растворением, а не пролётом: путь слишком длинный для спокойной скорости и прошёл бы сквозь другие надписи. В начале шага за {N(AdaptivePlan.MoveSeconds)} с: tl.to(el, {{ opacity: 0, duration: {N(AdaptivePlan.MoveSeconds / 2)} }}, начало шага); tl.set(el, {{ ...ctx.to(id, 'step-N'), transformOrigin: '0 0' }}, начало шага + {N(AdaptivePlan.MoveSeconds / 2)}); tl.to(el, {{ opacity: 1, duration: {N(AdaptivePlan.MoveSeconds / 2)} }}, начало шага + {N(AdaptivePlan.MoveSeconds / 2)}):",
+        }.Concat(fades.Select(m => $"- #{m.Id} в {m.Step}"))));
+    }
+
+    static string N(double value) => value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
 
     async Task<StageResult<CompositionResult>> RunCallAsync(StageCall call, SiteFacts facts, Brief brief, VideoScript script, RenderTarget target, CreativeDirection? direction, List<AdaptivePlan.Frame>? frames)
     {

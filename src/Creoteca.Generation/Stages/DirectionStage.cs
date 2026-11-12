@@ -20,7 +20,7 @@ public sealed record PlanBox(double X, double Y, double W, double H);
 
 public sealed record PlanMove(double At, string How, double Duration, double? Dx = null, double? Dy = null, double? Scale = null);
 
-public sealed record PlanChange(double At, string What, PlanBox? Box = null, double? Duration = null);
+public sealed record PlanChange(double At, string What, PlanBox? Box = null, double? Duration = null, bool? Fade = null);
 
 public sealed record PlanGap(double From, double To);
 

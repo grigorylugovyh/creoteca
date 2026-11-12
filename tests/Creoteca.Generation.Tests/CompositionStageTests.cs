@@ -392,6 +392,17 @@ public class CompositionStageTests
     }
 
     [Fact]
+    public async Task LongMoveBetweenStepsIsToldToTheComposerAsAFade()
+    {
+        var chat = new FakeChatClient(TagReply("...ctx.to('tag', 'step-2'), transformOrigin: '0 0'"));
+        var (stage, _) = Create(chat);
+
+        await stage.RunAsync(Facts, Brief, Script, Target, "run-direction", Model, direction: AdaptiveTag());
+
+        Assert.Contains("- #tag в step-2", chat.Calls[0].Messages[0].Text);
+    }
+
+    [Fact]
     public async Task OneAdaptiveCompositionIsLaidOutForAnotherFormatWithoutAModel()
     {
         var chat = new FakeChatClient(TagReply("...ctx.to('tag', 'step-2'), transformOrigin: '0 0'"));

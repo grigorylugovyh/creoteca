@@ -49,7 +49,7 @@ public static class PlanGeometry
                 var distance = Math.Sqrt(Math.Pow(Cx(to) - Cx(from), 2) + Math.Pow(Cy(to) - Cy(from), 2));
                 var zoom = Math.Abs(Math.Log(to.W * to.H / (from.W * from.H))) / 2;
                 var need = Need(distance, zoom, target);
-                if ((changes[i].Duration ?? 0) < need)
+                if (changes[i].Fade != true && (changes[i].Duration ?? 0) < need)
                     changes[i] = changes[i] with { Duration = need };
                 from = to;
             }
@@ -154,6 +154,9 @@ public static class PlanGeometry
         return move.Duration < need ? move with { Duration = need } : move;
     }
 
+    public static double MoveSeconds(PlanBox from, PlanBox to, RenderTarget target) =>
+        Need(Math.Sqrt(Math.Pow(Cx(to) - Cx(from), 2) + Math.Pow(Cy(to) - Cy(from), 2)), Math.Abs(Math.Log(to.W * to.H / (from.W * from.H))) / 2, target);
+
     static double Need(double distance, double zoom, RenderTarget target)
     {
         var seconds = Math.Max(distance > 1 ? distance / (MaxSpeed * target.Height) : 0, zoom > 0.01 ? zoom / MaxZoom : 0);
@@ -193,6 +196,11 @@ public static class PlanGeometry
             {
                 if (changes[i].Box is not { } to)
                     continue;
+                if (changes[i].Fade == true)
+                {
+                    from = to;
+                    continue;
+                }
                 var seconds = changes[i].Duration ?? 0;
                 var distance = Math.Sqrt(Math.Pow(Cx(to) - Cx(from), 2) + Math.Pow(Cy(to) - Cy(from), 2));
                 var zoom = Math.Abs(Math.Log(to.W * to.H / (from.W * from.H))) / 2;
@@ -251,6 +259,12 @@ public static class PlanGeometry
             var moved = change.At + (change.Duration ?? 0);
             if (change.At > start)
                 yield return (start, change.At, box);
+            if (change.Fade == true)
+            {
+                box = change.Box!;
+                start = Math.Max(start, moved);
+                continue;
+            }
             if (moved <= change.At)
                 yield return (Math.Max(start, change.At), Math.Max(start, moved), Union(box, change.Box!));
             for (var t = change.At; t < moved - 1e-9; t += MoveStep)

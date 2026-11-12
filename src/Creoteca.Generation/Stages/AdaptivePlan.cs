@@ -69,7 +69,7 @@ public static partial class AdaptivePlan
             var changes = (e.Changes ?? []).Where(c => c.Box is null).ToList();
             for (var i = 1; i < own.Count; i++)
                 if (Differs(own[i - 1], own[i]) && direction.Storyboard.FirstOrDefault(b => b.StepId == own[i].Step)?.Start is { } at)
-                    changes.Add(new PlanChange(at, $"переезжает в раскладку шага {own[i].Step}", Box(own[i]), MoveSeconds));
+                    changes.Add(Move(at, own[i].Step, Box(own[i - 1]), Box(own[i]), target));
             placed.Add(e with
             {
                 Box = Box(own[0]),
@@ -81,6 +81,11 @@ public static partial class AdaptivePlan
         }
         return (direction with { Elements = placed }, errors, geometry);
     }
+
+    public static PlanChange Move(double at, string step, PlanBox from, PlanBox to, RenderTarget target) =>
+        PlanGeometry.MoveSeconds(from, to, target) > MoveSeconds
+            ? new PlanChange(at, $"растворяется и проявляется в раскладке шага {step}, без пролёта через кадр", to, MoveSeconds, true)
+            : new PlanChange(at, $"переезжает в раскладку шага {step}", to, MoveSeconds);
 
     public static async Task<Frame> SolveAsync(CreativeDirection direction, RenderTarget target, string assetRoot)
     {

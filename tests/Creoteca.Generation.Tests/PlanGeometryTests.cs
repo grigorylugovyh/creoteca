@@ -400,6 +400,22 @@ public class PlanGeometryTests
     }
 
     [Fact]
+    public void LongMoveBetweenStepsFadesInsteadOfFlyingThroughTheFrame()
+    {
+        var far = AdaptivePlan.Move(12.5, "step-6", new(120, 1200, 740, 60), new(120, 350, 740, 60), Target);
+        var near = AdaptivePlan.Move(12.5, "step-6", new(120, 1200, 740, 60), new(120, 1150, 740, 60), Target);
+        var label = Text("label", "Выездная консультация", new(120, 1200, 740, 60), 8, changes: [far]);
+        var site = Text("site", "3-day.ru", new(120, 800, 740, 60), 12.6);
+
+        var repaired = PlanGeometry.Repair([label, site], Target, []);
+
+        Assert.True(far.Fade);
+        Assert.Null(near.Fade);
+        Assert.Equal(AdaptivePlan.MoveSeconds, repaired[0].Changes![0].Duration);
+        Assert.Empty(PlanGeometry.Check(repaired, Target, 15));
+    }
+
+    [Fact]
     public void CodeNudgesAFewPixelsOfOverlapAway()
     {
         var badge = Text("badge", "Найдено", new(600, 704, 260, 56), 0);

@@ -89,6 +89,23 @@ public static partial class AdaptivePlan
         return new(target, placed with { Elements = PlanGeometry.Repair(placed.Elements!, target, []) }, geometry);
     }
 
+    public const double MinFill = 0.5;
+
+    public static IEnumerable<(string Step, double Fill)> Fill(CreativeDirection direction, RenderTarget target, IReadOnlyDictionary<string, IReadOnlyDictionary<string, GeometryBox>> geometry)
+    {
+        var safe = target.Width * (1 - target.SafeInsets.Left - target.SafeInsets.Right) * target.Height * (1 - target.SafeInsets.Top - target.SafeInsets.Bottom);
+        var content = direction.Elements!.Where(e => e.Bleed != true).Select(e => e.Id).ToHashSet();
+        foreach (var beat in direction.Storyboard)
+        {
+            var boxes = geometry.Where(g => content.Contains(g.Key) && g.Value.ContainsKey(beat.StepId)).Select(g => g.Value[beat.StepId]).Where(b => b.W > 0 && b.H > 0).ToList();
+            if (boxes.Count == 0)
+                continue;
+            var width = boxes.Max(b => b.X + b.W) - boxes.Min(b => b.X);
+            var height = boxes.Max(b => b.Y + b.H) - boxes.Min(b => b.Y);
+            yield return (beat.StepId, Math.Min(1, width * height / safe));
+        }
+    }
+
     const double Tolerance = 0.04;
     const double SizeTolerance = 0.25;
 

@@ -143,6 +143,16 @@ public class AdaptivePlanTests
     }
 
     [Fact]
+    public async Task StepThatFillsLittleOfTheFrameIsANote()
+    {
+        var (result, chat) = await Run(Adaptive().ToJsonString());
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Single(chat.Calls);
+        Assert.Contains(result.Warnings!, w => w.StartsWith("[9x16] step-3 fills") && w.Contains("% of the safe zone"));
+    }
+
+    [Fact]
     public async Task PixelsInTheLayoutAreSentBack()
     {
         var (result, chat) = await Run(Adaptive(Css + "\n[data-slot=\"cta\"] { font-size: 64px; }").ToJsonString(), Adaptive().ToJsonString());

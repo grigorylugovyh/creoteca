@@ -428,7 +428,19 @@ public class CompositionStageTests
         Assert.NotEqual(built.Value.Composition.Geometry!["tag"]["step-2"], composition.Geometry!["tag"]["step-2"]);
         await using var session = await Creoteca.Render.Capture.PlayerSession.OpenCompositionAsync(composition, built.Value.ProjectDirectory, square);
         var tag = await session.RectAsync("tag", 7);
-        Assert.Equal(composition.Geometry["tag"]["step-2"].Y, tag!.Y, 2);
+        Assert.InRange(tag!.Y, composition.Geometry["tag"]["step-2"].Y - 1, composition.Geometry["tag"]["step-2"].Y + 1);
+        Assert.Single(chat.Calls);
+    }
+
+    [Fact]
+    public async Task RotatedElementInItsBoxIsNotTakenForMisplaced()
+    {
+        var chat = new FakeChatClient(TagReply("...ctx.to('tag', 'step-2'), rotation: -8"));
+        var (stage, _) = Create(chat);
+
+        var result = await stage.RunAsync(Facts, Brief, Script, Target, "run-direction", Model, direction: AdaptiveTag());
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
         Assert.Single(chat.Calls);
     }
 

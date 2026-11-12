@@ -467,7 +467,11 @@
     if (!el) return null;
     const frame = stage.getBoundingClientRect();
     const r = el.getBoundingClientRect();
-    return { x: r.left - frame.left, y: r.top - frame.top, width: r.width, height: r.height };
+    const cx = r.left + r.width / 2 - frame.left;
+    const cy = r.top + r.height / 2 - frame.top;
+    const w = el instanceof HTMLElement ? el.offsetWidth * Math.abs(gsap.getProperty(el, 'scaleX')) : r.width;
+    const h = el instanceof HTMLElement ? el.offsetHeight * Math.abs(gsap.getProperty(el, 'scaleY')) : r.height;
+    return { x: cx - w / 2, y: cy - h / 2, width: w, height: h };
   }
 
   async function placement(id, seconds) {

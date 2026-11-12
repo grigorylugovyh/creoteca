@@ -249,10 +249,12 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
             if (errors.Count > 0)
                 return (check with { Errors = errors }, false);
             var laidOut = new List<(Creoteca.Render.Capture.RenderTarget Format, CreativeDirection Plan)>();
+            var fills = new List<string>();
             foreach (var format in Formats(main))
             {
                 await using var session = await Creoteca.Render.Capture.PlayerSession.OpenCompositionAsync(new Creoteca.Render.Model.Composition(format.Format, format.Duration, "", "", "Creative.timeline(() => {});"), run.Directory, format);
-                var (placed, placeErrors, _) = await AdaptivePlan.PlaceAsync(session, check.Value!, format);
+                var (placed, placeErrors, geometry) = await AdaptivePlan.PlaceAsync(session, check.Value!, format);
+                fills.AddRange(AdaptivePlan.Fill(check.Value!, format, geometry).Where(f => f.Fill < AdaptivePlan.MinFill).Select(f => $"[{format.Format}] {f.Step} fills {Math.Round(f.Fill * 100)}% of the safe zone: the frame looks empty; make the main text and subject larger or spread the step over the zone"));
                 errors.AddRange(placeErrors);
                 if (placeErrors.Count > 0)
                     continue;
@@ -264,6 +266,8 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
             if (errors.Count > 0)
                 return (check with { Errors = errors }, false);
             check = await Claims(check, check.Value!.Elements!);
+            if (fills.Count > 0)
+                check = check with { Notes = [.. check.Notes ?? [], .. fills] };
             foreach (var (format, plan) in laidOut)
             {
                 var sheet = await PlanWireframe.SheetAsync(plan, facts, format, Path.Combine(run.Directory, $"wireframe-{format.Format}"));

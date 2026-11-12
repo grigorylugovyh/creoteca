@@ -260,6 +260,16 @@ public class PlanGeometryTests
     }
 
     [Fact]
+    public async Task ArtDirectorKnowsTheSafeZoneOfEachFormat()
+    {
+        var (_, chat) = await Run(Placed().ToJsonString());
+
+        var prompt = chat.Calls[0].Messages[0].Text!;
+        Assert.Contains(".safe в 9x16 — 70cqw × 60cqh", prompt);
+        Assert.Contains(".safe в 1x1 — 100cqw × 60cqh", prompt);
+    }
+
+    [Fact]
     public async Task GoodWireframeReviewKeepsThePlan()
     {
         var (result, chat) = await Reviewed(Judge, Placed().ToJsonString(), PlanReview(5), PlanReview(5));

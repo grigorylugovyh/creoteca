@@ -45,7 +45,13 @@ public static partial class PlanWireframe
             if (e.Enter.At > 0)
                 js.Append($"  tl.set('{selector}', {{ autoAlpha: 1 }}, {N(e.Enter.At)});\n");
             foreach (var change in (e.Changes ?? []).Where(c => c.Box is not null))
-                js.Append($"  tl.set('{selector}', {{ x: {N(change.Box!.X - e.Box!.X)}, y: {N(change.Box.Y - e.Box.Y)}, scaleX: {N(change.Box.W / e.Box.W)}, scaleY: {N(change.Box.H / e.Box.H)}, transformOrigin: '0 0' }}, {N(change.At + (change.Duration ?? 0))});\n");
+            {
+                var place = $"x: {N(change.Box!.X - e.Box!.X)}, y: {N(change.Box.Y - e.Box.Y)}, scaleX: {N(change.Box.W / e.Box.W)}, scaleY: {N(change.Box.H / e.Box.H)}, transformOrigin: '0 0'";
+                if (change.Fade == true)
+                    js.Append($"  tl.set('{selector}', {{ autoAlpha: 0 }}, {N(change.At)});\n  tl.set('{selector}', {{ {place}, autoAlpha: 1 }}, {N(change.At + (change.Duration ?? 0))});\n");
+                else
+                    js.Append($"  tl.set('{selector}', {{ {place} }}, {N(change.At)});\n");
+            }
             foreach (var gap in e.Gaps ?? [])
                 js.Append($"  tl.set('{selector}', {{ autoAlpha: 0 }}, {N(gap.From)});\n  tl.set('{selector}', {{ autoAlpha: 1 }}, {N(gap.To)});\n");
             if (e.Exit is { } exit)

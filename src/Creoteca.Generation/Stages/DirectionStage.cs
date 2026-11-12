@@ -451,7 +451,15 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
         new("plan.figure", "цена, сумма, процент и диапазон — отдельный элемент, text ровно как в списке фигур сайта, с единицей; пояснение — отдельным элементом; других цен и процентов в кадре нет"),
         new("plan.layout", "вёрстка layout — CSS в долях кадра (cqw, cqh, %, em); px только для обводок до 8px; position не задаётся; текст помещается в maxLines в каждом формате"),
         .. target is null ? [] : Creoteca.Render.Validation.HardRules.Plan(target),
+        .. target is null ? [] : new[] { new Creoteca.Render.Validation.HardRule("layout.zones", $"безопасная зона в каждом формате: {string.Join("; ", Formats(target).Select(Zone))}; всё содержимое шага — элементы, промежутки gap и отступы padding — укладывается в высоту и ширину .safe этого формата; если чуть больше, до 15 %, код уменьшит шаг сам, а больше — ошибка") },
     ];
+
+    static string Zone(Creoteca.Render.Capture.RenderTarget format)
+    {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        var (w, h) = (1 - format.SafeInsets.Left - format.SafeInsets.Right, 1 - format.SafeInsets.Top - format.SafeInsets.Bottom);
+        return $".safe в {format.Format} — {Math.Round(w * 100).ToString(inv)}cqw × {Math.Round(h * 100).ToString(inv)}cqh ({Math.Round(w * format.Width).ToString(inv)}×{Math.Round(h * format.Height).ToString(inv)} px из {format.Width}×{format.Height})";
+    }
 
     static IEnumerable<string> Numbers(Brief brief, VideoScript script)
     {

@@ -64,4 +64,26 @@ public class LayoutSolverTests
         Assert.Equal(1440 - 32.4, Box(tall, "tight", "step-2").Y + Box(tall, "tight", "step-2").Height, 1);
         Assert.DoesNotContain(tall, b => b.Id == "title" && b.Step == "step-2");
     }
+
+    [Fact]
+    public async Task StepSlightlyTallerThanTheSafeZoneIsScaledDownToFitIt()
+    {
+        var target = TestTargets.Get("yandex-direct", "1x1", 15);
+        await using var session = await PlayerSession.OpenCompositionAsync(new Composition("1x1", 15, "", "", "Creative.timeline(() => {});"), Repo.Path("fixtures/scenes"), target);
+        IReadOnlyList<LayoutItem> items = [new("a", ["step-1"], "Один"), new("b", ["step-1"], "Два"), new("c", ["step-1"], "Три"), new("x", ["step-2"], "Один"), new("y", ["step-2"], "Два"), new("z", ["step-2"], "Три")];
+        const string css = """
+            .safe { display: flex; flex-direction: column; justify-content: center; gap: 4cqh; }
+            [data-slot] { font: 400 20cqh/1.15 "Inter"; }
+            .step-2 [data-slot] { font-size: 30cqh; }
+            """;
+
+        var boxes = await LayoutSolver.SolveAsync(session, ["step-1", "step-2"], items, css);
+
+        var fitted = boxes.Where(b => b.Step == "step-1").ToList();
+        Assert.All(fitted, b => Assert.InRange(b.Y, 0, 810 - b.Height + 0.5));
+        Assert.All(fitted, b => Assert.InRange(b.FontSize, 200, 215));
+        Assert.All(fitted, b => Assert.Equal(b.FontSize * 1.15, b.Height, 0));
+        Assert.All(fitted, b => Assert.False(b.Overflow));
+        Assert.Equal(324, boxes.Single(b => b.Id == "x").FontSize, 1);
+    }
 }

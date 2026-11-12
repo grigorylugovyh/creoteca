@@ -484,9 +484,27 @@
     await document.fonts.ready;
     void root.offsetHeight;
     const frame = stage.getBoundingClientRect();
+    for (const safe of root.querySelectorAll('.safe')) {
+      const zone = safe.getBoundingClientRect();
+      const rects = () => [...safe.querySelectorAll('[data-slot]')].map(el => el.getBoundingClientRect()).filter(q => q.width > 0 || q.height > 0);
+      const outside = () => rects().some(q => q.top < zone.top - 0.5 || q.bottom > zone.bottom + 0.5 || q.left < zone.left - 0.5 || q.right > zone.right + 0.5);
+      if (zone.width <= 0 || zone.height <= 0 || rects().length === 0 || !outside()) continue;
+      for (let k = 0.99; k >= 1 / 1.15; k = Math.round((k - 0.01) * 100) / 100) {
+        Object.assign(safe.style, { zoom: String(k), left: `${(zone.left - frame.left) / k}px`, top: `${(zone.top - frame.top) / k}px`, width: `${zone.width / k}px`, height: `${zone.height / k}px` });
+        safe.dataset.zoom = String(k);
+        void root.offsetHeight;
+        if (!outside()) break;
+      }
+      if (outside()) {
+        safe.removeAttribute('style');
+        delete safe.dataset.zoom;
+      }
+    }
+    void root.offsetHeight;
     const boxes = [...root.querySelectorAll('[data-slot]')].map(el => {
       const r = el.getBoundingClientRect();
       const s = getComputedStyle(el);
+      const zoom = parseFloat(el.closest('.safe')?.dataset.zoom ?? '1');
       const own = [...el.childNodes].filter(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim());
       let lines = 0;
       let overflow = false;
@@ -496,7 +514,7 @@
         range.setEnd(own[own.length - 1], own[own.length - 1].textContent.length);
         const rects = [...range.getClientRects()].filter(q => q.width > 0);
         lines = new Set(rects.map(q => Math.round(q.top))).size;
-        const lineHeight = parseFloat(s.lineHeight) || parseFloat(s.fontSize) * 1.2;
+        const lineHeight = (parseFloat(s.lineHeight) || parseFloat(s.fontSize) * 1.2) * zoom;
         overflow = lines * lineHeight > r.height + 1 || rects.some(q => q.right > r.right + 1 || q.left < r.left - 1);
       }
       return {
@@ -506,7 +524,7 @@
         y: r.top - frame.top,
         width: r.width,
         height: r.height,
-        fontSize: parseFloat(s.fontSize),
+        fontSize: parseFloat(s.fontSize) * zoom,
         lines,
         overflow,
       };

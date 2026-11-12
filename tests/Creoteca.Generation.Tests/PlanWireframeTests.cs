@@ -49,6 +49,27 @@ public class PlanWireframeTests
     }
 
     [Fact]
+    public async Task FadingTextIsHiddenOnItsWayAndGlidingTextShowsWhereItGoes()
+    {
+        var project = Path.Combine(Path.GetTempPath(), $"creoteca-wire-{Guid.NewGuid():N}");
+        var direction = Direction with
+        {
+            Elements =
+            [
+                new("price", "цена", "оффер", null, new(0, "стоит", 0), Changes: [new(6, "переезд", new(120, 400, 800, 120), 0.8, true)], Text: "490 ₽", Box: new(120, 1200, 800, 120), Font: "heading", FontSize: 80, MaxLines: 1, Layer: 3),
+                new("label", "подпись", "оффер", null, new(0, "стоит", 0), Changes: [new(6, "переезд", new(120, 1000, 800, 80), 0.8)], Text: "Доставка", Box: new(120, 1100, 800, 80), Font: "body", FontSize: 60, MaxLines: 1, Layer: 3),
+            ],
+        };
+
+        var composition = PlanWireframe.Build(direction, Facts, Target, project);
+
+        await using var session = await PlayerSession.OpenCompositionAsync(composition, project, Target);
+        Assert.DoesNotContain(await session.InspectAsync(6.5), t => t.Id == "price" && t.Opacity > 0.1);
+        Assert.Contains(await session.InspectAsync(7), t => t.Id == "price" && t.Opacity > 0.9 && Math.Abs(t.Y - 400) < 15);
+        Assert.Contains(await session.InspectAsync(6.5), t => t.Id == "label" && Math.Abs(t.Y - 1000) < 15);
+    }
+
+    [Fact]
     public void StripOfSitePhotosIsARowAndTheBackdropHasNoLabel()
     {
         var project = Path.Combine(Path.GetTempPath(), $"creoteca-wire-{Guid.NewGuid():N}");

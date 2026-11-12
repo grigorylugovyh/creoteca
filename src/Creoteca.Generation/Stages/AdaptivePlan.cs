@@ -107,6 +107,7 @@ public static partial class AdaptivePlan
     }
 
     const double Tolerance = 0.04;
+    const double ArrivalMargin = 0.25;
     const double SizeTolerance = 0.25;
 
     public static async Task<List<string>> CheckGeometryAsync(PlayerSession session, CreativeDirection direction, Frame frame)
@@ -121,8 +122,8 @@ public static partial class AdaptivePlan
             foreach (var (step, box) in steps)
             {
                 var beat = direction.Storyboard.FirstOrDefault(b => b.StepId == step);
-                var settled = Math.Max(e.Enter.At + e.Enter.Duration, first ? 0 : (beat?.Start ?? 0) + MoveSeconds) + 0.15;
                 var until = Math.Min(e.Exit?.At ?? target.Duration, beat?.End ?? target.Duration) - 0.05;
+                var settled = Math.Max(Math.Max(e.Enter.At + e.Enter.Duration, first ? 0 : (beat?.Start ?? 0) + MoveSeconds) + 0.15, until - ArrivalMargin);
                 first = false;
                 if (settled > until || (e.Gaps ?? []).Any(g => g.From <= settled && settled <= g.To))
                     continue;

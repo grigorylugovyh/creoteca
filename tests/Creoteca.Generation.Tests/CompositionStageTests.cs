@@ -433,6 +433,19 @@ public class CompositionStageTests
     }
 
     [Fact]
+    public async Task SlowMoveIntoTheStepBoxIsCheckedOnceItHasArrived()
+    {
+        var slow = Reply("<div class=\"tag\" data-id=\"tag\">Подобрать</div>", "", "Creative.timeline((tl, ctx) => { tl.to('[data-id=\"tag\"]', { ...ctx.to('tag', 'step-2'), transformOrigin: '0 0', duration: 1.8, ease: 'power1.inOut' }, 5); });");
+        var chat = new FakeChatClient(slow);
+        var (stage, _) = Create(chat);
+
+        var result = await stage.RunAsync(Facts, Brief, Script, Target, "run-direction", Model, direction: AdaptiveTag());
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Single(chat.Calls);
+    }
+
+    [Fact]
     public async Task RotatedElementInItsBoxIsNotTakenForMisplaced()
     {
         var chat = new FakeChatClient(TagReply("...ctx.to('tag', 'step-2'), rotation: -8"));

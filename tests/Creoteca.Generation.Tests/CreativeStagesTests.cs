@@ -579,6 +579,20 @@ public class CreativeStagesTests
         Assert.Equal("Лист желтеет на глазах", concept.Hooks![0].Scene);
     }
 
+    [Fact]
+    public async Task ConceptWithoutScreenLinesOrHeroIsSentBack()
+    {
+        var empty = LinedConcepts("[]", """{"object":"","states":[]}""").Replace("\"whyItWorks\":\"Потому что 1\"", "\"whyItWorks\":\"Потому что 1\",\"format\":\"problem-solution\",\"hooks\":" + HookScenes);
+        var chat = new FakeChatClient(empty, FormattedConcepts(), ConceptClaims());
+
+        var result = await new ConceptsStage(Runner(chat), Prompts).RunAsync(Facts, ParsedBrief, "run-brief", Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        var fix = chat.Calls[1].Messages[2].Text!;
+        Assert.Contains("/concepts/0/lines: give 4–9 screen lines, got 0", fix);
+        Assert.Contains("/concepts/0/hero", fix);
+    }
+
     static string ConceptClaims(string? unsupported = null) => "{ \"claims\": [" + string.Join(",",
         Enumerable.Range(1, 5).Select(i => $"concept-1/line-{i}").Concat(Enumerable.Range(1, 3).Select(i => $"concept-1/hook-{i}")).Select(id =>
             $$"""{ "stepId": "{{id}}", "supported": {{(id == unsupported ? "false" : "true")}}, "reason": "{{(id == unsupported ? "на сайте нет обещания доставки за 2 часа" : "")}}" }""")) + "] }";

@@ -389,8 +389,12 @@ public sealed class ConceptsStage(StageRunner runner, PromptRegistry prompts)
                 errors.Add($"/concepts/{i}/format: \"{format}\" is not in the format library, use one of: {string.Join(", ", formats.Keys)}");
             if (concepts[i].Hooks is { } hooks && hooks.Count != HookCount)
                 errors.Add($"/concepts/{i}/hooks: give {HookCount} hook scenes, got {hooks.Count}");
-            if (concepts[i].Lines is { } lines)
+            if (concepts[i].Lines is { Count: < 4 or > 9 } few)
+                errors.Add($"/concepts/{i}/lines: give 4–9 screen lines, got {few.Count}");
+            else if (concepts[i].Lines is { } lines)
                 CheckLines(lines, $"/concepts/{i}", facts, brief, errors);
+            if (concepts[i].Hero is { } hero && (string.IsNullOrWhiteSpace(hero.Object) || hero.States is not { Count: >= 2 and <= 4 }))
+                errors.Add($"/concepts/{i}/hero: name the main object and give 2–4 of its states");
         }
         return new(parsed.Value, errors);
     }

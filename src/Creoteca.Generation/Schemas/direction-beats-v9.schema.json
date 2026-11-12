@@ -1,0 +1,367 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "metaphor",
+    "motif",
+    "mood",
+    "palette",
+    "fonts",
+    "motion",
+    "signature",
+    "devices",
+    "storyboard",
+    "rhythm",
+    "structure",
+    "elements",
+    "layout"
+  ],
+  "properties": {
+    "metaphor": {
+      "type": "string"
+    },
+    "motif": {
+      "type": "string"
+    },
+    "mood": {
+      "type": "string"
+    },
+    "palette": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "background",
+        "text",
+        "accent",
+        "extra"
+      ],
+      "properties": {
+        "background": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "accent": {
+          "type": "string"
+        },
+        "extra": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "fonts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "heading",
+        "body"
+      ],
+      "properties": {
+        "heading": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        },
+        "figure": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "motion": {
+      "type": "string"
+    },
+    "signature": {
+      "type": "string"
+    },
+    "devices": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "purpose",
+          "step"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "step": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "storyboard": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "stepId",
+          "frame",
+          "transition",
+          "start",
+          "end",
+          "transitionType"
+        ],
+        "properties": {
+          "stepId": {
+            "type": "string"
+          },
+          "frame": {
+            "type": "string"
+          },
+          "transition": {
+            "type": "string"
+          },
+          "start": {
+            "type": "number"
+          },
+          "end": {
+            "type": "number"
+          },
+          "transitionType": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "rhythm": {
+      "type": "string"
+    },
+    "structure": {
+      "type": "string",
+      "enum": [
+        "scenes",
+        "one-scene"
+      ]
+    },
+    "elements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "what",
+          "text",
+          "purpose",
+          "highlights",
+          "enter",
+          "changes",
+          "exit",
+          "gaps",
+          "role",
+          "font",
+          "maxLines",
+          "layer",
+          "bleed",
+          "attachTo"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "what": {
+            "type": "string"
+          },
+          "text": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "highlights": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "enter": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "at",
+              "how",
+              "duration"
+            ],
+            "properties": {
+              "at": {
+                "type": "number"
+              },
+              "how": {
+                "type": "string"
+              },
+              "duration": {
+                "type": "number"
+              },
+              "dx": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "dy": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "scale": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            }
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "at",
+                "what"
+              ],
+              "properties": {
+                "at": {
+                  "type": "number"
+                },
+                "what": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "exit": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "at",
+                  "how",
+                  "duration"
+                ],
+                "properties": {
+                  "at": {
+                    "type": "number"
+                  },
+                  "how": {
+                    "type": "string"
+                  },
+                  "duration": {
+                    "type": "number"
+                  },
+                  "dx": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "dy": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "scale": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "role": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "font": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "heading",
+              "body",
+              "figure",
+              null
+            ]
+          },
+          "maxLines": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "layer": {
+            "type": "integer"
+          },
+          "gaps": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "from",
+                    "to"
+                  ],
+                  "properties": {
+                    "from": {
+                      "type": "number"
+                    },
+                    "to": {
+                      "type": "number"
+                    }
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "bleed": {
+            "type": "boolean"
+          },
+          "attachTo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "layout": {
+      "type": "string"
+    }
+  }
+}

@@ -389,6 +389,24 @@ public class CompositionStageTests
     }
 
     [Fact]
+    public async Task AdaptivePlanIsLaidOutForTheFormatBeforeComposing()
+    {
+        var chat = new FakeChatClient(Reply(), Review(5));
+        var adaptive = Direction() with
+        {
+            Storyboard = [new("step-1", "вопрос", "лист уезжает", Start: 0, End: 5), new("step-2", "цена", "заливка", Start: 5, End: 10), new("step-3", "бренд", "финал", Start: 10, End: 15)],
+            Elements = [new("hook", "заголовок", "ситуация", null, new(0, "стоит", 0), new(4.6, "растворяется", 0.3), Text: "Листья желтеют?", Font: "heading", MaxLines: 2, Layer: 3)],
+            Layout = ".safe { display: flex; flex-direction: column; padding: 5cqw; } [data-slot=\"hook\"] { font-size: 9cqw; }",
+        };
+
+        var result = await Loop(chat).RunAsync(Facts, Brief, Script, Target, "run-direction", Model, Model, adaptive);
+
+        Assert.True(result.Best.Success, string.Join("; ", result.Best.Errors));
+        Assert.Contains("[data-id=\"hook\"] { position: absolute !important;", result.Best.Value!.Composition.Css);
+        Assert.Contains("font-size: 97.2px", result.Best.Value.Composition.Css);
+    }
+
+    [Fact]
     public async Task LoopStopsWhenReviewPasses()
     {
         var chat = new FakeChatClient(Reply(), Review(5));

@@ -1,0 +1,103 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+using Creoteca.Render.Capture;
+using Creoteca.Render.Layout;
+using Creoteca.Render.Model;
+
+namespace Creoteca.Generation.Stages;
+
+public static partial class AdaptivePlan
+{
+    public const double MoveSeconds = 0.8;
+    const double MaxPixels = 8;
+    const double Moved = 1;
+
+    public static List<string> CssErrors(string css)
+    {
+        var errors = new List<string>();
+        foreach (Match m in Pixels().Matches(css))
+            if (Math.Abs(double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)) > MaxPixels)
+                errors.Add($"/layout: \"{m.Value}\" — the layout works for any frame, so sizes, gaps and fonts are in cqw, cqh, % or em; px only for borders up to {MaxPixels}px");
+        if (Position().IsMatch(css))
+            errors.Add("/layout: \"position\" is set by code: content flows inside .safe, a background is bleed, a mark on another element is attachTo; arrange with flex, grid, gap, padding and margin");
+        return errors;
+    }
+
+    public static string FontCss(DirectionFonts fonts) =>
+        $".layout .f-heading {{ font-family: \"{fonts.Heading}\", sans-serif; font-weight: {PlanGeometry.HeadingWeight}; line-height: {N(PlanGeometry.LineHeight)}; }}\n" +
+        $".layout .f-body {{ font-family: \"{fonts.Body}\", sans-serif; font-weight: {PlanGeometry.BodyWeight}; line-height: {N(PlanGeometry.LineHeight)}; }}\n" +
+        $".layout .f-figure {{ font-family: \"{fonts.Figure ?? DirectionStage.DefaultFigureFont}\", sans-serif; font-weight: {PlanGeometry.HeadingWeight}; line-height: {N(PlanGeometry.LineHeight)}; }}\n";
+
+    public static List<string> Steps(PlanElement e, IReadOnlyList<StoryboardFrame> beats, double duration)
+    {
+        var from = e.Enter.At;
+        var to = e.Exit is { } exit ? exit.At + exit.Duration : duration;
+        var steps = beats.Where(b => b is { Start: not null, End: not null } && Math.Min(b.End!.Value, to) - Math.Max(b.Start!.Value, from) > 0.05).Select(b => b.StepId).ToList();
+        if (steps.Count == 0 && beats.FirstOrDefault(b => b.Start <= from && from < b.End) is { } home)
+            steps.Add(home.StepId);
+        return steps;
+    }
+
+    public static List<LayoutItem> Items(CreativeDirection direction, double duration) =>
+        [.. direction.Elements!.Select(e => new LayoutItem(e.Id, Steps(e, direction.Storyboard, duration), e.Text, e.Text is null ? null : FontClass(e), e.Bleed == true, e.AttachTo))];
+
+    public static async Task<(CreativeDirection Placed, List<string> Errors)> PlaceAsync(PlayerSession session, CreativeDirection direction, RenderTarget target)
+    {
+        var steps = direction.Storyboard.Select(b => b.StepId).ToList();
+        var items = Items(direction, target.Duration);
+        var boxes = await LayoutSolver.SolveAsync(session, steps, items, FontCss(direction.Fonts) + direction.Layout);
+        var errors = new List<string>();
+        var placed = new List<PlanElement>();
+        for (var k = 0; k < direction.Elements!.Count; k++)
+        {
+            var e = direction.Elements[k];
+            var own = items[k].Steps.Select(s => boxes.FirstOrDefault(b => b.Id == e.Id && b.Step == s)).OfType<LayoutBox>().ToList();
+            if (own.Count == 0)
+            {
+                errors.Add($"[{target.Format}] /elements/{k}: #{e.Id} has no place in the layout; it is on screen from {N(e.Enter.At)} s, give it a slot in that step");
+                placed.Add(e);
+                continue;
+            }
+            foreach (var box in own.Where(b => e.Text is not null && (b.Overflow || e.MaxLines is { } max && b.Lines > max)))
+                errors.Add($"[{target.Format}] /elements/{k}: #{e.Id} \"{e.Text}\" does not fit its slot in {box.Step}: {box.Lines} lines at {N(box.FontSize)} px in {N(box.Width)}×{N(box.Height)} px{(e.MaxLines is { } m ? $", maxLines {m}" : "")}; change the layout: a wider slot, a smaller font-size or more lines");
+            var changes = (e.Changes ?? []).Where(c => c.Box is null).ToList();
+            for (var i = 1; i < own.Count; i++)
+                if (Differs(own[i - 1], own[i]) && direction.Storyboard.FirstOrDefault(b => b.StepId == own[i].Step)?.Start is { } at)
+                    changes.Add(new PlanChange(at, $"переезжает в раскладку шага {own[i].Step}", Box(own[i]), MoveSeconds));
+            placed.Add(e with
+            {
+                Box = Box(own[0]),
+                FontSize = e.Text is null ? null : own[0].FontSize,
+                Changes = [.. changes.OrderBy(c => c.At)],
+                Enter = Scale(e.Enter, target),
+                Exit = e.Exit is { } exit ? Scale(exit, target) : null,
+            });
+        }
+        return (direction with { Elements = placed }, errors);
+    }
+
+    public static async Task<CreativeDirection> SolveAsync(CreativeDirection direction, RenderTarget target, string assetRoot)
+    {
+        await using var session = await PlayerSession.OpenCompositionAsync(new Composition(target.Format, target.Duration, "", "", "Creative.timeline(() => {});"), assetRoot, target);
+        var placed = (await PlaceAsync(session, direction, target)).Placed;
+        return placed with { Elements = PlanGeometry.Repair(placed.Elements!, target, []) };
+    }
+
+    static PlanMove Scale(PlanMove move, RenderTarget target) =>
+        move with { Dx = move.Dx is { } dx ? dx * target.Width : null, Dy = move.Dy is { } dy ? dy * target.Height : null };
+
+    static string FontClass(PlanElement e) => e.Font switch { "body" => "f-body", "figure" => "f-figure", _ => "f-heading" };
+
+    static PlanBox Box(LayoutBox b) => new(Math.Round(b.X, 1), Math.Round(b.Y, 1), Math.Round(b.Width, 1), Math.Round(b.Height, 1));
+
+    static bool Differs(LayoutBox a, LayoutBox b) =>
+        Math.Abs(a.X - b.X) > Moved || Math.Abs(a.Y - b.Y) > Moved || Math.Abs(a.Width - b.Width) > Moved || Math.Abs(a.Height - b.Height) > Moved;
+
+    static string N(double value) => Math.Round(value, 1).ToString(CultureInfo.InvariantCulture);
+
+    [GeneratedRegex(@"(-?\d+(?:\.\d+)?)px\b")]
+    private static partial Regex Pixels();
+
+    [GeneratedRegex(@"(?<![-\w])position\s*:", RegexOptions.IgnoreCase)]
+    private static partial Regex Position();
+}

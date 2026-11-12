@@ -12,6 +12,8 @@ public sealed class CompositionLoop(CompositionStage composer, ArtReviewStage re
     public async Task<LoopResult> RunAsync(SiteFacts facts, Brief brief, VideoScript script, RenderTarget target, string sourceRunId, string composeModel, string reviewModel,
         CreativeDirection? direction, string? reasoningEffort = "low", Action<string>? log = null)
     {
+        if (direction?.Layout is { Length: > 0 })
+            direction = await AdaptivePlan.SolveAsync(direction, target, Path.GetTempPath());
         var built = await composer.RunAsync(facts, brief, script, target, sourceRunId, composeModel, direction: direction, reasoningEffort: reasoningEffort);
         if (!built.Success)
         {

@@ -25,7 +25,7 @@ public sealed record PlanChange(double At, string What, PlanBox? Box = null, dou
 public sealed record PlanGap(double From, double To);
 
 public sealed record PlanElement(string Id, string What, string Purpose, string? Place, PlanMove Enter, PlanMove? Exit = null, List<PlanChange>? Changes = null, string? Text = null, string? Highlights = null,
-    PlanBox? Box = null, string? Role = null, string? Font = null, double? FontSize = null, int? MaxLines = null, int? Layer = null, List<PlanGap>? Gaps = null);
+    PlanBox? Box = null, string? Role = null, string? Font = null, double? FontSize = null, int? MaxLines = null, int? Layer = null, List<PlanGap>? Gaps = null, bool? Bleed = null, string? AttachTo = null);
 
 public sealed record StoryboardFrame(
     string StepId,
@@ -52,7 +52,8 @@ public sealed record CreativeDirection(
     List<StoryboardFrame> Storyboard,
     string? Rhythm = null,
     string? Structure = null,
-    List<PlanElement>? Elements = null);
+    List<PlanElement>? Elements = null,
+    string? Layout = null);
 
 public static partial class DeviceCatalog
 {
@@ -190,6 +191,10 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
             }
             if (check.Errors.Count > 0 || target is null || check.Value!.Elements is not { } elements)
                 return (check, false);
+            if (check.Value.Layout is { Length: > 0 } layout)
+                return await Adaptive(run, check, layout, target);
+            if (prompt.SchemaOr("direction") == "direction-beats-v9" && !PlanGeometry.Placed(elements))
+                return (check with { Errors = [Fail("plan.box", "/layout: write the layout CSS that places every element in each step where it is on screen")] }, false);
             if (prompt.Format == "json-text" && !PlanGeometry.Placed(elements))
                 return (check with { Errors = [.. elements.Select((e, k) => (e, k)).Where(x => x.e.Box is null).Select(x => Fail("plan.box", $"/elements/{x.k}/box: give the box x, y, w, h of #{x.e.Id} in px"))] }, false);
             if (!PlanGeometry.Placed(elements))
@@ -224,16 +229,39 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
             var errors = PlanGeometry.Check(elements, target, duration, layouts);
             if (errors.Count > 0)
                 return (check with { Errors = errors }, false);
+            return (await Claims(check, elements), true);
+        }
+
+        async Task<StageCheck<CreativeDirection>> Claims(StageCheck<CreativeDirection> check, IReadOnlyList<PlanElement> elements)
+        {
             var lines = script.Steps.Select(s => Verbatim.Normalize(s.ScreenText ?? "")).ToList();
             var contacts = Contacts(brief).Select(Verbatim.Normalize).ToList();
             var claims = elements.Select((e, k) => (e, k)).Where(x => x.e.Text is { } text && !lines.Any(l => l.Contains(Verbatim.Normalize(text))) && !contacts.Contains(Verbatim.Normalize(text))).ToList();
-            if (claims.Count > 0)
+            if (claims.Count == 0)
+                return check;
+            var failures = await new ClaimCheck(runner, prompts).FailuresAsync(new VideoScript("plan", [.. claims.Select(x => new ScriptStep(x.e.Id, "claim", x.e.Text!, "", [], null, 0, ""))]), FactCheck.FactsText(facts), BriefStage.SourceText(facts), judgeModel ?? model);
+            return failures.Count == 0 ? check : check with { Notes = [.. check.Notes ?? [], .. failures.Select(f => $"/elements/{claims[f.Index].k}/text: \"{f.Step.ScreenText}\" — {f.Claim.Reason}")] };
+        }
+
+        async Task<(StageCheck<CreativeDirection> Check, bool Reviewable)> Adaptive(Creoteca.Generation.Runs.RunStore.RunWriter run, StageCheck<CreativeDirection> check, string layout, Creoteca.Render.Capture.RenderTarget main)
+        {
+            var errors = AdaptivePlan.CssErrors(layout);
+            if (errors.Count > 0)
+                return (check with { Errors = errors }, false);
+            foreach (var format in Formats(main))
             {
-                var failures = await new ClaimCheck(runner, prompts).FailuresAsync(new VideoScript("plan", [.. claims.Select(x => new ScriptStep(x.e.Id, "claim", x.e.Text!, "", [], null, 0, ""))]), FactCheck.FactsText(facts), BriefStage.SourceText(facts), judgeModel ?? model);
-                if (failures.Count > 0)
-                    check = check with { Notes = [.. check.Notes ?? [], .. failures.Select(f => $"/elements/{claims[f.Index].k}/text: \"{f.Step.ScreenText}\" — {f.Claim.Reason}")] };
+                await using var session = await Creoteca.Render.Capture.PlayerSession.OpenCompositionAsync(new Creoteca.Render.Model.Composition(format.Format, format.Duration, "", "", "Creative.timeline(() => {});"), run.Directory, format);
+                var (placed, placeErrors) = await AdaptivePlan.PlaceAsync(session, check.Value!, format);
+                errors.AddRange(placeErrors);
+                if (placeErrors.Count > 0)
+                    continue;
+                var repaired = PlanGeometry.Repair(placed.Elements!, format, []);
+                errors.AddRange(PlanGeometry.Check(repaired, format, duration, new Dictionary<int, Creoteca.Render.Capture.TextLayout>()).Select(e => $"[{format.Format}] {e}"));
+                File.WriteAllText(Path.Combine(run.Directory, $"plan-{format.Format}.json"), JsonSerializer.Serialize(placed with { Elements = repaired }, PromptJson.Options));
             }
-            return (check, true);
+            if (errors.Count > 0)
+                return (check with { Errors = errors }, false);
+            return (await Claims(check, check.Value!.Elements!), false);
         }
     }
 
@@ -374,6 +402,13 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
 
     static int Words(VideoScript script, string stepId) => QualityRules.Words(script.Steps.FirstOrDefault(s => s.Id == stepId)?.ScreenText);
 
+    public static List<Creoteca.Render.Capture.RenderTarget> Formats(Creoteca.Render.Capture.RenderTarget main)
+    {
+        var other = main.Width >= 0.9 * main.Height ? "9x16" : "1x1";
+        var resolved = Creoteca.Render.Platforms.RenderTargets.Resolve(new Creoteca.Render.Model.Targets([main.Platform], [other], [main.Duration]), Creoteca.Render.Platforms.PlatformProfiles.Default).Targets;
+        return [main, .. resolved.Where(t => t.Format != main.Format)];
+    }
+
     static string Fail(string code, string message) => message;
 
     public const string DefaultFigureFont = "Unbounded";
@@ -440,7 +475,8 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
         new("plan.finale", $"последние {FinaleSeconds} с видны логотип сайта, если он есть, — отдельный элемент, what называет его id, — и каждый контакт из списка (сайт и телефон, если они есть): элемент с role contact, текст ровно как в списке; других контактов в ролике нет"),
         new("plan.logo", $"рамка логотипа не шире {MaxLogoScale} его ширины в пикселях: крупнее он мыльный"),
         new("plan.figure", "цена, сумма, процент и диапазон — отдельный элемент, text ровно как в списке фигур сайта, с единицей; пояснение — отдельным элементом; других цен и процентов в кадре нет"),
-        new("plan.box", "у каждого элемента есть рамка box: x, y, w, h в px кадра"),
+        new("plan.box", "у каждого элемента есть место в кадре: в адаптивном плане — слот в вёрстке layout в каждом шаге, где он виден"),
+        new("plan.layout", "вёрстка layout — CSS в долях кадра (cqw, cqh, %, em); px только для обводок до 8px; position не задаётся; текст помещается в maxLines в каждом формате"),
         .. target is null ? [] : Creoteca.Render.Validation.HardRules.Plan(target),
     ];
 

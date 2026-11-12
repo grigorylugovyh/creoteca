@@ -248,6 +248,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
             var errors = AdaptivePlan.CssErrors(layout);
             if (errors.Count > 0)
                 return (check with { Errors = errors }, false);
+            var laidOut = new List<(Creoteca.Render.Capture.RenderTarget Format, CreativeDirection Plan)>();
             foreach (var format in Formats(main))
             {
                 await using var session = await Creoteca.Render.Capture.PlayerSession.OpenCompositionAsync(new Creoteca.Render.Model.Composition(format.Format, format.Duration, "", "", "Creative.timeline(() => {});"), run.Directory, format);
@@ -258,10 +259,22 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
                 var repaired = PlanGeometry.Repair(placed.Elements!, format, []);
                 errors.AddRange(PlanGeometry.Check(repaired, format, duration, new Dictionary<int, Creoteca.Render.Capture.TextLayout>()).Select(e => $"[{format.Format}] {e}"));
                 File.WriteAllText(Path.Combine(run.Directory, $"plan-{format.Format}.json"), JsonSerializer.Serialize(placed with { Elements = repaired }, PromptJson.Options));
+                laidOut.Add((format, placed with { Elements = repaired }));
             }
             if (errors.Count > 0)
                 return (check with { Errors = errors }, false);
-            return (await Claims(check, check.Value!.Elements!), false);
+            check = await Claims(check, check.Value!.Elements!);
+            foreach (var (format, plan) in laidOut)
+            {
+                var sheet = await PlanWireframe.SheetAsync(plan, facts, format, Path.Combine(run.Directory, $"wireframe-{format.Format}"));
+                File.WriteAllBytes(Path.Combine(run.Directory, $"wireframe-{format.Format}.png"), sheet);
+                if (reviewModel is null)
+                    continue;
+                var review = await new PlanReviewStage(runner, prompts).RunAsync(sheet, ShotList(plan, script), format, sourceRunId, reviewModel);
+                if (review.Value is { } verdict)
+                    check = check with { Notes = [.. check.Notes ?? [], $"[{format.Format}] wireframe review {verdict.Score}/5: {verdict.Comment}", .. verdict.Fixes.Select(f => $"[{format.Format}] {f.Target}: {f.Problem} → {f.Fix}")] };
+            }
+            return (check, false);
         }
     }
 

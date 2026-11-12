@@ -23,7 +23,7 @@ return args.FirstOrDefault() switch
 {
     "render" when args.Length is 3 or 4 => await Render(args[1], args[2], args.Length > 3 ? args[3] : null),
     "models" => await Models(config),
-    "plan" when args.Length >= 2 => await Plan(args[1], Option(args, "--platform")),
+    "plan" when args.Length >= 2 => await Plan(args[1], Option(args, "--platform"), Option(args, "--format")),
     "lint-corpus" => await LintCorpusCommand(Option(args, "--since")),
     "attempts" => Attempts(Option(args, "--since")),
     "ingest" when args.Length >= 2 => await Ingest(config, args[1], Option(args, "--model"), Materials(args)),
@@ -56,18 +56,30 @@ static async Task<int> LintCorpusCommand(string? since)
     return 0;
 }
 
-static async Task<int> Plan(string directionRun, string? platform)
+static async Task<int> Plan(string directionRun, string? platform, string? format = null)
 {
     var runs = new RunStore(Path.Combine(WorkspaceRoot(), "runs"));
     var direction = runs.LoadOutput<CreativeDirection>(directionRun);
     Console.WriteLine(DirectionStage.ShotList(direction, runs.LoadInput<VideoScript>(directionRun, "script")));
     foreach (var note in runs.Load(directionRun).Attempts.LastOrDefault()?.Errors.Where(e => e.StartsWith("note: ")) ?? [])
         Console.WriteLine(note);
-    if (!PlanLayout.Placed(direction).Any())
-        return 0;
     var input = JsonDocument.Parse(File.ReadAllText(Path.Combine(runs.Root, directionRun, "input.json"))).RootElement;
     platform ??= input.TryGetProperty("target", out var saved) && saved.ValueKind == JsonValueKind.Object ? saved.GetProperty("platform").GetString() : "vk";
-    var target = RenderTargets.Resolve(new Creoteca.Render.Model.Targets([platform!], [runs.LoadInput<string>(directionRun, "format")], [runs.LoadInput<int>(directionRun, "duration")]), PlatformProfiles.Default).Targets.Single();
+    var adaptive = direction.Layout is { Length: > 0 };
+    var target = RenderTargets.Resolve(new Creoteca.Render.Model.Targets([platform!], [adaptive && format is not null ? format : runs.LoadInput<string>(directionRun, "format")], [runs.LoadInput<int>(directionRun, "duration")]), PlatformProfiles.Default).Targets.Single();
+    if (adaptive)
+    {
+        foreach (var frame in format is null ? DirectionStage.Formats(target) : [target])
+        {
+            var placed = await AdaptivePlan.SolveAsync(direction, frame, Path.GetTempPath());
+            var sheetFile = Path.Combine(runs.Root, directionRun, $"wireframe-{frame.Format}.png");
+            File.WriteAllBytes(sheetFile, await PlanWireframe.SheetAsync(placed, runs.LoadInput<SiteFacts>(directionRun, "facts"), frame, Path.Combine(runs.Root, directionRun, $"wireframe-{frame.Format}")));
+            Console.WriteLine($"wireframe {frame.Format} {sheetFile}");
+        }
+        return 0;
+    }
+    if (!PlanLayout.Placed(direction).Any())
+        return 0;
     var project = Path.Combine(runs.Root, directionRun, "wireframe");
     var sheet = await PlanWireframe.SheetAsync(direction, runs.LoadInput<SiteFacts>(directionRun, "facts"), target, project);
     var file = Path.Combine(runs.Root, directionRun, "wireframe.png");

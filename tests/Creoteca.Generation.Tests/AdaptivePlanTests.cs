@@ -72,11 +72,32 @@ public class AdaptivePlanTests
         }
         """)!.AsObject();
 
-    static async Task<(StageResult<CreativeDirection> Result, FakeChatClient Chat)> Run(params string[] replies)
+    static Task<(StageResult<CreativeDirection> Result, FakeChatClient Chat)> Run(params string[] replies) => Reviewed(null, replies);
+
+    static async Task<(StageResult<CreativeDirection> Result, FakeChatClient Chat)> Reviewed(string? reviewModel, params string[] replies)
     {
         var chat = new FakeChatClient(replies);
-        var stage = new DirectionStage(new StageRunner(new LlmClient(chat, Catalog), new RunStore(Path.Combine(Path.GetTempPath(), $"creoteca-runs-{Guid.NewGuid():N}"))), Prompts);
-        return (await stage.RunAsync(Facts with { Url = "" }, Brief, Script, "1x1", "run-script", Model, target: Square), chat);
+        Runs = new RunStore(Path.Combine(Path.GetTempPath(), $"creoteca-runs-{Guid.NewGuid():N}"));
+        var stage = new DirectionStage(new StageRunner(new LlmClient(chat, Catalog), Runs), Prompts);
+        return (await stage.RunAsync(Facts with { Url = "" }, Brief, Script, "1x1", "run-script", Model, target: Square, reviewModel: reviewModel), chat);
+    }
+
+    static RunStore Runs = null!;
+
+    static string Review(string comment) => $$"""{ "score": 3, "comment": "{{comment}}", "fixes": [{ "target": "#price", "problem": "мелко", "fix": "крупнее" }] }""";
+
+    [Fact]
+    public async Task EachFormatGetsAWireframeAndAReview()
+    {
+        var (result, chat) = await Reviewed(Model, Adaptive().ToJsonString(), Review("квадрат"), Review("вертикаль"));
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Equal(3, chat.Calls.Count);
+        var run = Path.Combine(Runs.Root, result.RunId);
+        Assert.True(File.Exists(Path.Combine(run, "wireframe-1x1.png")));
+        Assert.True(File.Exists(Path.Combine(run, "wireframe-9x16.png")));
+        Assert.Contains(result.Warnings!, w => w.StartsWith("[1x1] wireframe review 3/5: квадрат"));
+        Assert.Contains(result.Warnings!, w => w.StartsWith("[9x16] wireframe review 3/5: вертикаль"));
     }
 
     [Fact]

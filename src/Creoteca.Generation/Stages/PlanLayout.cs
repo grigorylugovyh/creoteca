@@ -7,6 +7,7 @@ namespace Creoteca.Generation.Stages;
 public static class PlanLayout
 {
     const double Tolerance = 2;
+    const double TextSlack = 1;
 
     public static IReadOnlyList<PlanElement> Placed(CreativeDirection? direction) =>
         direction?.Elements is { } elements ? [.. elements.Where(e => e.Box is not null)] : [];
@@ -17,7 +18,7 @@ public static class PlanLayout
         foreach (var e in Placed(direction))
         {
             var box = e.Box!;
-            css.Append($"[data-id=\"{e.Id}\"] {{ position: absolute !important; left: {N(box.X)}px !important; top: {N(box.Y)}px !important; width: {N(box.W)}px !important; height: {N(box.H)}px !important; margin: 0 !important; box-sizing: border-box !important; z-index: {e.Layer ?? 0} !important;");
+            css.Append($"[data-id=\"{e.Id}\"] {{ position: absolute !important; left: {N(box.X)}px !important; top: {N(box.Y)}px !important; width: {N(e.Text is null ? box.W : box.W + TextSlack)}px !important; height: {N(box.H)}px !important; margin: 0 !important; box-sizing: border-box !important; z-index: {e.Layer ?? 0} !important;");
             if (e is { Text: not null, FontSize: > 0 })
             {
                 css.Append($" padding: 0 !important; font-family: \"{PlanGeometry.Family(e, direction!.Fonts)}\", sans-serif !important; font-weight: {PlanGeometry.Weight(e)} !important; font-size: {N(e.FontSize!.Value)}px !important; line-height: {N(PlanGeometry.LineHeight)} !important; letter-spacing: normal !important;");

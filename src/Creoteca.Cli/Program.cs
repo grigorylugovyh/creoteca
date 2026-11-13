@@ -383,9 +383,9 @@ static async Task<int> RenderComposition(string compositionArg, string outputArg
     var composition = Composition.Parse(json);
     var profiles = PlatformProfiles.Default;
     var target = RenderTargets.Resolve(new Creoteca.Render.Model.Targets([platform], [format ?? composition.Format], [composition.Duration]), profiles).Targets.Single();
-    if (target.Format != composition.Format)
+    var project = Path.GetDirectoryName(compositionPath)!;
+    if (target.Format != composition.Format || AdaptiveComposition.Exists(project))
     {
-        var project = Path.GetDirectoryName(compositionPath)!;
         if (!AdaptiveComposition.Exists(project))
         {
             Console.Error.WriteLine($"{compositionPath} is built for {composition.Format} only; another format needs an adaptive plan");

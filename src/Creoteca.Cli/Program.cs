@@ -1,4 +1,4 @@
-﻿using Creoteca.Generation.Ingest;
+using Creoteca.Generation.Ingest;
 using Creoteca.Generation.Llm;
 using Creoteca.Generation.Models;
 using Creoteca.Generation.Prompts;
@@ -157,7 +157,7 @@ static async Task<int> Creative(IConfiguration config, string[] args, string sta
         case "direct":
         {
             var concept = runs.LoadInput<Concept>(sourceRun, "concept");
-            var format = Option(args, "--format") ?? "9x16";
+            var format = Option(args, "--format") ?? "1x1";
             var duration = int.Parse(durationArg ?? runs.LoadInput<int>(sourceRun, "targetDuration").ToString());
             var target = RenderTargets.Resolve(new Creoteca.Render.Model.Targets([Option(args, "--platform") ?? "vk"], [format], [duration]), PlatformProfiles.Default).Targets.Single();
             var r = await new DirectionStage(runner, prompts).RunAsync(
@@ -177,7 +177,7 @@ static async Task<int> Creative(IConfiguration config, string[] args, string sta
             var facts = runs.LoadInput<SiteFacts>(sourceRun, "facts");
             var brief = runs.LoadInput<Brief>(sourceRun, "brief");
             var duration = int.Parse(durationArg ?? runs.LoadInput<int>(scriptRun, "targetDuration").ToString());
-            var format = fromDirection ? runs.LoadInput<string>(sourceRun, "format") : Option(args, "--format") ?? "9x16";
+            var format = fromDirection ? runs.LoadInput<string>(sourceRun, "format") : Option(args, "--format") ?? "1x1";
             var target = RenderTargets.Resolve(new Creoteca.Render.Model.Targets([Option(args, "--platform") ?? "vk"], [format], [duration]), PlatformProfiles.Default).Targets.Single();
             var composer = new CompositionStage(runner, prompts);
             var composeModel = model ?? stageModels[CompositionStage.StageName];
@@ -330,7 +330,7 @@ static int Usage()
     Console.Error.WriteLine("  creoteca scene-plan <script-run> [--platforms yandex-direct,vk] [--formats 1x1,9x16] [--duration 15,30] [--model id]");
     Console.Error.WriteLine("  creoteca review <script-run> [--model id]");
     Console.Error.WriteLine("  creoteca illustrate <scene-plan-run> [--model id]");
-    Console.Error.WriteLine("  creoteca direct <script-run> [--platform vk] [--format 9x16] [--no-review] [--wishes text] [--model id]");
+    Console.Error.WriteLine("  creoteca direct <script-run> [--platform vk] [--format 1x1] [--no-review] [--wishes text] [--model id]");
     Console.Error.WriteLine("  creoteca plan <direction-run>");
     Console.Error.WriteLine("  creoteca lint-corpus [--since 20261101]");
     Console.Error.WriteLine("  creoteca compose <direction-run | script-run> [--platform vk] [--duration 15] [--model id] [--review-model id] [--reasoning none|low|medium|default] [--no-review]");
@@ -391,7 +391,9 @@ static async Task<int> RenderComposition(string compositionArg, string outputArg
             Console.Error.WriteLine($"{compositionPath} is built for {composition.Format} only; another format needs an adaptive plan");
             return 2;
         }
-        composition = await AdaptiveComposition.ForFormatAsync(project, target);
+        (composition, var layoutErrors) = await AdaptiveComposition.ForFormatAsync(project, target);
+        foreach (var error in layoutErrors)
+            Console.WriteLine($"warning: {error}");
         json = composition.ToJson();
         File.WriteAllText(Path.Combine(project, $"composition-{target.Format}.json"), json);
     }

@@ -403,6 +403,21 @@ public class CompositionStageTests
     }
 
     [Fact]
+    public async Task LayingOutAnotherFormatReportsWhatDoesNotFitThere()
+    {
+        var chat = new FakeChatClient(TagReply("...ctx.to('tag', 'step-2'), transformOrigin: '0 0'"));
+        var (stage, _) = Create(chat);
+        var built = await stage.RunAsync(Facts, Brief, Script, Target, "run-direction", Model, direction: AdaptiveTag());
+        var file = Path.Combine(built.Value!.ProjectDirectory, AdaptiveComposition.FileName);
+        File.WriteAllText(file, File.ReadAllText(file).Replace("font-size: 5cqw;", "font-size: 5cqw; } @container frame (aspect-ratio > 0.9) { [data-slot=\\u0022tag\\u0022] { font-size: 2cqw; }"));
+        var square = RenderTargets.Resolve(new Targets(["vk"], ["1x1"], [15]), PlatformProfiles.Load(Repo.Path("platforms"))).Targets.Single();
+
+        var (_, errors) = await AdaptiveComposition.ForFormatAsync(built.Value.ProjectDirectory, square);
+
+        Assert.Contains(errors, e => e.Contains("#tag") && e.Contains("fontSize"));
+    }
+
+    [Fact]
     public async Task OneAdaptiveCompositionIsLaidOutForAnotherFormatWithoutAModel()
     {
         var chat = new FakeChatClient(TagReply("...ctx.to('tag', 'step-2'), transformOrigin: '0 0'"));
@@ -410,8 +425,9 @@ public class CompositionStageTests
         var built = await stage.RunAsync(Facts, Brief, Script, Target, "run-direction", Model, direction: AdaptiveTag());
         var square = RenderTargets.Resolve(new Targets(["vk"], ["1x1"], [15]), PlatformProfiles.Load(Repo.Path("platforms"))).Targets.Single();
 
-        var composition = await AdaptiveComposition.ForFormatAsync(built.Value!.ProjectDirectory, square);
+        var (composition, errors) = await AdaptiveComposition.ForFormatAsync(built.Value!.ProjectDirectory, square);
 
+        Assert.Empty(errors);
         Assert.Equal("1x1", composition.Format);
         Assert.Equal(built.Value.Composition.Js, composition.Js);
         Assert.Equal(built.Value.Composition.Html, composition.Html);

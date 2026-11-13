@@ -270,6 +270,16 @@ public class PlanGeometryTests
     }
 
     [Fact]
+    public async Task ArtDirectorDesignsForTheSquareWithLittleTextPerStep()
+    {
+        var (_, chat) = await Run(Placed().ToJsonString());
+
+        var prompt = chat.Calls[0].Messages[0].Text!;
+        Assert.Contains("основной кадр — квадрат 1:1", prompt);
+        Assert.Contains("не больше трёх надписей", prompt);
+    }
+
+    [Fact]
     public async Task GoodWireframeReviewKeepsThePlan()
     {
         var (result, chat) = await Reviewed(Judge, Placed().ToJsonString(), PlanReview(5), PlanReview(5));

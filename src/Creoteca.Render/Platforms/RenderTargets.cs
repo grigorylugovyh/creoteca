@@ -23,10 +23,13 @@ public static class RenderTargets
                 continue;
             }
             plan.Targets.Add(new(platform, format, formatProfile!.Output.Width, formatProfile.Output.Height,
-                profile!.Output.Fps, duration, profile.Output.VideoBitrateKbps, profile.Output.AudioBitrateKbps, profile.Output.AudioSampleRateHz, formatProfile.SafeInsets()));
+                profile!.Output.Fps, duration, profile.Output.VideoBitrateKbps, profile.Output.AudioBitrateKbps, profile.Output.AudioSampleRateHz, WithMargin(formatProfile.SafeInsets())));
         }
         return plan;
     }
+
+    static Insets WithMargin(Insets zone) =>
+        zone with { Left = Math.Max(zone.Left, Validation.HardRules.TextSideMargin), Right = Math.Max(zone.Right, Validation.HardRules.TextSideMargin) };
 
     static string? Reject(string platform, string format, int duration, PlatformProfiles profiles, out PlatformProfile? profile, out FormatProfile? formatProfile)
     {

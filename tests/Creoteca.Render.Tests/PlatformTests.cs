@@ -71,6 +71,19 @@ public class PlatformTests
     }
 
     [Fact]
+    public void TextKeepsADesignMarginFromTheSidesOnTopOfThePlatformZone()
+    {
+        var plan = RenderTargets.Resolve(TargetsOf(["vk", "yandex-direct"], ["1x1", "9x16"], [15]), Profiles);
+
+        var square = plan.Targets.Single(t => t.Platform == "vk" && t.Format == "1x1").SafeInsets;
+        Assert.Equal((0.1, 0.1, 0.15, 0.25), (square.Left, square.Right, square.Top, square.Bottom));
+        var tall = plan.Targets.Single(t => t.Platform == "vk" && t.Format == "9x16").SafeInsets;
+        Assert.Equal((0.1, 0.2), (tall.Left, tall.Right));
+        Assert.All(plan.Targets, t => Assert.True(t.SafeInsets.Left >= 0.1 && t.SafeInsets.Right >= 0.1));
+        Assert.Equal(0, Profiles.Get("vk").Formats["1x1"].SafeInsets().Left);
+    }
+
+    [Fact]
     public void MediaMatchingProfilePasses()
     {
         var target = RenderTargets.Resolve(TargetsOf(["vk"], ["1x1"], [15]), Profiles).Targets[0];

@@ -266,7 +266,7 @@ public class PlanGeometryTests
 
         var prompt = chat.Calls[0].Messages[0].Text!;
         Assert.Contains(".safe в 9x16 — 70cqw × 60cqh", prompt);
-        Assert.Contains(".safe в 1x1 — 100cqw × 60cqh", prompt);
+        Assert.Contains(".safe в 1x1 — 80cqw × 60cqh", prompt);
     }
 
     [Fact]

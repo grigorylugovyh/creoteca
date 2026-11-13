@@ -20,6 +20,7 @@ public static class HardRules
     public const double FinaleSeconds = 2;
     public const double CoverSeconds = 0.5;
     public const double EasePeak = 2;
+    public const double TextSideMargin = 0.1;
 
     public static readonly IReadOnlySet<string> Breakage = new HashSet<string> { "composition.error", "composition.stray", "composition.network", "composition.format", "text.id" };
 

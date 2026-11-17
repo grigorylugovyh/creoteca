@@ -76,10 +76,10 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .reel video { width: 100%; height: 100%; object-fit: cover; }
 .reel.r1 { width: 230px; aspect-ratio: 9/16; left: 0; top: 70px; transform: rotate(-4deg); }
 .reel.r2 { width: 250px; aspect-ratio: 9/16; left: 32%; top: 0; z-index: 2; }
-.reel.r3 { width: 220px; aspect-ratio: 1/1; right: 0; top: 260px; transform: rotate(4deg); }
+.reel.r3 { width: 220px; aspect-ratio: 1/1; right: 0; top: 20px; z-index: 3; transform: rotate(4deg); }
 .chip { position: absolute; z-index: 3; background: #fff; color: var(--ink); font-size: 13px; font-weight: 600; border-radius: 999px; padding: 8px 14px; box-shadow: 0 10px 24px rgba(0,0,0,.3); }
 .chip.c1 { left: 4%; top: 18px; }
-.chip.c2 { right: 2%; top: 190px; }
+.chip.c2 { right: 2%; top: 262px; }
 .chip.c3 { left: 26%; bottom: 10px; }
 
 /* pains */
@@ -97,6 +97,8 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .compare .c.new::before { content: "✓"; background: #4ade80; color: var(--ink); }
 .bridge { margin-top: 22px; font-size: 18px; color: var(--muted); }
 .bridge strong { color: var(--ink); font-weight: 600; }
+.with { margin-top: 20px; display: inline-flex; align-items: center; gap: 12px; background: var(--ink); color: #fff; border-radius: var(--r-md); padding: 16px 22px; font-size: 19px; font-weight: 600; line-height: 1.3; }
+.with::before { content: "✓"; flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: #4ade80; color: var(--ink); font-size: 14px; font-weight: 700; }
 
 /* benefits */
 .benefits .head { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; align-items: end; margin-bottom: 48px; }
@@ -110,19 +112,7 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 /* product: how it works */
 .how { background: var(--soft); }
 .how .head { margin-bottom: 40px; }
-.stepper { display: grid; grid-template-columns: 340px 1fr; gap: 24px; }
-.steps { display: flex; flex-direction: column; gap: 8px; }
-.step { text-align: left; border-radius: var(--r-md); padding: 18px 20px; display: grid; grid-template-columns: 36px 1fr; gap: 4px 12px; transition: background .15s; }
-.step .n { grid-row: span 2; width: 36px; height: 36px; border-radius: 50%; background: #fff; display: grid; place-items: center; font-weight: 600; font-size: 15px; }
-.step .t { font-weight: 600; font-size: 18px; }
-.step .d { font-size: 14px; color: var(--muted); display: none; }
-.step[aria-selected="true"] { background: #fff; box-shadow: 0 6px 20px rgba(22,22,26,.06); }
-.step[aria-selected="true"] .n { background: var(--ink); color: #fff; }
-.step[aria-selected="true"] .d { display: block; }
-.step:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
 .stage { background: #fff; border-radius: var(--r-lg); padding: 28px; min-height: 560px; position: relative; overflow: hidden; }
-.screen { display: none; animation: rise .35s ease; }
-.screen.on { display: block; }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 .app-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 22px; font-size: 13px; color: var(--muted); }
 .app-bar i { width: 10px; height: 10px; border-radius: 50%; background: var(--line); display: inline-block; }
@@ -234,7 +224,9 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .price-table small { display: block; color: var(--muted); font-size: 13px; }
 .price-table .zero { color: var(--green); }
 
-.faq { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 20px; margin-bottom: 72px; }
+.questions { padding-top: 0; }
+.questions h2 { margin-bottom: 32px; }
+.faq { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 20px; }
 .faq details { background: var(--soft); border-radius: var(--r-md); padding: 20px 24px; }
 .faq summary { font-weight: 600; cursor: pointer; list-style: none; display: flex; justify-content: space-between; gap: 16px; }
 .faq summary::after { content: "+"; font-size: 22px; line-height: 1; }
@@ -251,12 +243,6 @@ footer { padding: 40px 0 56px; color: var(--muted); font-size: 14px; }
 footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 
 .recap { margin-bottom: 40px; }
-.step { position: relative; overflow: hidden; }
-.step .bar { position: absolute; left: 20px; right: 20px; bottom: 8px; height: 3px; border-radius: 3px; background: var(--line); opacity: 0; }
-.stepper.auto .step[aria-selected="true"] .bar { opacity: 1; }
-.step .bar::after { content: ""; position: absolute; inset: 0; border-radius: 3px; background: var(--ink); transform: scaleX(0); transform-origin: left; }
-.step .bar.run::after { animation: fill var(--step-ms, 6000ms) linear forwards; }
-@keyframes fill { to { transform: scaleX(1); } }
 .terms { list-style: none; display: flex; flex-direction: column; gap: 10px; font-size: 18px; }
 .terms li { display: flex; gap: 12px; align-items: baseline; }
 .terms li::before { content: "✓"; color: var(--green); font-weight: 700; }
@@ -268,16 +254,19 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
 .cost .example b { color: var(--ink); }
 .features { padding: 48px 56px; }
 .features h2 { margin-bottom: 32px; }
+.slides { display: flex; flex-direction: column; gap: 20px; }
+.slide { display: grid; grid-template-columns: 300px 1fr; gap: 40px; align-items: center; }
+.slide-text { display: flex; flex-direction: column; gap: 10px; }
+.slide-text .n { font-size: 48px; font-weight: 300; letter-spacing: -0.04em; line-height: 1; color: var(--muted); font-variant-numeric: tabular-nums; }
+.slide-text h3 { font-size: 26px; font-weight: 600; }
+.slide-text p { color: var(--muted); font-size: 17px; }
+.slide .stage { min-height: 0; }
 @media (max-width: 1080px) {
+  .slide { grid-template-columns: 1fr; gap: 18px; }
   .hero .wrap, .pains .grid, .recap, .pricing-head, .final { grid-template-columns: 1fr; }
   .hero-reels { height: 480px; max-width: 560px; }
   .stats, .feat-grid { grid-template-columns: repeat(2, 1fr); }
   .gallery { grid-template-columns: repeat(3, 1fr); }
-  .stepper { grid-template-columns: 1fr; }
-  .steps { flex-direction: row; overflow-x: auto; padding-bottom: 4px; }
-  .step { flex: none; grid-template-columns: 30px auto; }
-  .step .n { width: 30px; height: 30px; grid-row: auto; }
-  .step .d { display: none !important; }
 }
 @media (max-width: 760px) {
   body { font-size: 16px; }
@@ -288,13 +277,14 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
   .hero-reels { height: 400px; }
   .reel.r1 { width: 150px; top: 60px; }
   .reel.r2 { width: 170px; left: 30%; }
-  .reel.r3 { width: 150px; top: 230px; }
-  .chip.c2 { top: 170px; }
+  .reel.r3 { width: 150px; top: 14px; }
+  .chip.c2 { top: 182px; }
   .compare .c { font-size: 14px; padding: 12px; gap: 8px; }
   .ticks, .faq, .concepts, .plan, .result, .edit, .found { grid-template-columns: 1fr; }
   .stats, .feat-grid, .packs { grid-template-columns: 1fr; }
   .gallery { grid-template-columns: repeat(2, 1fr); }
   .stage { padding: 18px; min-height: 0; }
+  .slide-text .n { font-size: 36px; }
   .result video { max-width: 260px; }
   .edit video { max-width: 200px; }
   .kv { grid-template-columns: 1fr; }
@@ -351,12 +341,12 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
 <section class="pains" aria-labelledby="pains-h">
   <div class="wrap grid">
     <div>
-      <p class="eyebrow">Как сейчас и как с Креотекой</p>
-      <h2 id="pains-h">Сейчас ролик для рекламы — это неделя с монтажёром</h2>
-      <p class="bridge">Без навыков монтажа или своего человека быстрее и дешевле не получается. <strong>С Креотекой те же ролики готовы за час.</strong></p>
+      <h2 id="pains-h">Сейчас ролик для рекламы — это неделя монтажа и согласований</h2>
+      <p class="bridge">Без навыков монтажа или своего человека быстрее и дешевле не получается.</p>
+      <p class="with">С Креотекой те же ролики готовы за час</p>
     </div>
     <div class="compare">
-      <div class="ch now">Сейчас, с монтажёром</div><div class="ch new">С Креотекой</div>
+      <div class="ch now">Без Креотеки</div><div class="ch new">С Креотекой</div>
       <div class="c now">Пишете ТЗ на несколько страниц</div><div class="c new">Вставляете ссылку на сайт</div>
       <div class="c now">Три-четыре круга правок, каждый — ещё день</div><div class="c new">Правите словами в чате или кликом в превью</div>
       <div class="c now">Каждый формат и длительность нарезают вручную</div><div class="c new">1:1 и 9:16, 15 и 30 секунд из одного концепта</div>
@@ -369,143 +359,122 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
   <div class="wrap">
     <div class="head">
       <p class="eyebrow">Как это работает</p>
-      <h2 id="how-h">От ссылки до файлов — шесть шагов, руками один</h2>
+      <h2 id="how-h">Сервис делает работу, вы выбираете лучший концепт</h2>
     </div>
-    <div class="stepper">
-      <div class="steps" role="tablist" aria-label="Шаги">
-        <button class="step" role="tab" aria-selected="true" aria-controls="s1" id="t1"><span class="n">1</span><span class="t">Ссылка на сайт</span><span class="d">Сервис открывает страницу и забирает тексты, офферы, цены с условиями, фото, логотип и цвета.</span></button>
-        <button class="step" role="tab" aria-selected="false" aria-controls="s2" id="t2" tabindex="-1"><span class="n">2</span><span class="t">Бриф таргетолога</span><span class="d">Сегменты покупателей, главный козырь, оффер с условиями слово в слово, хуки. Только факты с сайта.</span></button>
-        <button class="step" role="tab" aria-selected="false" aria-controls="s3" id="t3" tabindex="-1"><span class="n">3</span><span class="t">Три концепта</span><span class="d">Три разных проверенных рекламных формата, у каждого — три варианта хука для A/B-теста. Вы выбираете один.</span></button>
-        <button class="step" role="tab" aria-selected="false" aria-controls="s4" id="t4" tabindex="-1"><span class="n">4</span><span class="t">Сценарий и раскладка</span><span class="d">Арт-директор расставляет каждый элемент под формат и площадку, а код проверяет раскладку до сборки.</span></button>
-        <button class="step" role="tab" aria-selected="false" aria-controls="s5" id="t5" tabindex="-1"><span class="n">5</span><span class="t">Готовые ролики</span><span class="d">MP4 под Директ и VK. После рендера каждый файл проверяется по требованиям площадки.</span></button>
-        <button class="step" role="tab" aria-selected="false" aria-controls="s6" id="t6" tabindex="-1"><span class="n">6</span><span class="t">Правки</span><span class="d">Скажите словами, что поменять, или поправьте прямо в превью. Все версии сохраняются.</span></button>
-      </div>
-
-      <div class="stage">
-        <div class="screen on" id="s1" role="tabpanel" aria-labelledby="t1">
-          <div class="app-bar"><i></i><i></i><i></i><span>Новый проект</span></div>
-          <div class="url"><div>https://yasno-clean.ru</div><span class="btn btn-dark">Разобрать сайт</span></div>
-          <div class="found">
-            <div class="ok"><b>Оффер и цена</b>Уборка квартиры от 2 490 ₽</div>
-            <div class="ok"><b>Гарантия</b>Не понравится — переделаем бесплатно в течение 24 часов</div>
-            <div class="ok"><b>Скорость</b>Приберём за 3 часа</div>
-            <div class="ok"><b>Фирменные цвета</b><span class="swatches"><i style="background:#14382b"></i><i style="background:#dff3e8"></i><i style="background:#e8d9c4"></i></span></div>
-            <div class="ok"><b>Фото и видео</b><span class="photos"><img src="media/site-2.jpg" alt=""><img src="media/site-3.jpg" alt=""><img src="media/site-4.jpg" alt=""></span></div>
-            <div class="ok"><b>Логотип</b>Ясно</div>
-          </div>
-          <p class="foot" style="margin-top:20px;font-size:14px;color:var(--muted)">Подходит лендинг или страница товара: с карточки сервис берёт название, цену, старую цену, рейтинг и галерею.</p>
+    <div class="slides">
+      <article class="slide" aria-labelledby="slide-1">
+        <div class="slide-text"><span class="n">01</span><h3 id="slide-1">Ссылка на сайт</h3><p>Сервис открывает страницу и забирает тексты, офферы, цены с условиями, фото, логотип и цвета.</p></div>
+        <div class="stage">
+        <div class="app-bar"><i></i><i></i><i></i><span>Новый проект</span></div>
+        <div class="url"><div>https://yasno-clean.ru</div><span class="btn btn-dark">Разобрать сайт</span></div>
+        <div class="found">
+          <div class="ok"><b>Оффер и цена</b>Уборка квартиры от 2 490 ₽</div>
+          <div class="ok"><b>Гарантия</b>Не понравится — переделаем бесплатно в течение 24 часов</div>
+          <div class="ok"><b>Скорость</b>Приберём за 3 часа</div>
+          <div class="ok"><b>Фирменные цвета</b><span class="swatches"><i style="background:#14382b"></i><i style="background:#dff3e8"></i><i style="background:#e8d9c4"></i></span></div>
+          <div class="ok"><b>Фото и видео</b><span class="photos"><img src="media/site-2.jpg" alt=""><img src="media/site-3.jpg" alt=""><img src="media/site-4.jpg" alt=""></span></div>
+          <div class="ok"><b>Логотип</b>Ясно</div>
         </div>
-
-        <div class="screen" id="s2" role="tabpanel" aria-labelledby="t2">
-          <div class="app-bar"><i></i><i></i><i></i><span>Бриф · бесплатно</span></div>
-          <div class="kv">
-            <div>Основной сегмент</div><div>Работающие люди в квартире, которым некогда убираться</div>
-            <div>Главный козырь</div><div>Переделаем бесплатно, если не понравится <span class="tag g">сила 3 — надёжность</span></div>
-            <div>Аргументы</div><div><span class="tag">чисто за 3 часа</span><span class="tag">свои средства и техника</span><span class="tag">кухня, санузел, полы</span></div>
-            <div>Оффер</div><div>Уборка квартиры от 2 490 ₽ <span class="tag b">условие «от» — как на сайте</span></div>
-            <div>Хуки</div><div>«В квартире бардак? Приберём за 3 часа» · «Чисто за 3 часа — или переделаем»</div>
-            <div>Тон</div><div>Спокойный, бытовой, без восклицаний</div>
-          </div>
-          <p style="margin-top:18px;font-size:14px;color:var(--muted)">Каждая фраза сверяется с сайтом. Если формулировки нет на сайте — она не попадёт в ролик.</p>
+        <p class="foot" style="margin-top:20px;font-size:14px;color:var(--muted)">Подходит лендинг или страница товара: с карточки сервис берёт название, цену, старую цену, рейтинг и галерею.</p>
         </div>
-
-        <div class="screen" id="s3" role="tabpanel" aria-labelledby="t3">
-          <div class="app-bar"><i></i><i></i><i></i><span>Концепты</span></div>
-          <div class="concepts">
-            <div class="concept pick"><span class="tag b">Проблема → решение</span><h4>Бардак тает за 3 часа</h4><p>Главный предмет — полка: на ней хаос, потом порядок.</p><ul class="hooks"><li>В квартире бардак?</li><li>Нет сил на уборку?</li><li>Гости через 3 часа?</li></ul><span class="sel">✓ Выбран</span></div>
-            <div class="concept"><span class="tag">До / после</span><h4>Одна кухня, два кадра</h4><p>Шторка-разделитель открывает чистую кухню.</p><ul class="hooks"><li>Было — стало за 3 часа</li><li>Узнаёте свою кухню?</li><li>Минус 3 часа уборки</li></ul><span class="sel">Выбрать</span></div>
-            <div class="concept"><span class="tag">Раскрытие цены</span><h4>Сколько стоит выходной</h4><p>Счётчик часов сменяется ценой от 2 490 ₽.</p><ul class="hooks"><li>Выходной за 2 490 ₽</li><li>Ваше время дороже</li><li>Уборка от 2 490 ₽</li></ul><span class="sel">Выбрать</span></div>
-          </div>
-          <p style="margin-top:18px;font-size:14px;color:var(--muted)">Форматы из библиотеки: до/после, демонстрация, проблема → решение, 3 причины, мы против них, раскрытие цены, отзыв, распаковка, день с продуктом. В каждом ролик открывается сценой-хуком на 2–3 секунды.</p>
+      </article>
+      <article class="slide" aria-labelledby="slide-2">
+        <div class="slide-text"><span class="n">02</span><h3 id="slide-2">Бриф таргетолога</h3><p>Сегменты покупателей, главный козырь, оффер с условиями слово в слово, хуки. Только факты с сайта.</p></div>
+        <div class="stage">
+        <div class="app-bar"><i></i><i></i><i></i><span>Бриф · бесплатно</span></div>
+        <div class="kv">
+          <div>Основной сегмент</div><div>Работающие люди в квартире, которым некогда убираться</div>
+          <div>Главный козырь</div><div>Переделаем бесплатно, если не понравится <span class="tag g">сила 3 — надёжность</span></div>
+          <div>Аргументы</div><div><span class="tag">чисто за 3 часа</span><span class="tag">свои средства и техника</span><span class="tag">кухня, санузел, полы</span></div>
+          <div>Оффер</div><div>Уборка квартиры от 2 490 ₽ <span class="tag b">условие «от» — как на сайте</span></div>
+          <div>Хуки</div><div>«В квартире бардак? Приберём за 3 часа» · «Чисто за 3 часа — или переделаем»</div>
+          <div>Тон</div><div>Спокойный, бытовой, без восклицаний</div>
         </div>
-
-        <div class="screen" id="s4" role="tabpanel" aria-labelledby="t4">
-          <div class="app-bar"><i></i><i></i><i></i><span>Сценарий и раскладка · 1:1 · VK</span></div>
-          <div class="plan">
-            <div class="board">
-              <div class="beat"><span class="tm">0–2,5 с</span><span><b>Зацепить.</b> «В квартире бардак? Приберём за 3 часа» — на полке хаос</span></div>
-              <div class="beat"><span class="tm">2,5–5 с</span><span><b>Оффер.</b> «Уборка квартиры от 2 490 ₽»</span></div>
-              <div class="beat"><span class="tm">5–8 с</span><span><b>Доказать.</b> «Не понравится — переделаем бесплатно»</span></div>
-              <div class="beat"><span class="tm">8–11 с</span><span><b>Выгода.</b> Кухня, санузел, полы — линии рисуются</span></div>
-              <div class="beat"><span class="tm">11–15 с</span><span><b>Финал.</b> Бренд и цена с условием</span></div>
+        <p style="margin-top:18px;font-size:14px;color:var(--muted)">Каждая фраза сверяется с сайтом. Если формулировки нет на сайте — она не попадёт в ролик.</p>
+        </div>
+      </article>
+      <article class="slide" aria-labelledby="slide-3">
+        <div class="slide-text"><span class="n">03</span><h3 id="slide-3">Три концепта</h3><p>Три разных проверенных рекламных формата, у каждого — три варианта хука для A/B-теста. Вы выбираете один.</p></div>
+        <div class="stage">
+        <div class="app-bar"><i></i><i></i><i></i><span>Концепты</span></div>
+        <div class="concepts">
+          <div class="concept pick"><span class="tag b">Проблема → решение</span><h4>Бардак тает за 3 часа</h4><p>Главный предмет — полка: на ней хаос, потом порядок.</p><ul class="hooks"><li>В квартире бардак?</li><li>Нет сил на уборку?</li><li>Гости через 3 часа?</li></ul><span class="sel">✓ Выбран</span></div>
+          <div class="concept"><span class="tag">До / после</span><h4>Одна кухня, два кадра</h4><p>Шторка-разделитель открывает чистую кухню.</p><ul class="hooks"><li>Было — стало за 3 часа</li><li>Узнаёте свою кухню?</li><li>Минус 3 часа уборки</li></ul><span class="sel">Выбрать</span></div>
+          <div class="concept"><span class="tag">Раскрытие цены</span><h4>Сколько стоит выходной</h4><p>Счётчик часов сменяется ценой от 2 490 ₽.</p><ul class="hooks"><li>Выходной за 2 490 ₽</li><li>Ваше время дороже</li><li>Уборка от 2 490 ₽</li></ul><span class="sel">Выбрать</span></div>
+        </div>
+        <p style="margin-top:18px;font-size:14px;color:var(--muted)">Форматы из библиотеки: до/после, демонстрация, проблема → решение, 3 причины, мы против них, раскрытие цены, отзыв, распаковка, день с продуктом. В каждом ролик открывается сценой-хуком на 2–3 секунды.</p>
+        </div>
+      </article>
+      <article class="slide" aria-labelledby="slide-4">
+        <div class="slide-text"><span class="n">04</span><h3 id="slide-4">Сценарий и раскладка</h3><p>Арт-директор расставляет каждый элемент под формат и площадку, а код проверяет раскладку до сборки.</p></div>
+        <div class="stage">
+        <div class="app-bar"><i></i><i></i><i></i><span>Сценарий и раскладка · 1:1 · VK</span></div>
+        <div class="plan">
+          <div class="board">
+            <div class="beat"><span class="tm">0–2,5 с</span><span><b>Зацепить.</b> «В квартире бардак? Приберём за 3 часа» — на полке хаос</span></div>
+            <div class="beat"><span class="tm">2,5–5 с</span><span><b>Оффер.</b> «Уборка квартиры от 2 490 ₽»</span></div>
+            <div class="beat"><span class="tm">5–8 с</span><span><b>Доказать.</b> «Не понравится — переделаем бесплатно»</span></div>
+            <div class="beat"><span class="tm">8–11 с</span><span><b>Выгода.</b> Кухня, санузел, полы — линии рисуются</span></div>
+            <div class="beat"><span class="tm">11–15 с</span><span><b>Финал.</b> Бренд и цена с условием</span></div>
+          </div>
+          <div class="checks">
+            <h4>Проверка до сборки · 2 с</h4>
+            <ul>
+              <li>Текст в безопасной зоне VK</li>
+              <li>Кегль читается с телефона</li>
+              <li>Надписи не пересекаются</li>
+              <li>Каждая строка помещается в рамку</li>
+              <li class="fix">Переезд замедлен до лимита площадки</li>
+              <li>Без кнопок и курсоров в кадре</li>
+              <li>Цена в финале — с условием</li>
+            </ul>
+          </div>
+        </div>
+        <p style="margin-top:18px;font-size:14px;color:var(--muted)">Перед сборкой видно 12 кадров раскладки — можно поправить план до того, как платить за ролик.</p>
+        </div>
+      </article>
+      <article class="slide" aria-labelledby="slide-5">
+        <div class="slide-text"><span class="n">05</span><h3 id="slide-5">Готовые ролики</h3><p>MP4 под Директ и VK. После рендера каждый файл проверяется по требованиям площадки.</p></div>
+        <div class="stage">
+        <div class="app-bar"><i></i><i></i><i></i><span>Готово · 4 файла</span></div>
+        <div class="result">
+          <video muted loop playsinline preload="none" poster="media/cleaning.jpg" data-src="media/cleaning.mp4" aria-label="Пример ролика для клининга, формат 1:1"></video>
+          <div class="files">
+            <div class="file"><b>vk-1x1-30s.mp4</b><span>✓ VK Реклама</span></div>
+            <div class="file"><b>vk-9x16-30s.mp4</b><span>✓ VK Реклама</span></div>
+            <div class="file"><b>yandex-direct-1x1-15s.mp4</b><span>✓ Директ</span></div>
+            <div class="file"><b>yandex-direct-9x16-15s.mp4</b><span>✓ Директ</span></div>
+            <p style="font-size:14px;color:var(--muted);margin-top:8px">H.264 + AAC, разрешение, частота кадров, длительность и вес — по требованиям площадки. Загружаются в кабинет без пережатия.</p>
+          </div>
+        </div>
+        </div>
+      </article>
+      <article class="slide" aria-labelledby="slide-6">
+        <div class="slide-text"><span class="n">06</span><h3 id="slide-6">Правки</h3><p>Скажите словами, что поменять, или поправьте прямо в превью. Все версии сохраняются.</p></div>
+        <div class="stage">
+        <div class="app-bar"><i></i><i></i><i></i><span>Правки</span></div>
+        <div class="edit">
+          <video muted loop playsinline preload="none" poster="media/delivery.jpg" data-src="media/delivery.mp4" aria-label="Пример ролика доставки, формат 9:16"></video>
+          <div>
+            <div class="chat">
+              <div class="msg u">Замени скидку на 25%</div>
+              <div class="msg a">Готово: скидка изменена в двух сценах.<small>Списано 15 токенов · версия 4</small></div>
+              <div class="msg u">Убери сцену с доставкой</div>
+              <div class="msg a">Сцена убрана, остальные растянуты до 15 секунд.<small>Списано 15 токенов · версия 5</small></div>
             </div>
-            <div class="checks">
-              <h4>Проверка до сборки · 2 с</h4>
-              <ul>
-                <li>Текст в безопасной зоне VK</li>
-                <li>Кегль читается с телефона</li>
-                <li>Надписи не пересекаются</li>
-                <li>Каждая строка помещается в рамку</li>
-                <li class="fix">Переезд замедлен до лимита площадки</li>
-                <li>Без кнопок и курсоров в кадре</li>
-                <li>Цена в финале — с условием</li>
-              </ul>
+            <div class="versions"><span>v1</span><span>v2</span><span>v3</span><span>v4</span><span class="cur">v5 · текущая</span></div>
+            <div class="direct">
+              <div><b>Надпись</b>клик по тексту</div>
+              <div><b>Сдвинуть</b>перетащить мышью</div>
+              <div><b>Удалить</b>выбрать и убрать</div>
             </div>
-          </div>
-          <p style="margin-top:18px;font-size:14px;color:var(--muted)">Перед сборкой видно 12 кадров раскладки — можно поправить план до того, как платить за ролик.</p>
-        </div>
-
-        <div class="screen" id="s5" role="tabpanel" aria-labelledby="t5">
-          <div class="app-bar"><i></i><i></i><i></i><span>Готово · 4 файла</span></div>
-          <div class="result">
-            <video muted loop playsinline preload="none" poster="media/cleaning.jpg" data-src="media/cleaning.mp4" aria-label="Пример ролика для клининга, формат 1:1"></video>
-            <div class="files">
-              <div class="file"><b>vk-1x1-30s.mp4</b><span>✓ VK Реклама</span></div>
-              <div class="file"><b>vk-9x16-30s.mp4</b><span>✓ VK Реклама</span></div>
-              <div class="file"><b>yandex-direct-1x1-15s.mp4</b><span>✓ Директ</span></div>
-              <div class="file"><b>yandex-direct-9x16-15s.mp4</b><span>✓ Директ</span></div>
-              <p style="font-size:14px;color:var(--muted);margin-top:8px">H.264 + AAC, разрешение, частота кадров, длительность и вес — по требованиям площадки. Загружаются в кабинет без пережатия.</p>
-            </div>
+            <p style="margin-top:12px;font-size:14px;color:var(--muted)">Прямые правки в превью — бесплатно. Правки сохраняются, даже если пропала связь.</p>
           </div>
         </div>
-
-        <div class="screen" id="s6" role="tabpanel" aria-labelledby="t6">
-          <div class="app-bar"><i></i><i></i><i></i><span>Правки</span></div>
-          <div class="edit">
-            <video muted loop playsinline preload="none" poster="media/delivery.jpg" data-src="media/delivery.mp4" aria-label="Пример ролика доставки, формат 9:16"></video>
-            <div>
-              <div class="chat">
-                <div class="msg u">Замени скидку на 25%</div>
-                <div class="msg a">Готово: скидка изменена в двух сценах.<small>Списано 15 токенов · версия 4</small></div>
-                <div class="msg u">Убери сцену с доставкой</div>
-                <div class="msg a">Сцена убрана, остальные растянуты до 15 секунд.<small>Списано 15 токенов · версия 5</small></div>
-              </div>
-              <div class="versions"><span>v1</span><span>v2</span><span>v3</span><span>v4</span><span class="cur">v5 · текущая</span></div>
-              <div class="direct">
-                <div><b>Надпись</b>клик по тексту</div>
-                <div><b>Сдвинуть</b>перетащить мышью</div>
-                <div><b>Удалить</b>выбрать и убрать</div>
-              </div>
-              <p style="margin-top:12px;font-size:14px;color:var(--muted)">Прямые правки в превью — бесплатно. Правки сохраняются, даже если пропала связь.</p>
-            </div>
-          </div>
         </div>
-      </div>
+      </article>
     </div>
     <p class="foot">Руками вы делаете одно — <strong>выбираете концепт</strong>. Всё остальное сервис собирает сам и показывает до того, как списать токены.</p>
-  </div>
-</section>
-
-<section class="benefits" aria-labelledby="ben-h">
-  <div class="wrap">
-    <div class="recap">
-      <div>
-        <p class="eyebrow">Что вы получаете</p>
-        <h2 id="ben-h">Ролик за <em>1 час</em>, который площадка примет с первого раза</h2>
-      </div>
-      <div class="ticks">
-        <div class="tick">Файлы готовы к загрузке<small>Без пережатия и конвертеров</small></div>
-        <div class="tick">Формат и длительность в норме<small>1:1 и 9:16, 15 и 30 секунд</small></div>
-        <div class="tick">Соблюдены правила площадок<small>Без кнопок, курсоров и мелькания</small></div>
-        <div class="tick">Текст в сейфзонах<small>Интерфейс площадки ничего не закроет</small></div>
-      </div>
-    </div>
-    <div class="stats">
-      <div class="stat"><div class="num">1 час</div><p><strong>от ссылки до роликов</strong>Сценарий, раскладка и сборка идут без вашего участия</p><span class="was">неделя с монтажёром</span></div>
-      <div class="stat"><div class="num">0</div><p><strong>строк ТЗ</strong>Тексты, цены, фото, логотип и цвета сервис берёт с сайта</p><span class="was">ТЗ на три страницы</span></div>
-      <div class="stat"><div class="num">4</div><p><strong>файла из одного концепта</strong>1:1 и 9:16, 15 с для Директа и 30 с для VK</p><span class="was">дорезать каждый формат</span></div>
-      <div class="stat"><div class="num">0 ₽</div><p><strong>прямые правки</strong>Поменять надпись, сдвинуть или убрать элемент — бесплатно</p><span class="was">круг правок — ещё день</span></div>
-    </div>
   </div>
 </section>
 
@@ -578,15 +547,6 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
       <p class="example">Например, ролик 9:16 для Директа с тремя правками: 100 + 250 + 3 × 15 = <b>395 токенов</b>.</p>
     </div>
 
-    <div class="faq" id="faq">
-      <details><summary>Пройдёт ли ролик модерацию?</summary><p>Ролик собирается по требованиям площадок: текст в сейфзонах, без нарисованных кнопок и курсоров, без мелькания, цифры только с вашего сайта. После рендера файл проверяется по техническим требованиям Директа или VK. Решение о модерации всё равно принимает площадка.</p></details>
-      <details><summary>Что если концепт не понравится?</summary><p>Концептов три — выбираете тот, что ближе. Готовый ролик правите словами в чате или прямо в превью. Все версии хранятся, к любой можно вернуться.</p></details>
-      <details><summary>Сервис ничего не придумает про мой бизнес?</summary><p>Нет. Все факты берутся с вашего сайта, а каждая фраза сверяется с ним. Чего нет на сайте, того нет в кадре.</p></details>
-      <details><summary>Нужны ли свои фото и видео?</summary><p>Нет. Сервис берёт фото и видео с вашего сайта, а иллюстрации рисует векторно. Съёмки и стоки не нужны.</p></details>
-      <details><summary>Токены правда не сгорают?</summary><p>Да. Покупка разовая, срока у токенов нет, подписки нет.</p></details>
-      <details><summary>Почему «за 1 час»?</summary><p>Бриф и концепты готовы за минуты, раскладка проверяется кодом за секунды, а сборка и рендер идут без вашего участия. Время уходит в основном на ваш выбор и правки.</p></details>
-    </div>
-
     <div class="final">
       <div>
         <h2>Начните с бесплатного брифа по своему сайту</h2>
@@ -596,6 +556,21 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
         <a class="btn btn-primary js-start" href="#">Получить бриф бесплатно</a>
         <small>Без подписки и привязки карты</small>
       </div>
+    </div>
+  </div>
+</section>
+
+<section class="questions" id="faq" aria-labelledby="faq-h">
+  <div class="wrap">
+    <p class="eyebrow">Вопросы</p>
+    <h2 id="faq-h">Частые вопросы</h2>
+    <div class="faq">
+      <details><summary>Пройдёт ли ролик модерацию?</summary><p>Ролик собирается по требованиям площадок: текст в сейфзонах, без нарисованных кнопок и курсоров, без мелькания, цифры только с вашего сайта. После рендера файл проверяется по техническим требованиям Директа или VK. Решение о модерации всё равно принимает площадка.</p></details>
+      <details><summary>Что если концепт не понравится?</summary><p>Концептов три — выбираете тот, что ближе. Готовый ролик правите словами в чате или прямо в превью. Все версии хранятся, к любой можно вернуться.</p></details>
+      <details><summary>Сервис ничего не придумает про мой бизнес?</summary><p>Нет. Все факты берутся с вашего сайта, а каждая фраза сверяется с ним. Чего нет на сайте, того нет в кадре.</p></details>
+      <details><summary>Нужны ли свои фото и видео?</summary><p>Нет. Сервис берёт фото и видео с вашего сайта, а иллюстрации рисует векторно. Съёмки и стоки не нужны.</p></details>
+      <details><summary>Токены правда не сгорают?</summary><p>Да. Покупка разовая, срока у токенов нет, подписки нет.</p></details>
+      <details><summary>Почему «за 1 час»?</summary><p>Бриф и концепты готовы за минуты, раскладка проверяется кодом за секунды, а сборка и рендер идут без вашего участия. Время уходит в основном на ваш выбор и правки.</p></details>
     </div>
   </div>
 </section>
@@ -621,50 +596,6 @@ const io = new IntersectionObserver(entries => {
 }, { threshold: 0.25 });
 document.querySelectorAll('video[data-src]').forEach(v => io.observe(v));
 
-const tabs = [...document.querySelectorAll('.step')];
-const stepper = document.querySelector('.stepper');
-const STEP_MS = 6000;
-let current = 0, auto = true, timer = null, visible = false;
-function select(i) {
-  current = i;
-  tabs.forEach((t, k) => {
-    const on = k === i;
-    t.setAttribute('aria-selected', on);
-    t.tabIndex = on ? 0 : -1;
-    const panel = document.getElementById(t.getAttribute('aria-controls'));
-    panel.classList.toggle('on', on);
-    panel.querySelectorAll('video').forEach(v => { io.unobserve(v); if (on) io.observe(v); else v.pause(); });
-  });
-  const strip = tabs[i].parentElement;
-  if (strip.scrollWidth > strip.clientWidth) strip.scrollTo({ left: tabs[i].offsetLeft - strip.offsetLeft - 16, behavior: 'smooth' });
-  stepper.style.setProperty('--step-ms', STEP_MS + 'ms');
-  stepper.classList.toggle('auto', auto);
-  restart();
-}
-function restart() {
-  clearTimeout(timer);
-  const bar = tabs[current].querySelector('.bar');
-  tabs.forEach(t => t.querySelector('.bar').classList.remove('run'));
-  if (!auto || !visible) return;
-  void bar.offsetWidth;
-  bar.classList.add('run');
-  timer = setTimeout(() => select((current + 1) % tabs.length), STEP_MS);
-}
-function stopAuto() { auto = false; stepper.classList.remove('auto'); restart(); }
-tabs.forEach((t, i) => {
-  t.insertAdjacentHTML('beforeend', '<span class="bar" aria-hidden="true"></span>');
-  t.addEventListener('click', () => { stopAuto(); select(i); });
-  t.addEventListener('keydown', e => {
-    const d = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
-    if (!d) return;
-    e.preventDefault();
-    stopAuto();
-    const n = (i + d + tabs.length) % tabs.length;
-    select(n); tabs[n].focus();
-  });
-});
-new IntersectionObserver(([e]) => { visible = e.isIntersecting; restart(); }, { threshold: 0.1 }).observe(stepper);
-select(0);
 </script>
 </body>
 </html>

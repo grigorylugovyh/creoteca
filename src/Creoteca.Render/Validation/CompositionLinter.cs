@@ -8,6 +8,9 @@ public static class CompositionLinter
 {
     public const double Step = 0.25;
     const double MotionStep = 0.1;
+    const double HistoryStep = 1;
+    const int HistoryTolerance = 16;
+    const int HistoryPixels = 100;
     const int MotionWindow = 3;
     const double MaxSpeed = HardRules.MaxSpeed;
     const double MaxZoom = HardRules.MaxZoom;
@@ -44,7 +47,30 @@ public static class CompositionLinter
         errors.AddRange(Motion(await SampleBoxesAsync(session), session.Target));
         errors.InsertRange(0, (await session.RuntimeErrorsAsync()).Select(e => new ValidationError("js", e.Code, e.Message)));
         errors.AddRange(session.BlockedRequests.Distinct().Select(url => new ValidationError("html", "composition.network", $"{url} is outside the composition; use only assets from the catalog")));
+        errors.AddRange(await HistoryAsync(session));
         return errors;
+    }
+
+    public static async Task<List<ValidationError>> HistoryAsync(PlayerSession session)
+    {
+        var last = session.Target.Duration - 1.0 / session.Target.Fps;
+        var times = Enumerable.Range(0, (int)Math.Ceiling(last / HistoryStep) + 1).Select(i => Math.Min(i * HistoryStep, last)).Distinct().ToList();
+        var forward = new Dictionary<double, byte[]>();
+        foreach (var time in times)
+            forward[time] = await session.CaptureAsync(time);
+        var differs = new List<double>();
+        foreach (var time in times)
+            if (await session.DifferentPixelsAsync(forward[time], await session.CaptureAsync(time), HistoryTolerance) > HistoryPixels)
+                differs.Add(time);
+        foreach (var time in differs.ToList())
+        {
+            await session.CaptureAsync(Math.Max(0, time - HistoryStep));
+            if (await session.DifferentPixelsAsync(forward[time], await session.CaptureAsync(time), HistoryTolerance) <= HistoryPixels)
+                differs.Remove(time);
+        }
+        return differs.Count == 0
+            ? []
+            : [new("js", "composition.history", $"the frame at {string.Join(", ", differs.Order().Select(Seconds))} s differs depending on which frames were shown before it; the frame must depend only on the time: compute every state from tl time, performance.now() or Date.now() instead of accumulating it from frame to frame")];
     }
 
     static async Task<List<IReadOnlyList<ElementBox>>> SampleBoxesAsync(PlayerSession session)

@@ -19,12 +19,56 @@
     };
   }
 
+  const paint = window.requestAnimationFrame.bind(window);
+  const frames = new Map();
+  const timers = [];
+  let now = 0;
+  let lastId = 0;
+
+  function installClock() {
+    const epoch = Date.UTC(2026, 0, 1);
+    performance.now = () => now * 1000;
+    Date.now = () => epoch + now * 1000;
+    window.requestAnimationFrame = callback => { frames.set(++lastId, callback); return lastId; };
+    window.cancelAnimationFrame = id => { frames.delete(id); };
+    const schedule = (callback, ms, args, repeat) => {
+      const delay = Math.max(repeat ? 1 : 0, Number(ms) || 0);
+      timers.push({ id: ++lastId, at: now * 1000 + delay, every: repeat ? delay : 0, callback, args });
+      return lastId;
+    };
+    window.setTimeout = (callback, ms, ...args) => schedule(callback, ms, args, false);
+    window.setInterval = (callback, ms, ...args) => schedule(callback, ms, args, true);
+    window.clearTimeout = window.clearInterval = id => {
+      const index = timers.findIndex(timer => timer.id === id);
+      if (index >= 0) timers.splice(index, 1);
+    };
+  }
+
+  function run(callback, args) {
+    try { if (typeof callback === 'function') callback(...args); }
+    catch (e) { errors.push({ code: 'composition.error', message: `at ${now.toFixed(2)} s: ${e.message || String(e)}` }); }
+  }
+
+  function advance(seconds) {
+    now = seconds;
+    for (let fired = 0; fired < 100000; fired++) {
+      const due = timers.filter(timer => timer.at <= now * 1000).sort((a, b) => a.at - b.at)[0];
+      if (!due) break;
+      if (due.every) due.at += due.every;
+      else timers.splice(timers.indexOf(due), 1);
+      run(due.callback, due.args);
+    }
+    const pending = [...frames.values()];
+    frames.clear();
+    for (const callback of pending) run(callback, [now * 1000]);
+  }
+
   async function load(composition, target) {
     Math.random = seeded(1);
-    const frozen = Date.UTC(2026, 0, 1);
-    Date.now = () => frozen;
+    installClock();
     gsap.registerPlugin(SplitText, MorphSVGPlugin);
     gsap.globalTimeline.pause();
+    const zero = gsap.globalTimeline.time();
 
     const safe = {
       x0: target.width * target.safe.left,
@@ -82,11 +126,8 @@
     }
     master.set({}, {}, total);
 
-    const stray = gsap.globalTimeline.getChildren(false, true, true).filter(child => child !== master);
-    if (stray.length > 0) {
-      errors.push({ code: 'composition.stray', message: `${stray.length} animation(s) are outside tl; add every animation to the tl timeline` });
-      stray.forEach(child => child.pause(0));
-    }
+    for (const child of gsap.globalTimeline.getChildren(false, true, true).filter(child => child !== master))
+      master.add(child, Math.max(0, child.startTime() - zero - child.delay()));
     scrub(total);
     scrub(0);
     await seek(0);
@@ -106,12 +147,13 @@
 
   async function seek(seconds) {
     const t = Math.min(Math.max(seconds, 0), total);
+    advance(t);
     scrub(t);
     for (const animation of document.getAnimations()) {
       animation.pause();
       animation.currentTime = t * 1000;
     }
-    await new Promise(resolve => requestAnimationFrame(() => resolve()));
+    await new Promise(resolve => paint(() => resolve()));
   }
 
   function opacityOf(el, stage) {
@@ -243,6 +285,21 @@
       }
       return sum / count;
     });
+  }
+
+  async function differs(first, second, tolerance) {
+    const pixels = async png => {
+      const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(png), c => c.charCodeAt(0))], { type: 'image/png' }));
+      const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d', { willReadFrequently: true });
+      context.drawImage(bitmap, 0, 0);
+      return context.getImageData(0, 0, bitmap.width, bitmap.height).data;
+    };
+    const [a, b] = await Promise.all([pixels(first), pixels(second)]);
+    if (a.length !== b.length) return Infinity;
+    let count = 0;
+    for (let i = 0; i < a.length; i += 4)
+      if (Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2])) > tolerance) count++;
+    return count;
   }
 
   async function sheet(frames, labels, columns, width) {
@@ -534,7 +591,7 @@
     return boxes;
   }
 
-  window.__creoteca = { load, seek, inspect, placement, layout, rect, motion, shapes, boxes, hideText, measure, sheet, errors: () => errors };
+  window.__creoteca = { load, seek, inspect, placement, layout, rect, motion, shapes, boxes, hideText, measure, differs, sheet, errors: () => errors };
 
   window.addEventListener('message', async e => {
     if (e.source !== window.parent || !e.data || !['ping', 'load', 'seek'].includes(e.data.method)) return;

@@ -17,6 +17,20 @@ public class PlanWireframeTests
         [new SiteAsset("image-2", "image", "content", "assets/photo-greenhouse.jpg", "Оранжерея", 1600, 1200, null)],
         Repo.Path("fixtures/scenes"));
 
+    [Fact]
+    public void SheetShowsTheStartMiddleAndEndOfEachBeatAndEveryChange()
+    {
+        List<StoryboardFrame> beats = [new("hook", "", "", 0, 2.5), new("benefit", "", "", 2.5, 8), new("poster", "", "", 8, 15)];
+
+        Assert.Equal([0.5, 1.3, 2.4, 2.5, 3.0, 5.3, 7.9, 8.0, 8.5, 11.5, 14.9], PlanWireframe.Times(Target, beats));
+    }
+
+    [Fact]
+    public void SheetFallsBackToEvenFramesWithoutBeatTimes()
+    {
+        Assert.Equal(PlanWireframe.Times(Target), PlanWireframe.Times(Target, [new("hook", "", "")]));
+    }
+
     static readonly CreativeDirection Direction = new(
         "Лист зеленеет", "лист", "спокойно", new("#0F2A1F", "#F4F7F2", "#7BD389"), new("Manrope", "Inter"),
         "мягко", "лист у цены", [new("carry", "связь", "step-1")],

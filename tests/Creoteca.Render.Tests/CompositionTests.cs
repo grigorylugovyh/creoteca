@@ -144,6 +144,64 @@ public class CompositionTests
         Assert.Equal(small, errors.Any(e => e.Code == "text.small" && e.Path == "#kick"));
     }
 
+    const string HistoryCounter = "let n = 0; const tick = () => { n += 1; document.querySelector('.brand').textContent = 'Кадр ' + n; requestAnimationFrame(tick); }; requestAnimationFrame(tick);";
+
+    static Composition Probe(string js) => new("9x16", 15, "<div class=\"p\" data-id=\"p\">Проба</div>",
+        ".p { position: absolute; left: 200px; top: 600px; font-size: 60px; color: #fff; opacity: 0; }", "Creative.timeline(() => {});\n" + js);
+
+    public static TheoryData<string> TimeDriven => new()
+    {
+        "gsap.fromTo('.p', { opacity: 0 }, { opacity: 1, duration: 2, delay: 4, ease: 'none' });",
+        "const p = document.querySelector('.p'); const tick = () => { p.style.opacity = Math.min(1, Math.max(0, (performance.now() / 1000 - 4) / 2)); requestAnimationFrame(tick); }; requestAnimationFrame(tick);",
+        "const p = document.querySelector('.p'); const start = Date.now(); const tick = () => { p.style.opacity = Math.min(1, Math.max(0, ((Date.now() - start) / 1000 - 4) / 2)); requestAnimationFrame(tick); }; requestAnimationFrame(tick);",
+        "document.querySelector('.p').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 2000, delay: 4000, fill: 'both' });",
+    };
+
+    [Theory]
+    [MemberData(nameof(TimeDriven))]
+    public async Task AnimationOutsideTheTimelineFollowsTheFrameTime(string js)
+    {
+        await using var session = await Open(Probe(js));
+
+        foreach (var (time, opacity) in new[] { (5.0, 0.5), (3.0, 0.0), (7.0, 1.0), (5.0, 0.5) })
+        {
+            await session.SeekAsync(time);
+            Assert.Equal(opacity, await session.EvaluateAsync<double>("() => parseFloat(getComputedStyle(document.querySelector('.p')).opacity)"), 2);
+        }
+        Assert.Empty(await session.RuntimeErrorsAsync());
+    }
+
+    [Fact]
+    public async Task TimerFiresWhenTheFrameTimePassesIt()
+    {
+        await using var session = await Open(Probe("setTimeout(() => { document.querySelector('.p').style.opacity = '1'; }, 4000);"));
+
+        await session.SeekAsync(3);
+        Assert.Equal(0, await session.EvaluateAsync<double>("() => parseFloat(getComputedStyle(document.querySelector('.p')).opacity)"));
+        await session.SeekAsync(5);
+        Assert.Equal(1, await session.EvaluateAsync<double>("() => parseFloat(getComputedStyle(document.querySelector('.p')).opacity)"));
+    }
+
+    [Fact]
+    public async Task PureAnimationOutsideTheTimelinePassesTheHistoryCheck()
+    {
+        var sample = Sample();
+        var pure = sample with { Js = sample.Js + "\nconst tick = () => { document.querySelector('.brand').style.letterSpacing = (Math.floor(performance.now() / 1000) % 2) + 'px'; requestAnimationFrame(tick); }; requestAnimationFrame(tick);" };
+
+        Assert.DoesNotContain(await Lint(pure), e => e.Code == "composition.history");
+    }
+
+    [Fact]
+    public async Task ContactSheetCanZoomIntoARegion()
+    {
+        await using var session = await Open(Sample());
+
+        var sheet = await session.ContactSheetAsync([6.5], columns: 1, cellWidth: 400, crop: new Rect(108, 690, 400, 200));
+
+        using var image = SkiaSharp.SKBitmap.Decode(sheet);
+        Assert.Equal((400, 200), (image.Width, image.Height));
+    }
+
     [Fact]
     public async Task SampleCompositionPassesLinter()
     {
@@ -184,7 +242,7 @@ public class CompositionTests
     {
         { "", "", "throw new Error('boom');", "composition.error", "js" },
         { "", "", "Creative.timeline((tl) => { tl.to({}, { duration: 1, onUpdate() { throw new Error('late'); } }, 2); });", "composition.error", "js" },
-        { "", "", "gsap.to('.hook', { x: 50, duration: 1 });", "composition.stray", "js" },
+        { "", "", HistoryCounter, "composition.history", "js" },
         { "<img src=\"https://example.com/a.png\" alt=\"\">", "", "", "composition.network", "html" },
         { "<div class=\"loose\">Без идентификатора</div>", ".loose { left: 200px; top: 600px; font-size: 60px; }", "", "text.id", "html" },
         { "", ".brand { left: 20px; }", "", "safeZone.violation", "#brand" },

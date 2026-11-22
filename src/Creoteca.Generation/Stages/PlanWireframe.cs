@@ -70,11 +70,25 @@ public static partial class PlanWireframe
     {
         var composition = Build(direction, facts, target, project);
         await using var session = await PlayerSession.OpenCompositionAsync(composition, project, target);
-        return await session.ContactSheetAsync(Times(target), columns: 4, cellWidth: target.Width >= target.Height ? 360 : 270);
+        return await session.ContactSheetAsync(Times(target, direction.Storyboard), columns: 4, cellWidth: target.Width >= target.Height ? 360 : 270);
     }
 
     public static double[] Times(RenderTarget target) =>
         [.. Enumerable.Range(0, Frames).Select(i => Math.Round(i * (target.Duration - 0.5) / (Frames - 1), 1))];
+
+    public static double[] Times(RenderTarget target, IReadOnlyList<StoryboardFrame>? beats)
+    {
+        if (beats is not { Count: > 0 } || beats.Any(b => b.Start is null || b.End is null || b.End <= b.Start))
+            return Times(target);
+        var last = target.Duration - 1.0 / target.Fps;
+        var times = beats.SelectMany((b, i) =>
+        {
+            var (start, end) = (b.Start!.Value, b.End!.Value);
+            double[] inside = [start + Math.Min(0.5, (end - start) / 4), (start + end) / 2, end - 0.1];
+            return i < beats.Count - 1 ? [.. inside, end] : inside;
+        });
+        return [.. times.Select(t => Math.Round(Math.Min(Math.Max(t, 0), last), 1, MidpointRounding.AwayFromZero)).Distinct().Order()];
+    }
 
     static List<SiteAsset> Assets(PlanElement e, SiteFacts facts) =>
         [.. AssetRef().Matches($"{e.What} {e.Place}").Select(m => m.Value).Distinct().Select(id => facts.Assets.FirstOrDefault(a => a.Id == id && a.Kind == "image")).OfType<SiteAsset>()];

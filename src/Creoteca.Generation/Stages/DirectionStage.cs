@@ -223,7 +223,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
                 File.WriteAllBytes(Path.Combine(run.Directory, $"wireframe-{format.Format}.png"), sheet);
                 if (reviewModel is null)
                     continue;
-                var review = await new PlanReviewStage(runner, prompts).RunAsync(sheet, ShotList(plan, script), format, sourceRunId, reviewModel);
+                var review = await new PlanReviewStage(runner, prompts).RunAsync(sheet, ShotList(plan, script), format, sourceRunId, reviewModel, plan.Storyboard);
                 if (review.Value is { } verdict)
                     check = check with { Notes = [.. check.Notes ?? [], $"[{format.Format}] wireframe review {verdict.Score}/5: {verdict.Comment}", .. verdict.Fixes.Select(f => $"[{format.Format}] {f.Target}: {f.Problem} → {f.Fix}")] };
             }

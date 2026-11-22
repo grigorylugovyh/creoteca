@@ -91,11 +91,24 @@ public sealed partial class PlayerSession : IAsyncDisposable
         return luminance.Deserialize<double?[]>()!;
     }
 
-    public async Task<byte[]> ContactSheetAsync(IReadOnlyList<double> times, int columns, int cellWidth)
+    public Task<double> DifferentPixelsAsync(byte[] first, byte[] second, int tolerance) =>
+        first.AsSpan().SequenceEqual(second)
+            ? Task.FromResult(0d)
+            : page.EvaluateAsync<double>("([a, b, t]) => window.__creoteca.differs(a, b, t)", new object[] { Convert.ToBase64String(first), Convert.ToBase64String(second), tolerance });
+
+    public async Task<byte[]> ContactSheetAsync(IReadOnlyList<double> times, int columns, int cellWidth, Rect? crop = null)
     {
         var frames = new List<string>();
         foreach (var time in times)
-            frames.Add(Convert.ToBase64String(await CaptureAsync(time)));
+        {
+            await SeekAsync(time);
+            var png = await page.ScreenshotAsync(new()
+            {
+                Type = ScreenshotType.Png,
+                Clip = crop is null ? null : new() { X = (float)crop.X, Y = (float)crop.Y, Width = (float)crop.Width, Height = (float)crop.Height },
+            });
+            frames.Add(Convert.ToBase64String(png));
+        }
         var labels = times.Select(t => $"{t.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)} s").ToArray();
         var sheet = await page.EvaluateAsync<string>("([frames, labels, columns, width]) => window.__creoteca.sheet(frames, labels, columns, width)", new object[] { frames, labels, columns, cellWidth });
         return Convert.FromBase64String(sheet);

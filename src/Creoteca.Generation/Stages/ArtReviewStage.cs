@@ -29,7 +29,6 @@ public sealed class ArtReviewStage(StageRunner runner, PromptRegistry prompts)
 {
     public const string StageName = "ArtReview";
     public const double PassScore = 4.2;
-    public const int Frames = 12;
     public const int MaxFixes = 6;
     public static readonly string[] SignatureStatuses = ["done", "weak", "absent", "none"];
     public const int MaxOutputTokens = 16000;
@@ -37,7 +36,7 @@ public sealed class ArtReviewStage(StageRunner runner, PromptRegistry prompts)
     public async Task<StageResult<ArtReview>> RunAsync(Composition composition, string projectDirectory, RenderTarget target, VideoScript script, CreativeDirection? direction, string sourceRunId, string model, PromptTemplate? prompt = null)
     {
         prompt ??= prompts.Latest("art-review", "default");
-        var times = Enumerable.Range(0, Frames).Select(i => Math.Round(i * (target.Duration - 0.5) / (Frames - 1), 1)).ToArray();
+        var times = PlanWireframe.Times(target, direction?.Storyboard);
         byte[] sheet;
         MotionReport motion;
         await using (var session = await PlayerSession.OpenCompositionAsync(composition, projectDirectory, target))

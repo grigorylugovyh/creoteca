@@ -22,6 +22,7 @@ var config = new ConfigurationBuilder()
 return args.FirstOrDefault() switch
 {
     "render" when args.Length >= 3 => await Render(args[1], args[2], args.Length > 3 && !args[3].StartsWith("--") ? args[3] : null, Option(args, "--format")),
+    "sheet" when args.Length >= 2 => await Sheet(args[1], Option(args, "--platform") ?? "vk", Option(args, "--format"), Option(args, "--strip"), Option(args, "--crop")),
     "models" => await Models(config),
     "plan" when args.Length >= 2 => await Plan(args[1], Option(args, "--platform"), Option(args, "--format")),
     "lint-corpus" => await LintCorpusCommand(Option(args, "--since")),
@@ -53,6 +54,34 @@ static async Task<int> LintCorpusCommand(string? since)
         .Select(d => (Path.Combine(d, "project", "composition.json"), JsonDocument.Parse(File.ReadAllText(Path.Combine(d, "input.json"))).RootElement.GetProperty("target").GetProperty("platform").GetString() ?? "vk"))
         .ToList();
     Console.WriteLine(LintCorpus.Summary(await LintCorpus.LintAsync(compositions, PlatformProfiles.Default)));
+    return 0;
+}
+
+static async Task<int> Sheet(string compositionArg, string platform, string? format, string? strip, string? crop)
+{
+    var path = Path.GetFullPath(compositionArg);
+    var project = Path.GetDirectoryName(path)!;
+    var composition = Composition.Parse(File.ReadAllText(path));
+    var target = RenderTargets.Resolve(new Creoteca.Render.Model.Targets([platform], [format ?? composition.Format], [composition.Duration]), PlatformProfiles.Default).Targets.Single();
+    var adaptive = AdaptiveComposition.Exists(project);
+    if (adaptive)
+        composition = (await AdaptiveComposition.ForFormatAsync(project, target)).Composition;
+    double[] times;
+    if (strip?.Split(':') is [var from, var to])
+    {
+        var (start, end) = (double.Parse(from, System.Globalization.CultureInfo.InvariantCulture), double.Parse(to, System.Globalization.CultureInfo.InvariantCulture));
+        times = [.. Enumerable.Range(0, (int)Math.Round((end - start) * target.Fps) + 1).Select(i => start + (double)i / target.Fps)];
+    }
+    else
+        times = PlanWireframe.Times(target, adaptive ? AdaptiveComposition.Load(project).Direction.Storyboard : null);
+    var region = crop?.Split(',').Select(v => double.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray() is [var x, var y, var w, var h]
+        ? new Creoteca.Render.Capture.Rect(x, y, w, h)
+        : null;
+    await using var session = await Creoteca.Render.Capture.PlayerSession.OpenCompositionAsync(composition, project, target);
+    var cell = region is null ? (target.Width >= target.Height ? 360 : 270) : (int)Math.Min(region.Width, 480);
+    var file = Path.Combine(project, $"sheet-{target.Format}.png");
+    File.WriteAllBytes(file, await session.ContactSheetAsync(times, columns: 4, cellWidth: cell, crop: region));
+    Console.WriteLine($"{times.Length} frames {file}");
     return 0;
 }
 
@@ -322,6 +351,7 @@ static int Usage()
     Console.Error.WriteLine("Usage:");
     Console.Error.WriteLine("  creoteca render <document.json> <output-dir> [music-dir]");
     Console.Error.WriteLine("  creoteca render <composition.json> <output-dir> [platform]");
+    Console.Error.WriteLine("  creoteca sheet <composition.json> [--platform vk] [--format 9x16] [--strip 2:3] [--crop x,y,w,h]");
     Console.Error.WriteLine("  creoteca models");
     Console.Error.WriteLine("  creoteca ingest <url | snapshot-dir> [--materials file] [--model id]");
     Console.Error.WriteLine("  creoteca brief <ingest-run> [--segment segment-N] [--model id]");

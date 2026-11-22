@@ -22,7 +22,7 @@ public static class HardRules
     public const double EasePeak = 2;
     public const double TextSideMargin = 0.1;
 
-    public static readonly IReadOnlySet<string> Breakage = new HashSet<string> { "composition.error", "composition.stray", "composition.network", "composition.format", "text.id" };
+    public static readonly IReadOnlySet<string> Breakage = new HashSet<string> { "composition.error", "composition.history", "composition.network", "composition.format", "text.id" };
 
     public static double Px(double value, RenderTarget target) => value * target.Width / 1080;
 
@@ -49,7 +49,7 @@ public static class HardRules
         new("motion.zoom", $"масштаб в пике меняется не больше чем в {N1(Math.Exp(MaxZoom * 0.3))} раза за 0.3 с: с кривой power2.inOut — не больше чем в {N1(Math.Exp(MaxZoom / EasePeak))} раза за секунду в среднем"),
         new("composition.format", $"формат {target.Format}, кадр {target.Width}×{target.Height} px, длительность {N(target.Duration)} с"),
         new("composition.error", "код JS выполняется без ошибок на всём таймлайне, в том числе при перемотке в любую точку"),
-        new("composition.stray", "всё движение — в tl: никаких gsap.to вне tl, setTimeout, setInterval, requestAnimationFrame, CSS-анимаций и transition"),
+        new("composition.history", "кадр зависит только от времени: можно tl, gsap вне tl, CSS-анимации, WAAPI, requestAnimationFrame, performance.now, Date.now и таймеры — они идут по времени кадра; нельзя копить состояние от кадра к кадру (счётчик x += 1, физика по шагам): код снимает кадры двумя проходами вперёд и сравнивает их"),
         new("composition.network", "никаких запросов за пределы композиции: фото только из списка ассетов, без внешних ссылок, шрифтов и @import"),
         new("text.id", "каждый читаемый текст лежит внутри элемента с уникальным data-id"),
         new("text.covered", $"картинка, SVG или блок с фоном не лежит поверх текста дольше {N1(CoverSeconds)} с"),

@@ -16,9 +16,11 @@ public static class AdaptiveComposition
 
     public static bool Exists(string project) => File.Exists(Path.Combine(project, FileName));
 
+    public static AdaptiveSource Load(string project) => JsonReply.Parse<AdaptiveSource>(File.ReadAllText(Path.Combine(project, FileName))).Value!;
+
     public static async Task<(Composition Composition, List<string> Errors)> ForFormatAsync(string project, RenderTarget target)
     {
-        var source = JsonReply.Parse<AdaptiveSource>(File.ReadAllText(Path.Combine(project, FileName))).Value!;
+        var source = Load(project);
         var composition = Composition.Parse(File.ReadAllText(Path.Combine(project, "composition.json")));
         var frame = await AdaptivePlan.SolveAsync(source.Direction, target, project);
         var errors = PlanGeometry.Check(frame.Placed.Elements!, target, target.Duration).Select(e => $"[{target.Format}] {e}").ToList();

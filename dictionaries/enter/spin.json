@@ -1,0 +1,28 @@
+{
+  "what": "элемент вкручивается из небольшого поворота и масштаба.",
+  "when": "иконка, значок, логотип, печать «гарантия».",
+  "whenNot": "текст и фото.",
+  "duration": 0.8,
+  "ease": "power2.out",
+  "params": {
+    "angle": {
+      "type": "number",
+      "default": 60,
+      "min": -180,
+      "max": 180,
+      "description": "начальный поворот в градусах"
+    },
+    "from": {
+      "type": "number",
+      "default": 0.7,
+      "min": 0.5,
+      "max": 1,
+      "description": "начальный масштаб"
+    },
+    "fade": {
+      "type": "toggle",
+      "default": true,
+      "description": "проявляться во время поворота"
+    }
+  }
+}

@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using Creoteca.Generation.Ingest;
 using Creoteca.Generation.Llm;
 using Creoteca.Generation.Prompts;
+using Creoteca.Render.Dictionaries;
 
 namespace Creoteca.Generation.Stages;
 
@@ -89,9 +90,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
     public const double MinHookSeconds = 2;
     public const double MaxHookSeconds = 3;
 
-    public static readonly string[] Transitions = ["cut", "crossfade", "push", "zoom-through", "blur", "iris", "wipe", "blinds", "color-dip", "light-leak", "morph", "carry", "hold"];
-
-    public static readonly string[] Fonts = ["Inter", "Manrope", "Golos Text", "Onest", "Montserrat", "PT Serif", "Unbounded", "Oswald", "Comfortaa", "Cormorant Garamond", "Playfair Display"];
+    public static IReadOnlyList<string> Fonts => [.. Vocabularies.Default.Fonts.Select(f => f.Family)];
 
     public static string ShotList(CreativeDirection direction, VideoScript script)
     {
@@ -121,8 +120,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
     public async Task<StageResult<CreativeDirection>> RunAsync(SiteFacts facts, Brief brief, VideoScript script, string format, string sourceRunId, string model, PromptTemplate? prompt = null, int duration = 15, string? wishes = null, HeroObject? hero = null, string? adFormat = null, Creoteca.Render.Capture.RenderTarget? target = null, string? judgeModel = null, string? reviewModel = null)
     {
         prompt ??= prompts.Latest("direction", "default");
-        var devices = prompts.Latest("shared", "devices").Body;
-        var catalog = DeviceCatalog.Parse(devices);
+        var devices = Vocabularies.Default.Devices;
         var call = new StageCall(
             StageName,
             prompt,
@@ -136,9 +134,9 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
                 ["duration"] = duration.ToString(),
                 ["timing"] = string.Join("\n", script.Steps.Select(st => $"- {st.Id}: {Words(script, st.Id)} {WordForm(Words(script, st.Id))}, не меньше {Seconds(Needed(Words(script, st.Id)))} с"))
                     + $"\nСумма минимумов — {Seconds(script.Steps.Sum(st => Needed(Words(script, st.Id))))} с из {duration} с; остаток распредели между пиком и финалом.",
-                ["transitions"] = string.Join(", ", Transitions),
+                ["transitions"] = string.Join(", ", Vocabularies.Default.Transitions.Ids),
                 ["fonts"] = string.Join(", ", Fonts),
-                ["devices"] = devices,
+                ["devices"] = devices.Catalog(),
                 ["maxDevices"] = MaxDevices.ToString(),
                 ["wishes"] = string.IsNullOrWhiteSpace(wishes) ? "нет" : wishes,
                 ["assets"] = JsonSerializer.Serialize(facts.Assets.Where(x => x.Role != "logo").Select(x => new { x.Id, x.Kind, x.Description, x.Alt, x.Width, x.Height, x.Risk }), PromptJson.Options),
@@ -166,7 +164,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
             MaxOutputTokens: MaxOutputTokens);
         return await runner.RunAsync(call, async (run, reply) =>
         {
-            var check = Check(reply, script, catalog, duration, adFormat is not null);
+            var check = Check(reply, script, devices, duration, adFormat is not null);
             if (check.Errors.Count == 0 && check.Value!.Elements is { } planned && FigureErrors(planned, facts.Figures ?? []).Concat(FinaleErrors(planned, facts, brief, duration)).ToList() is { Count: > 0 } contentErrors)
                 return check with { Errors = contentErrors };
             if (check.Errors.Count == 0 && check.Value!.Elements is { } typed && facts.Figures is { Count: > 0 } siteFigures)
@@ -231,7 +229,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
         }
     }
 
-    static StageCheck<CreativeDirection> Check(string reply, VideoScript script, IReadOnlyDictionary<string, string> catalog, int duration, bool hookScene)
+    static StageCheck<CreativeDirection> Check(string reply, VideoScript script, Vocabulary catalog, int duration, bool hookScene)
     {
         var parsed = JsonReply.Parse<CreativeDirection>(reply);
         if (parsed.Error is not null)
@@ -264,8 +262,8 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
             errors.Add(Fail("plan.devices", $"/devices: choose 1–{MaxDevices} devices that strengthen the message, got {devices.Count}"));
         for (var i = 0; i < devices.Count; i++)
         {
-            if (!catalog.ContainsKey(devices[i].Id ?? ""))
-                errors.Add(Fail("plan.devices", $"/devices/{i}/id: \"{devices[i].Id}\" is not in the catalog, use one of: {string.Join(", ", catalog.Keys)}"));
+            if (catalog.Find(devices[i].Id) is null)
+                errors.Add(Fail("plan.devices", $"/devices/{i}/id: \"{devices[i].Id}\" is not in the catalog, use one of: {string.Join(", ", catalog.Ids)}"));
             if (!steps.Contains(devices[i].Step))
                 errors.Add(Fail("plan.devices", $"/devices/{i}/step: \"{devices[i].Step}\" is not a script step, use one of: {string.Join(", ", steps)}"));
         }

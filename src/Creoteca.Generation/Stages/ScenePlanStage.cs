@@ -36,16 +36,6 @@ public static class BlockGuide
         ["freeform"] = "Свободная композиция из слоёв. Только когда ни один блок выше не подходит к шагу сценария.",
     };
 
-    static readonly Dictionary<string, string> FontPairs = new()
-    {
-        ["modern"] = "Manrope + Inter: современный нейтральный",
-        ["bold"] = "Unbounded + Golos Text: яркий, крупные цифры и цены",
-        ["premium"] = "Cormorant Garamond + Inter: премиальный",
-        ["elegant"] = "Playfair Display + Manrope: элегантный",
-        ["promo"] = "Oswald + Montserrat: акции, ударные заголовки",
-        ["soft"] = "Comfortaa + Onest: мягкий, дружелюбный, детский",
-    };
-
     public static string Describe()
     {
         var text = new StringBuilder();
@@ -80,8 +70,8 @@ public static class BlockGuide
         text.AppendLine("- `easing`: linear | ease-in | ease-out | ease-in-out. Время в секундах от начала сцены.");
         text.AppendLine();
         text.AppendLine("## Пары шрифтов `fonts`");
-        foreach (var (id, description) in FontPairs)
-            text.AppendLine($"- `{id}` — {description}");
+        foreach (var pair in Creoteca.Render.Dictionaries.Vocabularies.Default.FontPairs.Entries)
+            text.AppendLine($"- `{pair.Id}` — {pair.Heading} + {pair.Body}: {pair.When}");
         text.AppendLine();
         text.AppendLine("## Иконки для `icon-list`");
         text.AppendLine(string.Join(", ", IconLibrary.Default.Names.Order()));

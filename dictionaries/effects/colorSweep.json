@@ -1,0 +1,28 @@
+{
+  "what": "цвет текста или заливки меняется через маску от краёв к центру.",
+  "when": "ключевое слово или цена получает акцентный цвет.",
+  "whenNot": "длинный текст; больше одной смены цвета в шаге.",
+  "duration": 0.8,
+  "ease": "none",
+  "params": {
+    "from": {
+      "type": "color",
+      "default": "#FFFFFF",
+      "description": "исходный цвет"
+    },
+    "to": {
+      "type": "color",
+      "default": "#FFD400",
+      "description": "цвет после смены"
+    },
+    "target": {
+      "type": "option",
+      "default": "text",
+      "options": [
+        "text",
+        "fill"
+      ],
+      "description": "что перекрашивать: текст или заливку блока"
+    }
+  }
+}

@@ -5,6 +5,7 @@ using Creoteca.Generation.Ingest;
 using Creoteca.Generation.Llm;
 using Creoteca.Generation.Prompts;
 using Creoteca.Generation.Runs;
+using Creoteca.Render.Dictionaries;
 using Creoteca.Render.Capture;
 using Creoteca.Render.Model;
 using Creoteca.Render.Validation;
@@ -62,8 +63,8 @@ public sealed partial class CompositionStage(StageRunner runner, PromptRegistry 
                 ["direction"] = direction is null ? "" : JsonSerializer.Serialize(direction, PromptJson.Options),
                 ["layout"] = frames is not null ? "/* раскладку под формат код вставит сам; рамки элементов — ctx.box(id, шаг) */" : PlanLayout.Css(direction) is { Length: > 0 } layout ? layout : "нет",
                 ["adaptive"] = frames is null ? "" : Adaptive(frames),
-                ["devices"] = direction is null ? "" : DeviceCatalog.Sections(prompts.Latest("shared", "devices").Body, direction.Devices.Select(d => d.Id)),
-                ["transitions"] = direction is null ? "" : DeviceCatalog.Sections(prompts.Latest("shared", "transitions").Body, direction.Storyboard.Select(f => f.TransitionType).OfType<string>()),
+                ["devices"] = direction is null ? "" : Vocabularies.Default.Devices.Catalog(direction.Devices.Select(d => d.Id)),
+                ["transitions"] = direction is null ? "" : Vocabularies.Default.Transitions.Catalog(direction.Storyboard.Select(f => f.TransitionType).OfType<string>()),
                 ["photos"] = photos.Count == 0 ? "нет" : string.Join("\n", photos.Select((a, i) => $"{i + 1}. {a.Id} ({AssetPath(a)}){(a.Backdrop == "white" ? ", белый фон" : "")}{(a.Description is null ? "" : $": {a.Description}")}")),
             },
             model,

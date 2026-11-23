@@ -109,12 +109,12 @@ public class DirectionStageTests
     [Fact]
     public void CatalogListsDevicesWithSections()
     {
-        var catalog = DeviceCatalog.Parse(Prompts.Latest("shared", "devices").Body);
+        var devices = Creoteca.Render.Dictionaries.Vocabularies.Default.Devices;
 
-        Assert.Contains("tape", catalog.Keys);
-        Assert.Contains("carry", catalog.Keys);
-        Assert.StartsWith("### tape", catalog["tape"]);
-        Assert.DoesNotContain("### carry", catalog["tape"]);
+        Assert.Contains("tape", devices.Ids);
+        Assert.Contains("carry", devices.Ids);
+        Assert.StartsWith("### tape", devices.Catalog(["tape"]));
+        Assert.DoesNotContain("### carry", devices.Catalog(["tape"]));
     }
 
     [Fact]
@@ -411,7 +411,7 @@ public class DirectionStageTests
     {
         var direction = JsonSerializer.Deserialize<CreativeDirection>(Valid().ToJsonString(), JsonReply.Options)!;
 
-        var sections = DeviceCatalog.Sections(Prompts.Latest("shared", "devices").Body, direction.Devices.Select(d => d.Id));
+        var sections = Creoteca.Render.Dictionaries.Vocabularies.Default.Devices.Catalog(direction.Devices.Select(d => d.Id));
 
         Assert.Contains("### carry", sections);
         Assert.Contains("### counter", sections);

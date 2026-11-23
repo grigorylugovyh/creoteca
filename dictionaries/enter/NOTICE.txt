@@ -1,0 +1,9 @@
+Entrance and exit presets in this folder are ported from VideoFlow 1.3.4
+(src/renderer-browser/transitions/presets.ts), licensed under the Apache License 2.0;
+the full license text is in LICENSE-VideoFlow.txt.
+
+Changes: the presets were rewritten from the VideoFlow layer-property model to pure functions
+of progress that return CSS translate, scale, rotate, opacity, filter, clip-path and letter-spacing;
+effects that need WebGL were replaced with CSS equivalents or left out; default values of
+overshootPop and spin were made calmer to keep within ad platform motion limits;
+wipeReveal takes a direction instead of an angle.

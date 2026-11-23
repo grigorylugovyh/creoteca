@@ -4,7 +4,7 @@ public sealed record PlayerFile(byte[] Bytes, string ContentType);
 
 public static class PlayerFiles
 {
-    static readonly HashSet<string> Names = ["player.html", "player.css", "player.js", "fonts.js", "composition.html", "composition.js", "vendor/gsap/gsap.min.js", "vendor/gsap/SplitText.min.js", "vendor/gsap/MorphSVGPlugin.min.js"];
+    static readonly HashSet<string> Names = ["player.html", "player.css", "player.js", "composition.html", "composition.js", "vendor/gsap/gsap.min.js", "vendor/gsap/SplitText.min.js", "vendor/gsap/MorphSVGPlugin.min.js"];
 
     static readonly Dictionary<string, string> ContentTypes = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -24,6 +24,10 @@ public static class PlayerFiles
 
     public static PlayerFile? Read(string name)
     {
+        if (name == "fonts.js")
+            return new PlayerFile(System.Text.Encoding.UTF8.GetBytes(Dictionaries.FontFaces.Script(Dictionaries.Vocabularies.Default.Fonts)), ContentTypeOf(name));
+        if (name == "dictionaries.js")
+            return new PlayerFile(System.Text.Encoding.UTF8.GetBytes(Dictionaries.Vocabularies.Default.RuntimeScript()), ContentTypeOf(name));
         if (!Names.Contains(name))
             return null;
         using var stream = typeof(PlayerFiles).Assembly.GetManifestResourceStream($"Creoteca.Render.Player.{name}");

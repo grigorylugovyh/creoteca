@@ -7,7 +7,86 @@
   window.addEventListener('error', e => errors.push({ code: 'composition.error', message: e.message || String(e.error) }));
   window.addEventListener('unhandledrejection', e => errors.push({ code: 'composition.error', message: String(e.reason) }));
 
-  window.Creative = { timeline(fn) { builders.push(fn); } };
+  const presets = { enter: {}, effect: {} };
+  const uses = new Map();
+  const frame = { width: 0, height: 0 };
+
+  window.Creative = {
+    timeline(fn) { builders.push(fn); },
+    preset(kind, id, defaults, fn) { presets[kind][id] = { ...defaults, fn }; },
+  };
+
+  function hash(text) {
+    let h = 2166136261;
+    for (const c of text) h = Math.imul(h ^ c.codePointAt(0), 16777619);
+    return h >>> 0;
+  }
+
+  function use(method, kind) {
+    return (selector, id, options = {}) => {
+      const preset = presets[kind][id];
+      if (!preset) throw new Error(`ctx.${method}: "${id}" is not in the ${kind} dictionary, use one of: ${Object.keys(presets[kind]).join(', ')}`);
+      const params = { ...preset.params };
+      for (const [key, value] of Object.entries(options.params || {})) {
+        if (!(key in preset.params)) throw new Error(`ctx.${method}: ${id} has no parameter "${key}", use one of: ${Object.keys(preset.params).join(', ')}`);
+        params[key] = value;
+      }
+      const elements = typeof selector === 'string' ? [...document.querySelectorAll(`#stage ${selector}`)] : [selector].flat().filter(Boolean);
+      if (!elements.length) throw new Error(`ctx.${method}: ${selector} matches nothing in #stage`);
+      const at = Number(options.at);
+      if (!Number.isFinite(at)) throw new Error(`ctx.${method}: ${id} needs a start time at`);
+      const duration = Number(options.duration ?? preset.duration);
+      const ease = gsap.parseEase(options.ease ?? preset.ease) || (x => x);
+      for (const el of elements) {
+        if (!uses.has(el)) uses.set(el, { list: [], text: el.textContent, keys: new Set() });
+        const style = getComputedStyle(el);
+        const ctx = {
+          width: frame.width, height: frame.height, fontSize: parseFloat(style.fontSize), elWidth: el.offsetWidth, elHeight: el.offsetHeight,
+          text: uses.get(el).text, random: salt => seeded(hash(`${el.dataset.id || ''}|${id}|${salt}`))(),
+        };
+        if (el.children.length && preset.fn(0.5, params, ctx)?.text != null)
+          throw new Error(`ctx.${method}: ${id} changes the text, so ${selector} must hold plain text without child elements`);
+        uses.get(el).list.push({ method, fn: preset.fn, params, at, duration, ease, ctx });
+      }
+    };
+  }
+
+  function applyPresets(t) {
+    for (const [el, applied] of uses) {
+      const s = { x: 0, y: 0, scale: 1, rotate: 0, rotateX: 0, rotateY: 0, opacity: 1, blur: 0, clip: null, letterSpacing: null, text: null, style: {} };
+      for (const u of applied.list) {
+        const local = u.duration > 0 ? Math.min(Math.max((t - u.at) / u.duration, 0), 1) : t >= u.at ? 1 : 0;
+        const eased = u.ease(local);
+        const progress = u.method === 'exit' ? 1 - eased : eased;
+        if (u.method !== 'effect' && progress >= 1) continue;
+        const out = u.fn(progress, u.params, u.ctx) || {};
+        s.x += out.x || 0;
+        s.y += out.y || 0;
+        s.scale *= out.scale ?? 1;
+        s.rotate += out.rotate || 0;
+        s.rotateX += out.rotateX || 0;
+        s.rotateY += out.rotateY || 0;
+        s.opacity *= out.opacity ?? 1;
+        s.blur += out.blur || 0;
+        if (out.clip != null) s.clip = out.clip;
+        if (out.letterSpacing != null) s.letterSpacing = out.letterSpacing;
+        if (out.text != null) s.text = out.text;
+        Object.assign(s.style, out.style);
+      }
+      const css = el.style;
+      css.translate = s.x || s.y ? `${s.x}px ${s.y}px` : '';
+      css.scale = s.scale !== 1 ? String(s.scale) : '';
+      css.rotate = s.rotateX ? `x ${s.rotateX}deg` : s.rotateY ? `y ${s.rotateY}deg` : s.rotate ? `${s.rotate}deg` : '';
+      css.opacity = s.opacity !== 1 ? String(Math.min(Math.max(s.opacity, 0), 1)) : '';
+      css.filter = s.blur > 0.01 ? `blur(${s.blur}px)` : '';
+      css.clipPath = s.clip ?? '';
+      css.letterSpacing = s.letterSpacing != null ? `${s.letterSpacing}em` : '';
+      for (const key of applied.keys) if (!(key in s.style)) css.removeProperty(key);
+      for (const [key, value] of Object.entries(s.style)) { css.setProperty(key, value); applied.keys.add(key); }
+      const text = s.text ?? applied.text;
+      if (el.textContent !== text) el.textContent = text;
+    }
+  }
 
   function seeded(seed) {
     let a = seed >>> 0;
@@ -118,7 +197,12 @@
       const into = box(id, step);
       return { x: into.x - from.x, y: into.y - from.y, scaleX: into.w / from.w, scaleY: into.h / from.h };
     };
-    const ctx = { format: target.format, width: target.width, height: target.height, safe, duration: total, random: Math.random, box, to, steps: id => Object.keys(geometry[id] || {}) };
+    frame.width = target.width;
+    frame.height = target.height;
+    const ctx = {
+      format: target.format, width: target.width, height: target.height, safe, duration: total, random: Math.random, box, to, steps: id => Object.keys(geometry[id] || {}),
+      enter: use('enter', 'enter'), exit: use('exit', 'enter'), effect: use('effect', 'effect'),
+    };
     window.__creoteca.ctx = ctx;
     if (builders.length === 0) errors.push({ code: 'composition.error', message: 'Creative.timeline((tl, ctx) => { ... }) was not called' });
     for (const builder of builders) {
@@ -137,6 +221,7 @@
   function scrub(t) {
     try {
       master.seek(t, false);
+      applyPresets(t);
       for (const el of document.getElementById('stage').querySelectorAll('[style*="visibility"]'))
         if (el.style.visibility === 'hidden' && el.style.opacity !== '0' && parseFloat(getComputedStyle(el).opacity) > 0) el.style.visibility = 'inherit';
     } catch (e) {

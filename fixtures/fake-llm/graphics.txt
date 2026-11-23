@@ -1,0 +1,20 @@
+{
+  "graphics": {
+    "leaf": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 500'><path data-part='blade' d='M200 470 C80 380 60 200 200 30 C340 200 320 380 200 470 Z' fill='#C9A43B'/><path data-part='vein' d='M200 460 L200 60' stroke='#8A6E22' stroke-width='10' fill='none'/></svg>",
+      "values": {
+        "tired": { "blade": { "fill": "#C9A43B", "rotation": -8 }, "vein": { "stroke": "#8A6E22" } },
+        "green": { "blade": { "fill": "#5E9E5A", "rotation": 0 }, "vein": { "stroke": "#2F6B33" } }
+      },
+      "code": null
+    },
+    "check": {
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle data-part='ring' cx='50' cy='50' r='44' fill='none' stroke='#8CC26F' stroke-width='8'/><path data-part='tick' d='M28 52 L44 68 L74 36' fill='none' stroke='#8CC26F' stroke-width='8'/></svg>",
+      "values": {
+        "hidden": { "ring": { "scale": 0.6, "opacity": 0 }, "tick": { "opacity": 0 } },
+        "shown": { "ring": { "scale": 1, "opacity": 1 }, "tick": { "opacity": 1 } }
+      },
+      "code": null
+    }
+  }
+}

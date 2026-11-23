@@ -108,6 +108,25 @@ public class SceneCompilerTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task EachInstanceOfAGraphicHasItsOwnIds()
+    {
+        var plan = Plan();
+        var leaf = plan.Graphics["leaf"];
+        var svg = leaf.Svg!.Replace("<path data-part=\"vein\"", "<defs><linearGradient id=\"g\"><stop offset=\"0\" stop-color=\"#fff\"/></linearGradient></defs><path data-part=\"vein\" fill=\"url(#g)\"");
+        plan = plan with { Graphics = new(plan.Graphics) { ["leaf"] = leaf with { Svg = svg } } };
+
+        var compiled = await SceneCompiler.CompileAsync(plan, Target("9x16", 15), AssetRoot, Assets);
+        var html = compiled.Composition.Html;
+
+        foreach (var id in new[] { "hook-leaf", "promise-leaf", "poster-leaf" })
+        {
+            Assert.Contains($"id=\"{id}-g\"", html);
+            Assert.Contains($"fill=\"url(#{id}-g)\"", html);
+        }
+        Assert.DoesNotContain("id=\"g\"", html);
+    }
+
+    [Fact]
     public async Task ElementMovesToItsBoxInTheNextStep()
     {
         var compiled = await Compile("9x16", 30);

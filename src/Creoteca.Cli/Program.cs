@@ -23,6 +23,7 @@ return args.FirstOrDefault() switch
 {
     "render" when args.Length >= 3 && Path.GetFileName(args[1]) == SceneProject.FileName => await RenderScenes(args[1], args[2], args.Length > 3 && !args[3].StartsWith("--") ? args[3] : "vk", Option(args, "--format") ?? "1x1", int.Parse(Option(args, "--duration") ?? "15")),
     "render" when args.Length >= 3 => await Render(args[1], args[2], args.Length > 3 && !args[3].StartsWith("--") ? args[3] : null, Option(args, "--format")),
+    "graphics" when args.Length >= 2 => await Graphics(config, args[1], Option(args, "--model"), Option(args, "--reasoning") ?? "low", Option(args, "--platform") ?? "vk"),
     "sheet" when args.Length >= 2 => await Sheet(args[1], Option(args, "--platform") ?? "vk", Option(args, "--format"), Option(args, "--strip"), Option(args, "--crop")),
     "models" => await Models(config),
     "plan" when args.Length >= 2 => await Plan(args[1], Option(args, "--platform"), Option(args, "--format")),
@@ -353,6 +354,7 @@ static int Usage()
     Console.Error.WriteLine("  creoteca render <document.json> <output-dir> [music-dir]");
     Console.Error.WriteLine("  creoteca render <composition.json> <output-dir> [platform]");
     Console.Error.WriteLine("  creoteca render <scenes.json> <output-dir> [platform] [--format 1x1] [--duration 15]");
+    Console.Error.WriteLine("  creoteca graphics <scenes.json> [--model id] [--reasoning none|low|high|default] [--platform vk]");
     Console.Error.WriteLine("  creoteca sheet <composition.json> [--platform vk] [--format 9x16] [--strip 2:3] [--crop x,y,w,h]");
     Console.Error.WriteLine("  creoteca models");
     Console.Error.WriteLine("  creoteca ingest <url | snapshot-dir> [--materials file] [--model id]");
@@ -406,6 +408,30 @@ static async Task<int> Render(string documentArg, string outputArg, string? musi
         Console.Error.WriteLine(e.Message);
         return 2;
     }
+}
+
+static async Task<int> Graphics(IConfiguration config, string projectArg, string? model, string reasoning, string platform)
+{
+    var root = WorkspaceRoot();
+    var path = Path.GetFullPath(projectArg);
+    var project = Path.GetDirectoryName(path)!;
+    var scenes = SceneProject.Load(path);
+    var (_, stageModels, llm) = await Connect(config);
+    var runs = new RunStore(Path.Combine(root, "runs"));
+    var stage = new GraphicsStage(new StageRunner(llm, runs), new PromptRegistry(Path.Combine(root, "prompts")));
+    var target = RenderTargets.Resolve(new Creoteca.Render.Model.Targets([platform], ["1x1"], [30]), PlatformProfiles.Default).Targets.Single();
+    var result = await stage.RunAsync(scenes.Plan, target, project, scenes.Assets, model ?? stageModels[GraphicsStage.StageName], reasoningEffort: reasoning == "default" ? null : reasoning);
+    Console.WriteLine($"{GraphicsStage.StageName} {result.RunId}: {(result.Success ? "ok" : "failed")}, cost {result.Cost}");
+    foreach (var line in result.Success ? result.Warnings ?? [] : result.Errors)
+        Console.WriteLine($"  {line}");
+    if (!result.Success)
+        return 2;
+    (scenes with { Plan = result.Value! }).Save(project);
+    var sheet = Path.Combine(runs.Root, result.RunId, GraphicsStage.StatesSheet);
+    if (File.Exists(sheet))
+        File.Copy(sheet, Path.Combine(project, GraphicsStage.StatesSheet), true);
+    Console.WriteLine($"saved {path}");
+    return 0;
 }
 
 static async Task<int> RenderScenes(string projectArg, string outputArg, string platform, string format, int duration)

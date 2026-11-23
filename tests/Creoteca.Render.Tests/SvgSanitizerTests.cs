@@ -68,6 +68,15 @@ public class SvgSanitizerTests
     }
 
     [Fact]
+    public void KeepsPartNamesAndDropsOddOnes()
+    {
+        var root = Clean($"<svg {Ns}><path data-part=\"blade-1\" d=\"M0 0\"/><path data-part=\"url(#x)\" d=\"M0 0\"/><circle data-part=\"a b\" r=\"1\"/></svg>");
+
+        var parts = root.Elements().Select(e => e.Attribute("data-part")?.Value).ToList();
+        Assert.Equal(["blade-1", null, null], parts);
+    }
+
+    [Fact]
     public void KeepsOnlyInternalUseReferences()
     {
         var root = Clean($"""

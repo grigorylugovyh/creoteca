@@ -81,7 +81,7 @@ public class PromptLabTests(WebApp app)
         await page.SelectOptionAsync("#stage", "Composition");
         await page.WaitForSelectorAsync($"#input option[value='{DirectionRun}']", new() { State = Microsoft.Playwright.WaitForSelectorState.Attached });
         await page.SelectOptionAsync("#input", DirectionRun);
-        await page.CheckAsync("input[data-prompt='default.v3']");
+        await page.CheckAsync("input[data-prompt='default.v24']");
         await page.CheckAsync("input[data-model='anthropic/claude-haiku-5.5']");
         await page.ClickAsync("#run");
         await page.WaitForSelectorAsync("#results tr[data-status=ok] a.preview", new() { Timeout = 60_000 });

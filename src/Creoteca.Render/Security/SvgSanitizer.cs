@@ -76,6 +76,8 @@ public static partial class SvgSanitizer
             var attributeName = attribute.Name.LocalName;
             if (attributeName == "href" && name == "use" && (attribute.Name.Namespace == XNamespace.None || attribute.Name.Namespace == XLink) && InternalReference().IsMatch(attribute.Value))
                 result.SetAttributeValue("href", attribute.Value);
+            else if (attributeName == "data-part" && attribute.Name.Namespace == XNamespace.None && PartName().IsMatch(attribute.Value))
+                result.SetAttributeValue(attributeName, attribute.Value);
             else if (attribute.Name.Namespace == XNamespace.None && Attributes.Contains(attributeName) && IsSafeValue(attribute.Value))
                 result.SetAttributeValue(attributeName, attribute.Value);
             else
@@ -106,4 +108,7 @@ public static partial class SvgSanitizer
 
     [GeneratedRegex(@"^url\(#[A-Za-z0-9_\-]+\)$")]
     private static partial Regex InternalUrl();
+
+    [GeneratedRegex(@"^[A-Za-z][A-Za-z0-9_\-]*$")]
+    private static partial Regex PartName();
 }

@@ -65,6 +65,10 @@ public sealed class WebApp : IAsyncLifetime
         }
         start.Environment["Creoteca__FakeLlm"] = "true";
         start.Environment["OpenRouter__CatalogFile"] = Repo.Path("fixtures/openrouter/models.json");
+        start.Environment["OpenRouter__Models__100__Id"] = "anthropic/claude-haiku-5.5";
+        start.Environment["OpenRouter__Models__100__Tier"] = "cheap";
+        start.Environment["OpenRouter__Models__101__Id"] = "deepseek/deepseek-v4.1-flash";
+        start.Environment["OpenRouter__Models__101__Tier"] = "cheap";
         process = Process.Start(start)!;
         process.OutputDataReceived += (_, _) => { };
         process.ErrorDataReceived += (_, _) => { };

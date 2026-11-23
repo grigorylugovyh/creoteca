@@ -134,9 +134,15 @@ public static partial class SceneCompiler
         var role = e.Role is { } r ? $" data-role=\"{Encode(r)}\"" : "";
         var content = e.Text is { } text ? Encode(text)
             : e.Asset is { } asset ? $"<img src=\"{Encode(assets.TryGetValue(asset, out var file) ? file : $"assets/{asset}")}\" alt=\"\">"
-            : e.Graphic is { } name && plan.Graphics.TryGetValue(name, out var graphic) ? graphic.Svg ?? ""
+            : e.Graphic is { } name && plan.Graphics.TryGetValue(name, out var graphic) ? Scoped(graphic.Svg ?? "", e.Id)
             : "";
         return $"<div data-id=\"{Encode(e.Id)}\"{role}><div class=\"el\">{content}</div></div>";
+    }
+
+    static string Scoped(string svg, string prefix)
+    {
+        var ids = SvgId().Matches(svg).Select(m => m.Groups[1].Value).ToHashSet();
+        return ids.Count == 0 ? svg : SvgReference().Replace(svg, m => ids.Contains(m.Groups[2].Value) ? $"{m.Groups[1].Value}{prefix}-{m.Groups[2].Value}" : m.Value);
     }
 
     static string Restyle(string layout) =>
@@ -222,4 +228,10 @@ public static partial class SceneCompiler
 
     [GeneratedRegex("""\[data-slot(?:\s*=\s*["']?([^"'\]]+)["']?)?\]""")]
     private static partial Regex Slot();
+
+    [GeneratedRegex("\\bid=\"([^\"]+)\"")]
+    private static partial Regex SvgId();
+
+    [GeneratedRegex("""(\bid="|url\(#|href="#)([A-Za-z0-9_\-]+)""")]
+    private static partial Regex SvgReference();
 }

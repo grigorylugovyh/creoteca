@@ -1,0 +1,121 @@
+{
+  "metaphor": "офисное растение оживает, когда за ним ухаживают",
+  "motif": "лист, который меняет цвет вместе с сюжетом",
+  "mood": "спокойно и бодро",
+  "palette": { "background": "#1F3A2B", "text": "#F3F0E6", "accent": "#8CC26F", "extra": [] },
+  "fonts": { "heading": "Manrope", "body": "Inter", "figure": "Unbounded" },
+  "motion": "мягкие въезды снизу, сцены сменяются растворением",
+  "signature": "лист желтеет и зеленеет вместе с текстом",
+  "structure": "scenes",
+  "devices": [ { "id": "carry", "purpose": "лист проходит через весь ролик", "step": "s1" } ],
+  "graphics": {
+    "leaf": {
+      "role": "hero",
+      "what": "крупный лист фикуса с прожилками",
+      "states": { "tired": "лист жёлтый, опущен", "green": "лист сочно-зелёный, поднят" }
+    },
+    "check": {
+      "role": "support",
+      "what": "круглая отметка «ухожено» с галочкой",
+      "states": { "hidden": "отметка свёрнута", "shown": "отметка раскрыта" }
+    }
+  },
+  "scenes": [
+    {
+      "id": "hook",
+      "role": "hook",
+      "duration": 2.5,
+      "steps": [ { "stepId": "s1", "start": 0, "end": 2.5, "frame": "жёлтый лист на тёмном фоне, вопрос" } ],
+      "elements": [
+        { "id": "hook-bg", "what": "фото офиса image-19, затемнено", "purpose": "узнаваемая ситуация", "asset": "image-19", "bleed": true, "layer": 0,
+          "effects": [ { "preset": "kenBurns", "at": 0, "duration": 2.5 } ] },
+        { "id": "hook-leaf", "what": "лист", "purpose": "главный предмет", "graphic": "leaf", "state": "tired", "layer": 1,
+          "states": [ { "at": 1.4, "state": "green", "duration": 0.8 } ] },
+        { "id": "hook-text", "what": "вопрос", "purpose": "хук", "text": "Листья в офисе желтеют?", "role": "headline", "font": "heading", "maxLines": 2, "layer": 2,
+          "enter": { "preset": "slideUp", "at": 0, "duration": 0.6 } }
+      ],
+      "layout": ".safe { display: flex; flex-direction: column; justify-content: center; gap: 3cqh; } [data-slot=\"hook-text\"] { font-size: 7cqw; color: #F3F0E6; } [data-slot=\"hook-leaf\"] { width: 40cqw; aspect-ratio: 4 / 5; }"
+    },
+    {
+      "id": "promise",
+      "role": "body",
+      "duration": 4,
+      "transitionIn": { "preset": "crossfade", "duration": 0.6 },
+      "steps": [ { "stepId": "s2", "start": 0, "end": 4, "frame": "обещание и зелёный лист" } ],
+      "elements": [
+        { "id": "promise-leaf", "what": "лист", "purpose": "решение", "graphic": "leaf", "state": "green", "layer": 1 },
+        { "id": "promise-text", "what": "обещание", "purpose": "выгода", "text": "Разберём, почему растения грустят", "role": "headline", "font": "heading", "maxLines": 3, "layer": 2,
+          "enter": { "preset": "wipeReveal", "at": 0.2, "params": { "direction": "up" } } }
+      ],
+      "layout": ".safe { display: flex; flex-direction: column; justify-content: center; gap: 3cqh; } [data-slot=\"promise-text\"] { font-size: 6cqw; color: #F3F0E6; } [data-slot=\"promise-leaf\"] { width: 30cqw; aspect-ratio: 4 / 5; }"
+    },
+    {
+      "id": "proof",
+      "role": "body",
+      "only30": true,
+      "duration": 7.5,
+      "transitionIn": { "preset": "push" },
+      "steps": [
+        { "stepId": "s3", "start": 0, "end": 3.5, "frame": "диагностика" },
+        { "stepId": "s4", "start": 3.5, "end": 7.5, "frame": "инструкция" }
+      ],
+      "elements": [
+        { "id": "proof-diagnosis", "what": "диагностика", "purpose": "доказательство", "text": "Смотрим свет, полив и почву", "role": "headline", "font": "heading", "maxLines": 2, "layer": 2,
+          "enter": { "preset": "slideUp", "at": 0.2 }, "exit": { "preset": "fade", "at": 3.2 } },
+        { "id": "proof-guide", "what": "инструкция", "purpose": "лёгкость", "text": "Пишем понятную инструкцию", "role": "headline", "font": "heading", "maxLines": 2, "layer": 2,
+          "enter": { "preset": "slideUp", "at": 3.6 } },
+        { "id": "proof-check", "what": "отметка", "purpose": "результат", "graphic": "check", "state": "hidden", "layer": 1,
+          "states": [ { "at": 4.2, "state": "shown", "duration": 0.6 } ] }
+      ],
+      "layout": ".safe { display: flex; flex-direction: column; justify-content: center; gap: 3cqh; } [data-slot] { color: #F3F0E6; font-size: 6cqw; } [data-slot=\"proof-check\"] { width: 20cqw; aspect-ratio: 1; font-size: 1em; }"
+    },
+    {
+      "id": "team",
+      "role": "body",
+      "only30": true,
+      "duration": 7.5,
+      "transitionIn": { "preset": "crossfade" },
+      "steps": [
+        { "stepId": "s5", "start": 0, "end": 4, "frame": "команда" },
+        { "stepId": "s6", "start": 4, "end": 7.5, "frame": "отчёт" }
+      ],
+      "elements": [
+        { "id": "team-photo", "what": "фото команды image-16", "purpose": "живые люди", "asset": "image-16", "bleed": true, "layer": 0,
+          "effects": [ { "preset": "parallax", "at": 0, "duration": 7.5 } ] },
+        { "id": "team-text", "what": "договор", "purpose": "надёжность", "text": "Работаем по договору и счёту", "role": "headline", "font": "heading", "maxLines": 2, "layer": 2,
+          "enter": { "preset": "slideLeft", "at": 0.3 }, "exit": { "preset": "fade", "at": 3.7 } },
+        { "id": "team-report", "what": "отчёт", "purpose": "надёжность", "text": "Каждый месяц — письменный отчёт", "role": "headline", "font": "heading", "maxLines": 2, "layer": 2,
+          "enter": { "preset": "slideLeft", "at": 4.1 } }
+      ],
+      "layout": ".safe { display: flex; flex-direction: column; justify-content: flex-end; } [data-slot] { color: #F3F0E6; font-size: 6cqw; }"
+    },
+    {
+      "id": "offer",
+      "role": "body",
+      "duration": 4.5,
+      "transitionIn": { "preset": "iris" },
+      "steps": [ { "stepId": "s7", "start": 0, "end": 4.5, "frame": "цена" } ],
+      "elements": [
+        { "id": "offer-price", "what": "цена", "purpose": "оффер", "text": "от 1 000 ₽", "role": "offer", "font": "figure", "maxLines": 1, "layer": 2,
+          "enter": { "preset": "numberCountUp", "at": 0.3 } },
+        { "id": "offer-label", "what": "что за цена", "purpose": "оффер", "text": "Онлайн-консультация", "role": "offer", "font": "body", "maxLines": 2, "layer": 2,
+          "enter": { "preset": "fade", "at": 0.8 } }
+      ],
+      "layout": ".safe { display: flex; flex-direction: column; justify-content: center; gap: 2cqh; } [data-slot] { color: #F3F0E6; } [data-slot=\"offer-price\"] { font-size: 12cqw; } [data-slot=\"offer-label\"] { font-size: 5cqw; }"
+    },
+    {
+      "id": "poster",
+      "role": "poster",
+      "duration": 4,
+      "transitionIn": { "preset": "crossfade" },
+      "steps": [ { "stepId": "s8", "start": 0, "end": 4, "frame": "бренд и контакты" } ],
+      "elements": [
+        { "id": "poster-leaf", "what": "лист", "purpose": "главный предмет в финале", "graphic": "leaf", "state": "green", "layer": 1 },
+        { "id": "poster-brand", "what": "бренд", "purpose": "бренд", "text": "Третий день", "role": "brand", "font": "heading", "maxLines": 1, "layer": 2 },
+        { "id": "poster-price", "what": "цена", "purpose": "оффер", "text": "от 1 000 ₽", "role": "offer", "font": "figure", "maxLines": 1, "layer": 2 },
+        { "id": "poster-site", "what": "сайт", "purpose": "контакт", "text": "3-day.ru", "role": "contact", "font": "body", "maxLines": 1, "layer": 2 }
+      ],
+      "layout": ".safe { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 2cqh; } [data-slot] { color: #F3F0E6; font-size: 5cqw; } [data-slot=\"poster-leaf\"] { width: 24cqw; aspect-ratio: 4 / 5; } [data-slot=\"poster-price\"] { font-size: 9cqw; }"
+    }
+  ]
+}

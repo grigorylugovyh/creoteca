@@ -1,0 +1,147 @@
+using System.Text.Json;
+using Creoteca.Generation.Llm;
+using Creoteca.Generation.Stages;
+using Creoteca.Render.Capture;
+using Creoteca.Render.Model;
+using Creoteca.Render.Platforms;
+using Creoteca.Render.Validation;
+using Xunit;
+
+namespace Creoteca.Generation.Tests;
+
+public class SceneCompilerTests(ITestOutputHelper output)
+{
+    static readonly Dictionary<string, string> Assets = new() { ["image-19"] = "assets/photo-greenhouse.jpg", ["image-16"] = "assets/gallery-1.jpg" };
+
+    static string AssetRoot => Repo.Path("fixtures/scenes");
+
+    public static SceneDirection Plan()
+    {
+        var plan = JsonSerializer.Deserialize<SceneDirection>(File.ReadAllText(Repo.Path("fixtures/scene-plans/leaf.json")), JsonReply.Options)!;
+        var drawn = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(File.ReadAllText(Repo.Path("fixtures/scene-plans/leaf-graphics.json")))!;
+        var graphics = plan.Graphics.ToDictionary(g => g.Key, g => g.Value with { Svg = drawn[g.Key].GetProperty("svg").GetString(), Values = drawn[g.Key].GetProperty("values").Clone() });
+        return plan with { Graphics = graphics };
+    }
+
+    static RenderTarget Target(string format, int duration) =>
+        RenderTargets.Resolve(new Targets(["vk"], [format], [duration]), PlatformProfiles.Default).Targets.Single();
+
+    async Task<CompiledScenes> Compile(string format, int duration)
+    {
+        var compiled = await SceneCompiler.CompileAsync(Plan(), Target(format, duration), AssetRoot, Assets);
+        output.WriteLine(string.Join("\n", compiled.Errors));
+        return compiled;
+    }
+
+    static Task<PlayerSession> Open(CompiledScenes compiled, string format, int duration) =>
+        PlayerSession.OpenCompositionAsync(compiled.Composition, AssetRoot, Target(format, duration));
+
+    static async Task<string> TextsAt(PlayerSession session, double seconds) =>
+        string.Join(" | ", (await session.InspectAsync(seconds)).Where(t => t.Opacity > 0.5).Select(t => t.Text));
+
+    [Fact]
+    public async Task FifteenSecondsLeaveOutTheThirtyOnlyScenes()
+    {
+        var compiled = await Compile("9x16", 15);
+
+        Assert.Empty(compiled.Errors);
+        Assert.Equal(15, compiled.Composition.Duration);
+        Assert.Contains("data-scene=\"offer\"", compiled.Composition.Html);
+        Assert.DoesNotContain("data-scene=\"proof\"", compiled.Composition.Html);
+    }
+
+    [Fact]
+    public async Task EachSceneIsShownInItsOwnTime()
+    {
+        var compiled = await Compile("9x16", 15);
+        await using var session = await Open(compiled, "9x16", 15);
+
+        Assert.Empty(await session.RuntimeErrorsAsync());
+        var hook = await TextsAt(session, 1.5);
+        var promise = await TextsAt(session, 4.5);
+        var offer = await TextsAt(session, 8.5);
+        var poster = await TextsAt(session, 14.5);
+
+        Assert.Contains("Листья в офисе желтеют?", hook);
+        Assert.DoesNotContain("Разберём", hook);
+        Assert.Contains("Разберём, почему растения грустят", promise);
+        Assert.DoesNotContain("Листья", promise);
+        Assert.Contains("Онлайн-консультация", offer);
+        Assert.Contains("3-day.ru", poster);
+    }
+
+    [Fact]
+    public async Task ThirtySecondsShiftTheLaterScenes()
+    {
+        var compiled = await Compile("1x1", 30);
+        await using var session = await Open(compiled, "1x1", 30);
+
+        Assert.Contains("data-scene=\"proof\"", compiled.Composition.Html);
+        Assert.Contains("Смотрим свет, полив и почву", await TextsAt(session, 8));
+        Assert.DoesNotContain("Онлайн-консультация", await TextsAt(session, 8.5));
+        Assert.Contains("Онлайн-консультация", await TextsAt(session, 23));
+    }
+
+    [Fact]
+    public async Task GraphicGoesThroughItsStates()
+    {
+        var compiled = await Compile("9x16", 15);
+        await using var session = await Open(compiled, "9x16", 15);
+        const string Fill = "() => getComputedStyle(document.querySelector('[data-id=\"hook-leaf\"] [data-part=\"blade\"]')).fill";
+
+        await session.SeekAsync(0.5);
+        Assert.Equal("rgb(201, 164, 59)", await session.EvaluateAsync<string>(Fill));
+        await session.SeekAsync(2.4);
+        Assert.Equal("rgb(94, 158, 90)", await session.EvaluateAsync<string>(Fill));
+    }
+
+    [Fact]
+    public async Task GraphicStartsInItsStateBeforeItsSceneComesIn()
+    {
+        var compiled = await Compile("9x16", 30);
+        await using var session = await Open(compiled, "9x16", 30);
+        const string Ring = "() => getComputedStyle(document.querySelector('[data-id=\"proof-check\"] [data-part=\"ring\"]')).opacity";
+
+        await session.SeekAsync(6.3);
+
+        Assert.Equal("0", await session.EvaluateAsync<string>(Ring));
+    }
+
+    [Fact]
+    public async Task ElementMovesToItsBoxInTheNextStep()
+    {
+        var compiled = await Compile("9x16", 30);
+        await using var session = await Open(compiled, "9x16", 30);
+
+        var first = await session.RectAsync("proof-check", 9.5);
+        var second = await session.RectAsync("proof-check", 12.5);
+
+        Assert.NotNull(first);
+        Assert.True(second!.Width > first!.Width * 1.4, $"{first} → {second}");
+    }
+
+    [Fact]
+    public async Task TextsOfTwoScenesDoNotMeetInATransition()
+    {
+        var compiled = await Compile("9x16", 15);
+        await using var session = await Open(compiled, "9x16", 15);
+
+        foreach (var time in new[] { 2.2, 2.5, 2.8 })
+            Assert.Empty((await session.InspectAsync(time)).Where(t => t.Opacity > 0.1));
+        Assert.Contains(compiled.Notes, n => n.Contains("hook-text"));
+    }
+
+    [Theory]
+    [InlineData("9x16", 15)]
+    [InlineData("1x1", 30)]
+    public async Task CompiledVideoHasNoBreakage(string format, int duration)
+    {
+        var compiled = await Compile(format, duration);
+        await using var session = await Open(compiled, format, duration);
+
+        var errors = await CompositionLinter.LintAsync(session, compiled.Composition);
+
+        output.WriteLine(string.Join("\n", errors.Select(e => $"{e.Code}: {e.Message}")));
+        Assert.DoesNotContain(errors, e => HardRules.Breakage.Contains(e.Code) || e.Code.StartsWith("motion.") || e.Code == "text.overlap");
+    }
+}

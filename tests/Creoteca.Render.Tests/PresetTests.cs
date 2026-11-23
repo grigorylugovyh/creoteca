@@ -51,6 +51,39 @@ public class PresetTests
         Assert.NotEqual(await StateAt(session, 1), await StateAt(session, 4.3));
     }
 
+    public static TheoryData<string> Transitions => new(Vocabularies.Default.Transitions.Entries.Where(e => e.Script is not null && e.Duration > 0).Select(e => e.Id));
+
+    [Theory]
+    [MemberData(nameof(Transitions))]
+    public async Task TransitionChangesBothScenesOnlyInsideItsWindow(string preset)
+    {
+        const string Scene = "() => [...document.querySelectorAll('.p')].map(el => { const s = getComputedStyle(el); return [s.translate, s.scale, s.opacity, s.filter, s.clipPath].join('|'); }).join(' / ')";
+        await using var session = await Open(Probe($"ctx.transition('[data-id=a]', '[data-id=b]', '{preset}', {{ at: 4 }});", "<div class=\"p\" data-id=\"a\">Старая</div><div class=\"p\" data-id=\"b\">Новая</div>"));
+
+        Assert.Empty(await session.RuntimeErrorsAsync());
+        await session.SeekAsync(10);
+        var after = await session.EvaluateAsync<string>(Scene);
+        await session.SeekAsync(4.4);
+        var middle = await session.EvaluateAsync<string>(Scene);
+
+        Assert.EndsWith("none|none|1|none|none", after);
+        Assert.NotEqual(after, middle);
+    }
+
+    [Fact]
+    public async Task TransitionKeepsTheChildrenOfItsScene()
+    {
+        await using var session = await Open(Probe(
+            "ctx.enter('[data-id=n]', 'numberCountUp', { at: 1 }); ctx.transition('.a', '.b', 'crossfade', { at: 5 });",
+            "<div class=\"a\"><div data-id=\"n\">от 1 000 ₽</div><div data-id=\"m\">Консультация</div></div><div class=\"b\"><div data-id=\"k\">Новая</div></div>"));
+
+        await session.SeekAsync(1.5);
+        await session.SeekAsync(5.4);
+
+        Assert.Equal(2, await session.EvaluateAsync<int>("() => document.querySelectorAll('.a > [data-id]').length"));
+        Assert.Equal("от 1 000 ₽", await session.EvaluateAsync<string>("() => document.querySelector('[data-id=n]').textContent"));
+    }
+
     [Fact]
     public async Task ParametersOverrideTheDefaults()
     {

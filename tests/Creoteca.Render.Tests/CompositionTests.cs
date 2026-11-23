@@ -354,6 +354,21 @@ public class CompositionTests
     }
 
     [Fact]
+    public async Task SmallerLineAtTheBottomOfAMaskIsNotClipped()
+    {
+        var sample = Sample();
+        var headline = sample with
+        {
+            Html = sample.Html + "<div class=\"masked\" data-id=\"masked\">Кроссовки<br><span>Весят 240 г</span></div>",
+            Css = sample.Css + ".masked { left: 108px; top: 1150px; width: 760px; font: 700 93px/1.1 \"Manrope\", sans-serif; color: #FFFFFF; clip-path: inset(0%); } .masked span { font-size: 70px; }",
+        };
+
+        var errors = await Lint(headline);
+
+        Assert.Empty(errors.Where(e => e.Path == "#masked" && e.Code == "text.clipped").Select(e => e.Message));
+    }
+
+    [Fact]
     public async Task OwnLayersOfAnElementDoNotCoverItsText()
     {
         var sample = Sample();

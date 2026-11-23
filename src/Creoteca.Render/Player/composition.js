@@ -7,7 +7,7 @@
   window.addEventListener('error', e => errors.push({ code: 'composition.error', message: e.message || String(e.error) }));
   window.addEventListener('unhandledrejection', e => errors.push({ code: 'composition.error', message: String(e.reason) }));
 
-  const presets = { enter: {}, effect: {} };
+  const presets = { enter: {}, effect: {}, transition: {} };
   const uses = new Map();
   const frame = { width: 0, height: 0 };
 
@@ -23,7 +23,16 @@
   }
 
   function use(method, kind) {
-    return (selector, id, options = {}) => {
+    return (selector, id, options = {}) => attach(method, kind, selector, id, options, null);
+  }
+
+  function transition(from, into, id, options = {}) {
+    attach('transition', 'transition', from, id, options, 'out');
+    attach('transition', 'transition', into, id, options, 'in');
+  }
+
+  function attach(method, kind, selector, id, options, pick) {
+    {
       const preset = presets[kind][id];
       if (!preset) throw new Error(`ctx.${method}: "${id}" is not in the ${kind} dictionary, use one of: ${Object.keys(presets[kind]).join(', ')}`);
       const params = { ...preset.params };
@@ -46,9 +55,10 @@
         };
         if (el.children.length && preset.fn(0.5, params, ctx)?.text != null)
           throw new Error(`ctx.${method}: ${id} changes the text, so ${selector} must hold plain text without child elements`);
-        uses.get(el).list.push({ method, fn: preset.fn, params, at, duration, ease, ctx });
+        const fn = pick ? (t, p, c) => preset.fn(t, p, c)?.[pick] : preset.fn;
+        uses.get(el).list.push({ method: pick ? 'effect' : method, fn, params, at, duration, ease, ctx });
       }
-    };
+    }
   }
 
   function applyPresets(t) {
@@ -83,8 +93,9 @@
       css.letterSpacing = s.letterSpacing != null ? `${s.letterSpacing}em` : '';
       for (const key of applied.keys) if (!(key in s.style)) css.removeProperty(key);
       for (const [key, value] of Object.entries(s.style)) { css.setProperty(key, value); applied.keys.add(key); }
+      if (s.text != null) applied.wrote = true;
       const text = s.text ?? applied.text;
-      if (el.textContent !== text) el.textContent = text;
+      if (applied.wrote && el.textContent !== text) el.textContent = text;
     }
   }
 
@@ -201,7 +212,7 @@
     frame.height = target.height;
     const ctx = {
       format: target.format, width: target.width, height: target.height, safe, duration: total, random: Math.random, box, to, steps: id => Object.keys(geometry[id] || {}),
-      enter: use('enter', 'enter'), exit: use('exit', 'enter'), effect: use('effect', 'effect'),
+      enter: use('enter', 'enter'), exit: use('exit', 'enter'), effect: use('effect', 'effect'), transition,
     };
     window.__creoteca.ctx = ctx;
     if (builders.length === 0) errors.push({ code: 'composition.error', message: 'Creative.timeline((tl, ctx) => { ... }) was not called' });
@@ -255,12 +266,34 @@
     let left = -Infinity, top = -Infinity, right = Infinity, bottom = Infinity;
     for (let node = el; node && node !== stage.parentElement; node = node.parentElement) {
       const style = getComputedStyle(node);
+      const shape = clipShape(style.clipPath, node.getBoundingClientRect());
+      if (shape) {
+        left = Math.max(left, shape.left); top = Math.max(top, shape.top);
+        right = Math.min(right, shape.right); bottom = Math.min(bottom, shape.bottom);
+      }
       if (node !== stage && style.overflow === 'visible' && style.overflowX === 'visible' && style.overflowY === 'visible') continue;
       const clip = node.getBoundingClientRect();
       left = Math.max(left, clip.left); top = Math.max(top, clip.top);
       right = Math.min(right, clip.right); bottom = Math.min(bottom, clip.bottom);
     }
     return { left, top, right, bottom };
+  }
+
+  function clipShape(clip, box) {
+    const length = (value, size) => value.endsWith('%') ? parseFloat(value) / 100 * size : parseFloat(value) || 0;
+    const inset = /^inset\(([^)]*)\)/.exec(clip || '');
+    if (inset) {
+      const v = inset[1].split(/\s+round\s+/)[0].trim().split(/\s+/);
+      const [t, r, b, l] = [v[0], v[1] ?? v[0], v[2] ?? v[0], v[3] ?? v[1] ?? v[0]];
+      return { left: box.left + length(l, box.width), top: box.top + length(t, box.height), right: box.right - length(r, box.width), bottom: box.bottom - length(b, box.height) };
+    }
+    const circle = /^circle\(\s*([\d.]+(?:px|%))\s*(?:at\s+([\d.]+(?:px|%))\s+([\d.]+(?:px|%)))?\s*\)/.exec(clip || '');
+    if (circle) {
+      const radius = length(circle[1], Math.hypot(box.width, box.height) / Math.SQRT2);
+      const x = box.left + length(circle[2] ?? '50%', box.width), y = box.top + length(circle[3] ?? '50%', box.height);
+      return { left: x - radius, top: y - radius, right: x + radius, bottom: y + radius };
+    }
+    return null;
   }
 
   function visibleRect(el, stage) {
@@ -274,22 +307,26 @@
 
   const inkCanvas = new OffscreenCanvas(1, 1).getContext('2d');
 
-  function inkClipped(el, stage, text, fontSize) {
-    const style = getComputedStyle(el);
-    const size = parseFloat(style.fontSize);
-    inkCanvas.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-    const ink = inkCanvas.measureText(text);
+  function inkClipped(el, stage, fontSize) {
+    const size = parseFloat(getComputedStyle(el).fontSize);
     const scale = size ? fontSize / size : 1;
     const clip = clipBounds(el, stage);
-    const range = document.createRange();
-    range.selectNodeContents(el);
-    for (const line of range.getClientRects()) {
-      if (line.width < 1 || line.height < 1) continue;
-      const baseline = line.top + ink.fontBoundingBoxAscent * scale;
-      const top = baseline - ink.actualBoundingBoxAscent * scale, bottom = baseline + ink.actualBoundingBoxDescent * scale;
-      const lost = Math.max(0, clip.top - top) + Math.max(0, bottom - clip.bottom);
-      if (lost > (bottom - top) * 0.15 && lost < (bottom - top) * 0.8) return true;
-      if (Math.max(0, clip.left - line.left) + Math.max(0, line.right - clip.right) > fontSize) return true;
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!node.textContent.trim()) continue;
+      const style = getComputedStyle(node.parentElement);
+      inkCanvas.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      const ink = inkCanvas.measureText(node.textContent);
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      for (const line of range.getClientRects()) {
+        if (line.width < 1 || line.height < 1) continue;
+        const baseline = line.top + ink.fontBoundingBoxAscent * scale;
+        const top = baseline - ink.actualBoundingBoxAscent * scale, bottom = baseline + ink.actualBoundingBoxDescent * scale;
+        const lost = Math.max(0, clip.top - top) + Math.max(0, bottom - clip.bottom);
+        if (lost > (bottom - top) * 0.15 && lost < (bottom - top) * 0.8) return true;
+        if (Math.max(0, clip.left - line.left) + Math.max(0, line.right - clip.right) > fontSize) return true;
+      }
     }
     return false;
   }
@@ -474,6 +511,7 @@
     const list = [];
     for (const el of stage.querySelectorAll('*')) {
       if (el instanceof SVGElement && !(el instanceof SVGSVGElement)) continue;
+      if (el.getClientRects().length === 0) continue;
       const text = [...el.childNodes].some(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim());
       if (!text && !painted(el)) continue;
       const opacity = opacityOf(el, stage);
@@ -547,7 +585,7 @@
       const box = el.getBoundingClientRect();
       const scale = el.offsetHeight ? box.height / el.offsetHeight : 1;
       const fontSize = parseFloat(getComputedStyle(el).fontSize) * scale;
-      const clipped = opacity >= 0.3 && inkClipped(el, stage, text, fontSize);
+      const clipped = opacity >= 0.3 && inkClipped(el, stage, fontSize);
       const owner = el.closest('[data-id]');
       const entry = { left: rect.left - origin.left, top: rect.top - origin.top, right: rect.right - origin.left, bottom: rect.bottom - origin.top, fontSize, opacity };
       if (!owner || !stage.contains(owner)) {

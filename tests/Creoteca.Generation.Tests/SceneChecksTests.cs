@@ -60,6 +60,8 @@ public class SceneChecksTests
         { "unknown-effect", "/scenes/0/elements/0/effects/0/preset" },
         { "first-transition", "/scenes/0/transitionIn" },
         { "unknown-transition", "/scenes/1/transitionIn/preset" },
+        { "step-transition", "/scenes/1/transitionIn/preset" },
+        { "bad-transition-param", "/scenes/4/transitionIn/params/x" },
         { "late-exit", "/scenes/2/elements/0/exit/at" },
         { "exit-before-enter", "/scenes/2/elements/0/exit/at" },
         { "two-heroes", "/graphics" },
@@ -110,6 +112,10 @@ public class SceneChecksTests
                 Scene(plan, 0)["transitionIn"] = new JsonObject { ["preset"] = "crossfade" }; break;
             case "unknown-transition":
                 Scene(plan, 1)["transitionIn"]!["preset"] = "glitch"; break;
+            case "step-transition":
+                Scene(plan, 1)["transitionIn"]!["preset"] = "carry"; break;
+            case "bad-transition-param":
+                Scene(plan, 4)["transitionIn"]!["params"] = new JsonObject { ["x"] = 2 }; break;
             case "late-exit":
                 Scene(plan, 2)["elements"]![0]!["exit"]!["at"] = 9; break;
             case "exit-before-enter":

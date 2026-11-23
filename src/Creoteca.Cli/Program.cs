@@ -21,6 +21,7 @@ var config = new ConfigurationBuilder()
 
 return args.FirstOrDefault() switch
 {
+    "render" when args.Length >= 3 && Path.GetFileName(args[1]) == SceneProject.FileName => await RenderScenes(args[1], args[2], args.Length > 3 && !args[3].StartsWith("--") ? args[3] : "vk", Option(args, "--format") ?? "1x1", int.Parse(Option(args, "--duration") ?? "15")),
     "render" when args.Length >= 3 => await Render(args[1], args[2], args.Length > 3 && !args[3].StartsWith("--") ? args[3] : null, Option(args, "--format")),
     "sheet" when args.Length >= 2 => await Sheet(args[1], Option(args, "--platform") ?? "vk", Option(args, "--format"), Option(args, "--strip"), Option(args, "--crop")),
     "models" => await Models(config),
@@ -351,6 +352,7 @@ static int Usage()
     Console.Error.WriteLine("Usage:");
     Console.Error.WriteLine("  creoteca render <document.json> <output-dir> [music-dir]");
     Console.Error.WriteLine("  creoteca render <composition.json> <output-dir> [platform]");
+    Console.Error.WriteLine("  creoteca render <scenes.json> <output-dir> [platform] [--format 1x1] [--duration 15]");
     Console.Error.WriteLine("  creoteca sheet <composition.json> [--platform vk] [--format 9x16] [--strip 2:3] [--crop x,y,w,h]");
     Console.Error.WriteLine("  creoteca models");
     Console.Error.WriteLine("  creoteca ingest <url | snapshot-dir> [--materials file] [--model id]");
@@ -404,6 +406,22 @@ static async Task<int> Render(string documentArg, string outputArg, string? musi
         Console.Error.WriteLine(e.Message);
         return 2;
     }
+}
+
+static async Task<int> RenderScenes(string projectArg, string outputArg, string platform, string format, int duration)
+{
+    var path = Path.GetFullPath(projectArg);
+    var project = Path.GetDirectoryName(path)!;
+    var scenes = SceneProject.Load(path);
+    var target = RenderTargets.Resolve(new Creoteca.Render.Model.Targets([platform], [format], [duration]), PlatformProfiles.Default).Targets.Single();
+    var compiled = await SceneCompiler.CompileAsync(scenes.Plan, target, project, scenes.Assets);
+    foreach (var error in compiled.Errors)
+        Console.WriteLine($"warning: {error}");
+    foreach (var note in compiled.Notes)
+        Console.WriteLine($"note: {note}");
+    var compositionPath = Path.Combine(project, $"composition-{format}-{duration}s.json");
+    File.WriteAllText(compositionPath, compiled.Composition.ToJson());
+    return await RenderComposition(compositionPath, outputArg, platform, format);
 }
 
 static async Task<int> RenderComposition(string compositionArg, string outputArg, string platform, string? format)

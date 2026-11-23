@@ -74,7 +74,7 @@ public static class SceneChecks
         new("scenes.ids", "id элемента уникален во всём плане: элементы не переходят из сцены в сцену, в другой сцене — свой элемент со своим id"),
         new("scenes.element", "элемент — ровно одно из трёх: text, asset (фото с сайта) или graphic (графика из graphics)"),
         new("scenes.time", "время элемента — от 0 до duration своей сцены; exit.at позже enter.at; смены состояний графики — по порядку и внутри сцены"),
-        new("scenes.preset", "enter и exit — пресеты словаря входов, effects — словаря эффектов, transitionIn — словаря переходов; параметры — только описанные, в их диапазоне; у первой сцены transitionIn нет"),
+        new("scenes.preset", "enter и exit — пресеты словаря входов, effects — словаря эффектов, transitionIn — словаря переходов, только тех, что работают между сценами; параметры — только описанные, в их диапазоне; у первой сцены transitionIn нет"),
         new("scenes.graphic", "graphic — ключ из graphics; state и states[].state — имена его состояний"),
         new("graphics.count", $"в graphics ровно одна графика role hero — главный предмет — и до {MaxSupportGraphics} role support"),
     ];
@@ -106,8 +106,14 @@ public static class SceneChecks
                 errors.Add(Fail("scenes.only30", $"{path}/only30: only a body scene can be left out of the 15 s version; {scene.Role} is the same in both"));
             if (i == 0 && scene.TransitionIn is not null)
                 errors.Add(Fail("scenes.preset", $"{path}/transitionIn: the first scene starts the video and has no transition"));
-            if (scene.TransitionIn is { } transition && vocabularies.Transitions.Find(transition.Preset) is null)
-                errors.Add(Fail("scenes.preset", $"{path}/transitionIn/preset: \"{transition.Preset}\" is not a transition, use one of: {string.Join(", ", vocabularies.Transitions.Ids)}"));
+            if (scene.TransitionIn is { } transition)
+            {
+                var between = vocabularies.Transitions.Entries.Where(e => e.Script is not null).Select(e => e.Id).ToList();
+                if (!between.Contains(transition.Preset))
+                    errors.Add(Fail("scenes.preset", $"{path}/transitionIn/preset: \"{transition.Preset}\" is not a transition between scenes, use one of: {string.Join(", ", between)}"));
+                else
+                    errors.AddRange(Preset(vocabularies.Transitions, transition, $"{path}/transitionIn"));
+            }
             foreach (var (effect, k) in (scene.Effects ?? []).Select((e, k) => (e, k)))
                 errors.AddRange(Preset(vocabularies.Effects, effect, $"{path}/effects/{k}"));
             CheckSteps(scene, path, scriptSteps, shortSteps, errors);

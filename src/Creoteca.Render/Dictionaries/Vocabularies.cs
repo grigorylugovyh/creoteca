@@ -41,7 +41,7 @@ public sealed record Vocabularies(Vocabulary Enter, Vocabulary Effects, Vocabula
         return font;
     }
 
-    public string RuntimeScript() => Enter.Script("enter") + Effects.Script("effect");
+    public string RuntimeScript() => Enter.Script("enter") + Effects.Script("effect") + Transitions.Script("transition");
 }
 
 public static class FontFaces

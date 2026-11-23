@@ -67,7 +67,7 @@
         { "id": "proof-check", "what": "отметка", "purpose": "результат", "graphic": "check", "state": "hidden", "layer": 1,
           "states": [ { "at": 4.2, "state": "shown", "duration": 0.6 } ] }
       ],
-      "layout": ".safe { display: flex; flex-direction: column; justify-content: center; gap: 3cqh; } [data-slot] { color: #F3F0E6; font-size: 6cqw; } [data-slot=\"proof-check\"] { width: 20cqw; aspect-ratio: 1; font-size: 1em; }"
+      "layout": ".safe { display: flex; flex-direction: column; justify-content: center; gap: 3cqh; } [data-slot] { color: #F3F0E6; font-size: 6cqw; } [data-slot=\"proof-check\"] { width: 20cqw; aspect-ratio: 1; } .s3 [data-slot=\"proof-check\"] { width: 12cqw; }"
     },
     {
       "id": "team",
@@ -101,7 +101,7 @@
         { "id": "offer-label", "what": "что за цена", "purpose": "оффер", "text": "Онлайн-консультация", "role": "offer", "font": "body", "maxLines": 2, "layer": 2,
           "enter": { "preset": "fade", "at": 0.8 } }
       ],
-      "layout": ".safe { display: flex; flex-direction: column; justify-content: center; gap: 2cqh; } [data-slot] { color: #F3F0E6; } [data-slot=\"offer-price\"] { font-size: 12cqw; } [data-slot=\"offer-label\"] { font-size: 5cqw; }"
+      "layout": ".safe { display: flex; flex-direction: column; justify-content: center; gap: 2cqh; } [data-slot] { color: #F3F0E6; } [data-slot=\"offer-price\"] { font-size: 10cqw; } [data-slot=\"offer-label\"] { font-size: 5cqw; }"
     },
     {
       "id": "poster",

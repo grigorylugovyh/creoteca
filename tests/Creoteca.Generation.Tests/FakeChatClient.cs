@@ -8,6 +8,8 @@ sealed class FakeChatClient(params string[] replies) : IChatClient
 
     public List<(List<ChatMessage> Messages, ChatOptions? Options)> Calls { get; } = [];
 
+    public HashSet<int> Truncated { get; } = [];
+
     public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
     {
         Calls.Add((messages.ToList(), options));
@@ -15,6 +17,7 @@ sealed class FakeChatClient(params string[] replies) : IChatClient
         return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, text))
         {
             ModelId = options?.ModelId,
+            FinishReason = Truncated.Contains(Calls.Count - 1) ? ChatFinishReason.Length : ChatFinishReason.Stop,
             Usage = new UsageDetails { InputTokenCount = 1000, OutputTokenCount = 200 },
         });
     }

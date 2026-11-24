@@ -45,6 +45,13 @@ public sealed class StageRunner(LlmClient llm, RunStore runs)
         for (var attempt = 0; attempt <= call.MaxFixAttempts; attempt++)
         {
             var reply = await llm.CompleteAsync(messages, call.Model, call.Schema, call.Temperature, call.JsonMode, call.MaxOutputTokens, call.ReasoningEffort);
+            if (reply.Truncated)
+            {
+                var cut = $"Ответ обрезан на {reply.OutputTokens} токенах ответа, лимит {call.MaxOutputTokens?.ToString() ?? "провайдера"}: модель не уложилась в лимит";
+                run.AddAttempt(nextPrompt, reply, false, cut, []);
+                run.Complete(false, null);
+                return new(default, false, run.Record.RunId, run.Record.TotalCost, [cut]);
+            }
             StageCheck<T> result;
             try
             {

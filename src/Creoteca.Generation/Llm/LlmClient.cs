@@ -6,7 +6,7 @@ using Microsoft.Extensions.AI;
 
 namespace Creoteca.Generation.Llm;
 
-public sealed record LlmReply(string Text, long InputTokens, long OutputTokens, TimeSpan Latency, decimal Cost, string CostSource);
+public sealed record LlmReply(string Text, long InputTokens, long OutputTokens, TimeSpan Latency, decimal Cost, string CostSource, bool Truncated = false);
 
 public sealed class LlmClient(IChatClient chat, ModelCatalog catalog)
 {
@@ -39,7 +39,8 @@ public sealed class LlmClient(IChatClient chat, ModelCatalog catalog)
             output,
             stopwatch.Elapsed,
             providerCost ?? Catalog.Get(model).Cost(input, output),
-            providerCost is null ? "computed" : "provider");
+            providerCost is null ? "computed" : "provider",
+            response.FinishReason == ChatFinishReason.Length);
     }
 
     static decimal? ProviderCost(object? raw)

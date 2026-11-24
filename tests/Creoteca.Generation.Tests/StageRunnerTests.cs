@@ -53,6 +53,26 @@ public class StageRunnerTests
     }
 
     [Fact]
+    public async Task CutReplyStopsTheStageWithoutFixAttempts()
+    {
+        var chat = new FakeChatClient("""{"title":"Бр""", """{"title":"Бриф","count":3}""");
+        chat.Truncated.Add(0);
+        var runs = new RunStore(RunsRoot());
+        var checks = 0;
+
+        var result = await new StageRunner(new LlmClient(chat, Catalog), runs).RunAsync(Call() with { MaxOutputTokens = 64000 }, text => { checks++; return Check(text); });
+
+        Assert.False(result.Success);
+        Assert.Single(chat.Calls);
+        Assert.Equal(0, checks);
+        var error = Assert.Single(result.Errors);
+        Assert.Contains("обрезан на 200 токенах ответа, лимит 64000", error);
+        var record = runs.Load(result.RunId);
+        Assert.Equal("failed", record.Status);
+        Assert.Equal(error, Assert.Single(record.Attempts).ParseError);
+    }
+
+    [Fact]
     public async Task ImagesGoWithThePrompt()
     {
         var chat = new FakeChatClient("""{"title":"Бриф","count":3}""");

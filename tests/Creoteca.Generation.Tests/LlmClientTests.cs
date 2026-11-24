@@ -43,4 +43,18 @@ public class LlmClientTests
         Assert.Equal(12.5m, reply.Cost);
         Assert.Equal("provider", reply.CostSource);
     }
+
+    [Fact]
+    public async Task ReplyKnowsItWasCutAtTheTokenLimit()
+    {
+        var chat = new FakeChatClient("{\"title\":", "{}");
+        chat.Truncated.Add(0);
+        var llm = new LlmClient(chat, Catalog);
+
+        var cut = await llm.CompleteAsync([new ChatMessage(ChatRole.User, "?")], "anthropic/claude-sonnet-5.5", null, 0);
+        var whole = await llm.CompleteAsync([new ChatMessage(ChatRole.User, "?")], "anthropic/claude-sonnet-5.5", null, 0);
+
+        Assert.True(cut.Truncated);
+        Assert.False(whole.Truncated);
+    }
 }

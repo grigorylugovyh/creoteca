@@ -77,7 +77,10 @@ public class JobQueueTests
             Interlocked.Decrement(ref running);
             return null;
         })).ToList();
-        await Task.Delay(200);
+        for (var i = 0; i < 400 && Volatile.Read(ref running) < 2; i++)
+            await Task.Delay(25);
+        Assert.True(Volatile.Read(ref running) == 2, $"{running} jobs started within 10 s, expected 2");
+        Assert.Equal("queued", store.Load(jobs[2].Id).Status);
         gate.SetResult();
         foreach (var job in jobs)
             await WaitFor(store, job.Id, "succeeded");

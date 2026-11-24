@@ -84,7 +84,9 @@ public class PromptLabTests(WebApp app)
         await page.CheckAsync("input[data-prompt='default.v24']");
         await page.CheckAsync("input[data-model='anthropic/claude-haiku-5.5']");
         await page.ClickAsync("#run");
-        await page.WaitForSelectorAsync("#results tr[data-status=ok] a.preview", new() { Timeout = 60_000 });
+        var cell = page.Locator("#results tr[data-cell]:is([data-status=ok], [data-status=failed], [data-status=error])");
+        await cell.WaitForAsync(new() { Timeout = 300_000 });
+        Assert.True(await cell.GetAttributeAsync("data-status") == "ok", await cell.InnerTextAsync());
         var href = await page.Locator("#results tr[data-status=ok] a.preview").GetAttributeAsync("href");
 
         var preview = await app.OpenAsync("/" + href);

@@ -469,8 +469,8 @@ public sealed partial class ScriptStage(StageRunner runner, PromptRegistry promp
         var offer = goals.IndexOf("offer");
         if (offer < 0)
             errors.Add("/steps: add an offer step with the main offer");
-        if (brief.MainOffer?.Terms is { Length: > 0 } terms && offer >= 0 && Verbatim.Numbers(terms).Except(Verbatim.Numbers(steps[offer].ScreenText ?? "")).ToList() is { Count: > 0 } absent)
-            errors.Add($"/steps/{offer}/screenText: the offer step must show the price conditions \"{terms}\" next to the price, shortened if needed but with every number; missing: {string.Join(", ", absent)}");
+        if (brief.MainOffer?.Terms is { Length: > 0 } terms && offer >= 0 && Verbatim.Numbers(terms).Except(Verbatim.Numbers($"{steps[offer].ScreenText} {(offer + 1 < steps.Count ? steps[offer + 1].ScreenText : "")}")).ToList() is { Count: > 0 } absent)
+            errors.Add($"/steps/{offer}/screenText: the offer step or the step right after it must show the price conditions \"{terms}\" next to the price, shortened if needed but with every number; missing: {string.Join(", ", absent)}");
         if (brief.RequiredCallToAction is { } call && steps.Count > 0)
         {
             if (goals[^1] != "cta")

@@ -511,6 +511,19 @@ public class CreativeStagesTests
     }
 
     [Fact]
+    public async Task OfferTermsMayContinueInTheNextStep()
+    {
+        var brief = ParsedBriefV2 with { MainOffer = new("Подбор за 490 ₽", 490, "RUB", "первые 30 дней, далее 490 ₽") };
+        var split = ScriptV3.Replace("\"screenText\": \"Зелёный дом. Подобрать растение\"", "\"screenText\": \"Далее 490 ₽\"");
+        var chat = new FakeChatClient(split);
+
+        var result = await new ScriptStage(Runner(chat), Prompts).RunAsync(Facts, brief, ParsedConcept, 15, "run-concepts", Model, ScriptPromptV3);
+
+        Assert.DoesNotContain(result.Errors.Concat(result.Warnings ?? []), e => e.Contains("price conditions"));
+        Assert.Single(chat.Calls);
+    }
+
+    [Fact]
     public async Task ConceptsNeedExactlyThree()
     {
         var chat = new FakeChatClient(Concepts(2), Concepts(3));

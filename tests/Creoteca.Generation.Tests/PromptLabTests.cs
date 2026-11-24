@@ -23,7 +23,10 @@ public class PromptLabTests
         "https://green.example.com/", "landing", "Зелёный дом", "ru", "Растения, которые не нужно спасать",
         [], ["Гарантия 30 дней"], [], "дружелюбный", [], null, [], [], new SitePalette("#0F2A1F", "#F4F7F2", "#7BD389"), null, [], "");
 
-    static (PromptLab Lab, RunStore Runs, FakeChatClient Chat, PromptRegistry Prompts, string IngestRun) Create(params string[] replies)
+    static (PromptLab Lab, RunStore Runs, FakeChatClient Chat, PromptRegistry Prompts, string IngestRun) Create(params string[] replies) =>
+        Create(Facts, null, replies);
+
+    static (PromptLab Lab, RunStore Runs, FakeChatClient Chat, PromptRegistry Prompts, string IngestRun) Create(SiteFacts facts, string? judgeModel, params string[] replies)
     {
         var root = Path.Combine(Path.GetTempPath(), $"creoteca-lab-{Guid.NewGuid():N}");
         var promptsRoot = Path.Combine(root, "prompts");
@@ -37,12 +40,25 @@ public class PromptLabTests
 
         var runs = new RunStore(Path.Combine(root, "runs"));
         var ingest = runs.Start("Ingest", "default", 1, "deepseek/deepseek-v4.1-flash", 0.2, new { });
-        ingest.Complete(true, Facts);
+        ingest.Complete(true, facts);
 
         var chat = new FakeChatClient(replies);
         var prompts = new PromptRegistry(promptsRoot);
-        var lab = new PromptLab(new StageRunner(new LlmClient(chat, Catalog), runs), prompts, Path.Combine(root, "labs"));
+        var lab = new PromptLab(new StageRunner(new LlmClient(chat, Catalog), runs), prompts, Path.Combine(root, "labs"), judgeModel);
         return (lab, runs, chat, prompts, ingest.Record.RunId);
+    }
+
+    [Fact]
+    public async Task ClaimJudgeRunsOnItsOwnModel()
+    {
+        var (lab, _, chat, prompts, ingestRun) = Create(CreativeStagesTests.Facts, "z-ai/glm-5.3",
+            CreativeStagesTests.LeadBriefJson, CreativeStagesTests.HookReadings, CreativeStagesTests.HookVerdicts(), CreativeStagesTests.BriefClaims());
+
+        var session = await lab.RunAsync(new LabInput("Brief", ingestRun), [prompts.Latest("brief", "default")], ["deepseek/deepseek-v4.1-flash"]);
+
+        Assert.True(session.Cells[0].Success, session.Cells[0].Error);
+        Assert.Equal("deepseek/deepseek-v4.1-flash", chat.Calls[0].Options!.ModelId);
+        Assert.Equal("z-ai/glm-5.3", chat.Calls[3].Options!.ModelId);
     }
 
     [Fact]

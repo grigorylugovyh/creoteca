@@ -13,7 +13,7 @@ public class CreativeStagesTests
     static readonly PromptRegistry Prompts = new(Repo.Path("prompts"));
     const string Model = "anthropic/claude-sonnet-5.5";
 
-    static readonly SiteFacts Facts = new(
+    internal static readonly SiteFacts Facts = new(
         "https://green.example.com/",
         "landing",
         "Зелёный дом",
@@ -247,17 +247,17 @@ public class CreativeStagesTests
 
     static Brief LeadBrief => ParsedBriefV2 with { Lead = new("Растение приживётся, или заменим", "Гарантия 30 дней", "aware") };
 
-    const string HookReadings = """
+    internal const string HookReadings = """
         { "readings": [
           { "hook": "Опять засохло растение?", "about": "растения засыхают", "audience": "у кого дома растения", "offer": "помощь с растениями" },
           { "hook": "Листья желтеют?", "about": "листья желтеют", "audience": "владельцы растений", "offer": "непонятно" },
           { "hook": "Цветы не живут у вас?", "about": "цветы гибнут", "audience": "владельцы цветов", "offer": "подбор растений" } ] }
         """;
 
-    static string HookVerdicts(params bool[] understood) => "{ \"verdicts\": [" + string.Join(",", new[] { "Опять засохло растение?", "Листья желтеют?", "Цветы не живут у вас?" }.Select((hook, i) =>
+    internal static string HookVerdicts(params bool[] understood) => "{ \"verdicts\": [" + string.Join(",", new[] { "Опять засохло растение?", "Листья желтеют?", "Цветы не живут у вас?" }.Select((hook, i) =>
         $$"""{ "hook": "{{hook}}", "understood": {{((understood.Length == 0 || understood[i]) ? "true" : "false")}}, "reason": "{{((understood.Length == 0 || understood[i]) ? "" : "непонятно, что предлагают")}}" }""")) + "] }";
 
-    static string LeadBriefJson => BriefV2.Replace("\"tone\":", "\"lead\": { \"benefit\": \"Растение приживётся, или заменим\", \"proof\": \"Гарантия 30 дней\", \"awareness\": \"aware\" }, \"tone\":");
+    internal static string LeadBriefJson => BriefV2.Replace("\"tone\":", "\"lead\": { \"benefit\": \"Растение приживётся, или заменим\", \"proof\": \"Гарантия 30 дней\", \"awareness\": \"aware\" }, \"tone\":");
 
     static string RankedBrief(string proof, string firstFact = "Растения, которые не нужно спасать") => BriefV2.Replace("\"tone\":",
         "\"lead\": { \"benefit\": \"Растение приживётся, или заменим\", \"proof\": \"" + proof + "\", \"awareness\": \"aware\" }, " +
@@ -370,7 +370,7 @@ public class CreativeStagesTests
         Assert.Contains("Владельцы офисов", chat.Calls[0].Messages[0].Text);
     }
 
-    static string BriefClaims(int hooks = 3, string? unsupported = null) => "{ \"claims\": [" + string.Join(",",
+    internal static string BriefClaims(int hooks = 3, string? unsupported = null) => "{ \"claims\": [" + string.Join(",",
         new[] { "offer" }.Concat(Enumerable.Range(1, hooks).Select(i => $"hook-{i}")).Concat(["benefit-1", "benefit-2"]).Select(id =>
             $$"""{ "stepId": "{{id}}", "supported": {{(id == unsupported ? "false" : "true")}}, "reason": "{{(id == unsupported ? "на сайте не сказано, что подбирают под подоконник" : "")}}" }""")) + "] }";
 
@@ -394,10 +394,10 @@ public class CreativeStagesTests
     {
         var chat = new FakeChatClient(LeadBriefJson, HookReadings, HookVerdicts(), BriefClaims());
 
-        await new BriefStage(Runner(chat), Prompts).RunAsync(Facts, "run-ingest", Model, judgeModel: "anthropic/claude-sonnet-5.5");
+        await new BriefStage(Runner(chat), Prompts).RunAsync(Facts, "run-ingest", Model, judgeModel: "z-ai/glm-5.3");
 
         Assert.Equal(Model, chat.Calls[2].Options!.ModelId);
-        Assert.Equal("anthropic/claude-sonnet-5.5", chat.Calls[3].Options!.ModelId);
+        Assert.Equal("z-ai/glm-5.3", chat.Calls[3].Options!.ModelId);
     }
 
     [Fact]

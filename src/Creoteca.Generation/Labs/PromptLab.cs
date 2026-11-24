@@ -14,7 +14,7 @@ public sealed record LabCell(string Prompt, string Model, string? RunId, bool Su
 
 public sealed record LabSession(string Id, DateTimeOffset CreatedAt, LabInput Input, List<string> Prompts, List<string> Models, List<LabCell> Cells);
 
-public sealed class PromptLab(StageRunner runner, PromptRegistry prompts, string root)
+public sealed class PromptLab(StageRunner runner, PromptRegistry prompts, string root, string? judgeModel = null)
 {
     public static readonly string[] Stages = ["Ingest", "Brief", "Concepts", "Script", "Review", "ScenePlan", "Illustration", "Direction", "Composition", "ArtReview"];
 
@@ -105,12 +105,12 @@ public sealed class PromptLab(StageRunner runner, PromptRegistry prompts, string
             }
             case "Brief":
             {
-                var r = await new BriefStage(runner, prompts).RunAsync(runs.LoadOutput<SiteFacts>(source!), source!, model, template);
+                var r = await new BriefStage(runner, prompts).RunAsync(runs.LoadOutput<SiteFacts>(source!), source!, model, template, judgeModel: judgeModel);
                 return (r.RunId, r.Success, r.Errors);
             }
             case "Concepts":
             {
-                var r = await new ConceptsStage(runner, prompts).RunAsync(runs.LoadInput<SiteFacts>(source!, "facts"), runs.LoadOutput<Brief>(source!), source!, model, template);
+                var r = await new ConceptsStage(runner, prompts).RunAsync(runs.LoadInput<SiteFacts>(source!, "facts"), runs.LoadOutput<Brief>(source!), source!, model, template, judgeModel);
                 return (r.RunId, r.Success, r.Errors);
             }
             case "Script":
@@ -118,7 +118,7 @@ public sealed class PromptLab(StageRunner runner, PromptRegistry prompts, string
                 var concepts = runs.LoadOutput<ConceptSet>(source!).Concepts;
                 var r = await new ScriptStage(runner, prompts).RunAsync(
                     runs.LoadInput<SiteFacts>(source!, "facts"), runs.LoadInput<Brief>(source!, "brief"),
-                    concepts[Math.Clamp(input.Concept, 1, concepts.Count) - 1], input.Duration, source!, model, template);
+                    concepts[Math.Clamp(input.Concept, 1, concepts.Count) - 1], input.Duration, source!, model, template, judgeModel: judgeModel);
                 return (r.RunId, r.Success, r.Errors);
             }
             case "Review":
@@ -147,7 +147,7 @@ public sealed class PromptLab(StageRunner runner, PromptRegistry prompts, string
             {
                 var format = input.Targets?.Formats[0] ?? "9x16";
                 var r = await new DirectionStage(runner, prompts).RunAsync(
-                    runs.LoadInput<SiteFacts>(source!, "facts"), runs.LoadInput<Brief>(source!, "brief"), runs.LoadOutput<VideoScript>(source!), format, source!, model, template, runs.LoadInput<int>(source!, "targetDuration"));
+                    runs.LoadInput<SiteFacts>(source!, "facts"), runs.LoadInput<Brief>(source!, "brief"), runs.LoadOutput<VideoScript>(source!), format, source!, model, template, runs.LoadInput<int>(source!, "targetDuration"), judgeModel: judgeModel);
                 return (r.RunId, r.Success, r.Errors);
             }
             case "Composition":

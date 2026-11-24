@@ -211,6 +211,7 @@
     string snapshotDir = "";
     List<string> snapshots = [];
     Dictionary<string, string> modelByStage = [];
+    string? Judge => StageModels.ByStage.GetValueOrDefault(ClaimCheck.StageName);
     string? ingestRun, briefRun, conceptsRun, scriptRun, planRun;
     string factsJson = "", briefJson = "", scriptJson = "";
     string materials = "";
@@ -338,7 +339,7 @@
 
     void RunBrief() => Start("brief", "Бриф", async _ =>
     {
-        var result = await new BriefStage(Runner, Prompts).RunAsync(RunStore.LoadOutput<SiteFacts>(ingestRun!), ingestRun!, modelByStage["Brief"]);
+        var result = await new BriefStage(Runner, Prompts).RunAsync(RunStore.LoadOutput<SiteFacts>(ingestRun!), ingestRun!, modelByStage["Brief"], judgeModel: Judge);
         Track(result.RunId);
         Fail(result.Success, result.Errors);
         briefRun = result.RunId;
@@ -349,7 +350,7 @@
 
     void RunConcepts() => Start("concepts", "Концепты", async _ =>
     {
-        var result = await new ConceptsStage(Runner, Prompts).RunAsync(RunStore.LoadInput<SiteFacts>(briefRun!, "facts"), RunStore.LoadOutput<Brief>(briefRun!), briefRun!, modelByStage["Concepts"]);
+        var result = await new ConceptsStage(Runner, Prompts).RunAsync(RunStore.LoadInput<SiteFacts>(briefRun!, "facts"), RunStore.LoadOutput<Brief>(briefRun!), briefRun!, modelByStage["Concepts"], judgeModel: Judge);
         Track(result.RunId);
         Fail(result.Success, result.Errors);
         conceptsRun = result.RunId;
@@ -361,7 +362,7 @@
     {
         var result = await new ScriptStage(Runner, Prompts).RunAsync(
             RunStore.LoadInput<SiteFacts>(conceptsRun!, "facts"), RunStore.LoadInput<Brief>(conceptsRun!, "brief"),
-            concepts![concept - 1], scriptDuration, conceptsRun!, modelByStage["Script"]);
+            concepts![concept - 1], scriptDuration, conceptsRun!, modelByStage["Script"], judgeModel: Judge);
         Track(result.RunId);
         Fail(result.Success, result.Errors);
         scriptRun = result.RunId;

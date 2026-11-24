@@ -693,13 +693,39 @@
         size = Math.max(min, Math.floor(size * 0.97 * 10) / 10);
         el.style.fontSize = `${size}px`;
       }
+      if (!fits()) el.dataset.settled = 'true';
     }
     void root.offsetHeight;
     for (const safe of root.querySelectorAll('.safe')) {
       const zone = safe.getBoundingClientRect();
       const rects = () => [...safe.querySelectorAll('[data-slot]')].map(el => el.getBoundingClientRect()).filter(q => q.width > 0 || q.height > 0);
       const outside = () => rects().some(q => q.top < zone.top - 0.5 || q.bottom > zone.bottom + 0.5 || q.left < zone.left - 0.5 || q.right > zone.right + 0.5);
-      if (zone.width <= 0 || zone.height <= 0 || rects().length === 0 || !outside()) continue;
+      if (zone.width <= 0 || zone.height <= 0 || rects().length === 0) continue;
+      const zoomTo = k => {
+        Object.assign(safe.style, { zoom: String(k), left: `${(zone.left - frame.left) / k}px`, top: `${(zone.top - frame.top) / k}px`, width: `${zone.width / k}px`, height: `${zone.height / k}px` });
+        safe.dataset.zoom = String(k);
+        void root.offsetHeight;
+      };
+      if (!outside()) {
+        const r = rects();
+        const fill = (Math.max(...r.map(q => q.right)) - Math.min(...r.map(q => q.left))) * (Math.max(...r.map(q => q.bottom)) - Math.min(...r.map(q => q.top))) / (zone.width * zone.height);
+        if (fill >= 0.5) continue;
+        const texts = [...safe.querySelectorAll('[data-slot]')].filter(el => textLines(el, 1).lines > 0);
+        const lines = texts.map(el => textLines(el, 1).lines);
+        let best = 1;
+        for (let k = 1.05; k <= 2 + 1e-9; k = Math.round((k + 0.05) * 100) / 100) {
+          zoomTo(k);
+          if (outside() || texts.some((el, i) => textLines(el, k).lines > lines[i] || textLines(el, k).overflow)
+            || [...safe.querySelectorAll('[data-max-width]')].some(el => el.getBoundingClientRect().width > parseFloat(el.dataset.maxWidth) + 0.5)) break;
+          best = k;
+        }
+        if (best > 1) zoomTo(best);
+        else {
+          safe.removeAttribute('style');
+          delete safe.dataset.zoom;
+        }
+        continue;
+      }
       const texts = [...safe.querySelectorAll('[data-min-font]')];
       const floor = Math.max(0.5, ...texts.map(el => parseFloat(el.dataset.minFont) / parseFloat(getComputedStyle(el).fontSize)));
       for (let k = 0.99; k >= floor - 1e-9; k = Math.round((k - 0.01) * 100) / 100) {
@@ -730,6 +756,7 @@
         fontSize: parseFloat(s.fontSize) * zoom,
         lines,
         overflow,
+        settled: el.dataset.settled === 'true',
       };
     });
     root.remove();

@@ -30,7 +30,8 @@ public sealed record SceneElement(
     string? AttachTo = null,
     PresetUse? Enter = null,
     PresetUse? Exit = null,
-    List<PresetUse>? Effects = null);
+    List<PresetUse>? Effects = null,
+    double? MaxWidth = null);
 
 public sealed record DirectedScene(
     string Id,

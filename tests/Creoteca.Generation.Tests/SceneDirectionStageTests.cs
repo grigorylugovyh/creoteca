@@ -116,6 +116,66 @@ public class SceneDirectionStageTests
         Assert.Contains(result.Warnings!, w => w.Contains("#offer-price") && w.Contains("numberCountUp"));
     }
 
+    static readonly Dictionary<string, string> Axes = new()
+    {
+        ["structure"] = "scenes", ["opening"] = "type-hit", ["finale"] = "hero-rest", ["peak"] = "at-offer", ["background"] = "site-photo",
+        ["camera"] = "push-in", ["layout"] = "center", ["tempo"] = "even", ["twist"] = "giant-word", [Directing.Accent] = "carry",
+    };
+
+    [Fact]
+    public async Task ChosenAxesReachThePromptAndTheRun()
+    {
+        var chat = new FakeChatClient(Reply);
+        var (stage, runs) = Create(chat);
+
+        var result = await stage.RunAsync(Facts, Brief, Script, Short, Target, "run-script", Model, axes: Axes, seed: 17);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        var prompt = chat.Calls[0].Messages[0].Text!;
+        Assert.Contains(Directing.Describe(Creoteca.Render.Dictionaries.Vocabularies.Default, Axes), prompt);
+        Assert.Contains("стеклянные карточки", prompt);
+        Assert.Contains("до 6 слов", prompt);
+        Assert.Equal("type-hit", runs.LoadInput<Dictionary<string, string>>(result.RunId, "axes")["opening"]);
+        Assert.Equal(17, runs.LoadInput<int>(result.RunId, "seed"));
+    }
+
+    [Fact]
+    public async Task StructureMustFollowTheChosenAxis()
+    {
+        var chat = new FakeChatClient(Reply, Changed(p => p["structure"] = "one-scene"));
+        var (stage, _) = Create(chat);
+
+        var result = await stage.RunAsync(Facts, Brief, Script, Short, Target, "run-script", Model, axes: new Dictionary<string, string>(Axes) { ["structure"] = "one-scene" });
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Contains("/structure", chat.Calls[1].Messages[^1].Text);
+    }
+
+    [Fact]
+    public async Task AccentDeviceMustBeAmongTheDevices()
+    {
+        var chat = new FakeChatClient(Reply, Changed(p => p["devices"]!.AsArray().Add(System.Text.Json.Nodes.JsonNode.Parse("""{ "id": "stamp", "purpose": "цена", "step": "s7" }"""))));
+        var (stage, _) = Create(chat);
+
+        var result = await stage.RunAsync(Facts, Brief, Script, Short, Target, "run-script", Model, axes: new Dictionary<string, string>(Axes) { [Directing.Accent] = "stamp" });
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Contains("stamp", chat.Calls[1].Messages[^1].Text);
+    }
+
+    [Fact]
+    public async Task TextGuidesAreNotesNotRetries()
+    {
+        var chat = new FakeChatClient(Changed(p => p["scenes"]![0]!["layout"] = p["scenes"]![0]!["layout"]!.GetValue<string>().Replace("font-size: 7cqw", "font-size: 4.5cqw")));
+        var (stage, _) = Create(chat);
+
+        var result = await Run(stage);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Single(chat.Calls);
+        Assert.Contains(result.Warnings!, w => w.Contains("#hook-text") && w.Contains("64"));
+    }
+
     [Fact]
     public void EveryRuleIsInThePrompt()
     {
@@ -191,6 +251,62 @@ public class SceneDirectionStageTests
         Assert.Contains("/scenes/0", message);
         Assert.Contains("[1x1]", message);
         Assert.Contains("hook-leaf", message);
+    }
+
+    [Fact]
+    public async Task PurposeThatSaysNoButtonIsNotClickbait()
+    {
+        var chat = new FakeChatClient(Changed(p => Element(p, "offer-label")["purpose"] = "направить к заявке без кнопки"));
+        var (stage, _) = Create(chat);
+
+        var result = await Run(stage);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Single(chat.Calls);
+    }
+
+    [Theory]
+    [InlineData("призыв читается как следующее действие, а не как кнопка")]
+    [InlineData("заявка без кнопки")]
+    [InlineData("нет кнопок и курсоров")]
+    public async Task NegatedButtonInTheFrameIsNotClickbait(string frame)
+    {
+        var chat = new FakeChatClient(Changed(p => p["scenes"]![4]!["steps"]![0]!["frame"] = frame));
+        var (stage, _) = Create(chat);
+
+        var result = await Run(stage);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Single(chat.Calls);
+    }
+
+    [Fact]
+    public async Task ButtonInTheFrameGoesBack() =>
+        Assert.Contains("кнопк", await FixAfter(p => Element(p, "offer-label")["what"] = "кнопка заявки"));
+
+    [Fact]
+    public async Task DirectionRunsWithLowReasoning()
+    {
+        var chat = new FakeChatClient(Reply);
+        var (stage, _) = Create(chat);
+
+        await Run(stage);
+
+        var raw = Assert.IsType<OpenAI.Chat.ChatCompletionOptions>(chat.Calls[0].Options!.RawRepresentationFactory!(chat));
+        Assert.Equal(OpenAI.Chat.ChatReasoningEffortLevel.Low, raw.ReasoningEffortLevel);
+    }
+
+    [Fact]
+    public async Task EveryErrorIsRecordedInTheRun()
+    {
+        var chat = new FakeChatClient(Changed(p => { p["devices"]![0]!["id"] = "tape"; Element(p, "team-photo")["asset"] = "image-99"; }), Reply);
+        var (stage, runs) = Create(chat);
+
+        var result = await Run(stage);
+
+        var errors = runs.Load(result.RunId).Attempts[0].Errors;
+        Assert.Contains(errors, e => e.Contains("tape"));
+        Assert.Contains(errors, e => e.Contains("image-99"));
     }
 
     [Fact]

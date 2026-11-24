@@ -18,6 +18,57 @@ public class VocabularyTests
         Assert.Contains("numberCountUp", All.Enter.Ids);
         Assert.Equal(["bold", "elegant", "modern", "premium", "promo", "soft"], All.FontPairs.Ids.Order());
         Assert.Equal(11, All.Fonts.Count);
+        Assert.Equal(["background", "camera", "finale", "layout", "opening", "peak", "structure", "tempo", "twist"], All.Axes.Keys.Order());
+        Assert.Equal(["one-scene", "scenes"], All.Axes["structure"].Ids.Order());
+        Assert.All(All.Axes.Values, axis => Assert.True(axis.Entries.Count >= 2, axis.Name));
+        Assert.All(All.Axes.Values.SelectMany(a => a.Entries), v => Assert.False(string.IsNullOrWhiteSpace(v.What), v.Id));
+        Assert.Equal(All.Axes.Keys.Order(), All.AxisNames.Ids.Order());
+    }
+
+    [Fact]
+    public void AxisWithoutADescriptionFailsTheLoad()
+    {
+        var root = Directory.CreateTempSubdirectory().FullName;
+        Directory.CreateDirectory(Path.Combine(root, "tempo"));
+        File.WriteAllText(Path.Combine(root, "tempo", "even.json"), """{ "what": "ровно" }""");
+        File.WriteAllText(Path.Combine(root, "tempo", "rising.json"), """{ "what": "нарастает" }""");
+
+        var error = Assert.Throws<InvalidDataException>(() => Vocabularies.LoadAxes(root));
+
+        Assert.Contains("tempo.json", error.Message);
+    }
+
+    [Fact]
+    public void ConflictWithAnUnknownVariantFailsTheLoad()
+    {
+        var root = Directory.CreateTempSubdirectory().FullName;
+        Directory.CreateDirectory(Path.Combine(root, "tempo"));
+        File.WriteAllText(Path.Combine(root, "tempo.json"), """{ "name": "темп", "what": "ритм ролика" }""");
+        File.WriteAllText(Path.Combine(root, "tempo", "even.json"), """{ "what": "ровно", "conflicts": ["layout/center"] }""");
+        File.WriteAllText(Path.Combine(root, "tempo", "rising.json"), """{ "what": "нарастает" }""");
+
+        var error = Assert.Throws<InvalidDataException>(() => Vocabularies.LoadAxes(root));
+
+        Assert.Contains("even.json", error.Message);
+        Assert.Contains("layout/center", error.Message);
+    }
+
+    [Fact]
+    public void EmptyHalfConflictsWithACenteredLayout() =>
+        Assert.Contains("layout/center", All.Axes["twist"].Find("empty-half")!.Conflicts!);
+
+    [Fact]
+    public void AxisWithOneVariantFailsTheLoad()
+    {
+        var root = Directory.CreateTempSubdirectory().FullName;
+        Directory.CreateDirectory(Path.Combine(root, "tempo"));
+        File.WriteAllText(Path.Combine(root, "tempo.json"), """{ "name": "темп", "what": "ритм ролика" }""");
+        File.WriteAllText(Path.Combine(root, "tempo", "even.json"), """{ "what": "ровно" }""");
+
+        var error = Assert.Throws<InvalidDataException>(() => Vocabularies.LoadAxes(root));
+
+        Assert.Contains("tempo", error.Message);
+        Assert.Contains("2", error.Message);
     }
 
     [Fact]

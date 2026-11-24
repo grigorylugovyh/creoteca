@@ -24,6 +24,7 @@ return args.FirstOrDefault() switch
     "render" when args.Length >= 3 && Path.GetFileName(args[1]) == SceneProject.FileName => await RenderScenes(args[1], args[2], args.Length > 3 && !args[3].StartsWith("--") ? args[3] : "vk", Option(args, "--format") ?? "1x1", int.Parse(Option(args, "--duration") ?? "15")),
     "render" when args.Length >= 3 => await Render(args[1], args[2], args.Length > 3 && !args[3].StartsWith("--") ? args[3] : null, Option(args, "--format")),
     "scenes" when args.Length >= 2 => await Scenes(config, args, args[1]),
+    "blind" when args.Length >= 3 => Blind(args[1], [.. args.Skip(2).TakeWhile(a => !a.StartsWith("--"))], int.Parse(Option(args, "--seed") ?? Random.Shared.Next().ToString())),
     "graphics" when args.Length >= 2 => await Graphics(config, args[1], Option(args, "--model"), Option(args, "--reasoning") ?? "low", Option(args, "--platform") ?? "vk"),
     "sheet" when args.Length >= 2 => await Sheet(args[1], Option(args, "--platform") ?? "vk", Option(args, "--format"), Option(args, "--strip"), Option(args, "--crop")),
     "models" => await Models(config),
@@ -355,7 +356,8 @@ static int Usage()
     Console.Error.WriteLine("  creoteca render <document.json> <output-dir> [music-dir]");
     Console.Error.WriteLine("  creoteca render <composition.json> <output-dir> [platform]");
     Console.Error.WriteLine("  creoteca render <scenes.json> <output-dir> [platform] [--format 1x1] [--duration 15]");
-    Console.Error.WriteLine("  creoteca scenes <script-run> [--platform vk] [--wishes text] [--model id] [--reasoning none|low|high|default] [--plan scene-direction-run] [--no-review] [--render]");
+    Console.Error.WriteLine("  creoteca scenes <script-run> [--platform vk] [--wishes text] [--model id] [--reasoning none|low|high|default] [--plan scene-direction-run] [--seed n] [--no-review] [--render]");
+    Console.Error.WriteLine("  creoteca blind <out-dir> <sheet.png>... [--seed n]");
     Console.Error.WriteLine("  creoteca graphics <scenes.json> [--model id] [--reasoning none|low|high|default] [--platform vk]");
     Console.Error.WriteLine("  creoteca sheet <composition.json> [--platform vk] [--format 9x16] [--strip 2:3] [--crop x,y,w,h]");
     Console.Error.WriteLine("  creoteca models");
@@ -412,6 +414,21 @@ static async Task<int> Render(string documentArg, string outputArg, string? musi
     }
 }
 
+static string Decisions(RunStore runs, string planRun)
+{
+    var input = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(runs.Root, planRun, "input.json")));
+    var axes = input?["axes"]?.Deserialize<Dictionary<string, string>>();
+    return axes is null ? "" : $"\nРешения режиссуры:\n{Directing.Describe(Creoteca.Render.Dictionaries.Vocabularies.Default, axes)}";
+}
+
+static int Blind(string output, string[] sheets, int seed)
+{
+    foreach (var (letter, file) in BlindSheets.Make(sheets, output, seed).OrderBy(k => k.Key))
+        Console.WriteLine(letter);
+    Console.WriteLine($"{sheets.Length} sheets in {Path.GetFullPath(output)}, key in {BlindSheets.KeyFile}");
+    return 0;
+}
+
 static async Task<int> Scenes(IConfiguration config, string[] args, string scriptRun)
 {
     var root = WorkspaceRoot();
@@ -435,9 +452,12 @@ static async Task<int> Scenes(IConfiguration config, string[] args, string scrip
     }
     else
     {
+        var seed = int.Parse(Option(args, "--seed") ?? Random.Shared.Next().ToString());
+        var axes = Directing.Choose(Creoteca.Render.Dictionaries.Vocabularies.Default, seed, Directing.Recent(runs));
+        Console.WriteLine($"seed {seed}: {string.Join(", ", axes.Select(a => $"{a.Key} {a.Value}"))}");
         var direction = await new SceneDirectionStage(runner, prompts).RunAsync(
             facts, runs.LoadInput<Brief>(scriptRun, "brief"), script, SceneDirectionStage.ShortSteps(concept, script), target, scriptRun,
-            Option(args, "--model") ?? stageModels[SceneDirectionStage.ModelKey], Option(args, "--wishes"), concept.Hero, concept.Format, stageModels.GetValueOrDefault(ClaimCheck.StageName), reasoningEffort: Option(args, "--reasoning") is "default" ? null : Option(args, "--reasoning") ?? "low");
+            Option(args, "--model") ?? stageModels[SceneDirectionStage.ModelKey], Option(args, "--wishes"), concept.Hero, concept.Format, stageModels.GetValueOrDefault(ClaimCheck.StageName), reasoningEffort: Option(args, "--reasoning") is "default" ? null : Option(args, "--reasoning") ?? "low", axes: axes, seed: seed);
         cost += direction.Cost;
         Console.WriteLine($"{SceneDirectionStage.StageName} {direction.RunId}: {(direction.Success ? "ok" : "failed")}, cost {direction.Cost}");
         foreach (var line in direction.Success ? direction.Warnings ?? [] : direction.Errors)
@@ -469,7 +489,7 @@ static async Task<int> Scenes(IConfiguration config, string[] args, string scrip
         Console.WriteLine($"sheet {sheetFile}");
         if (args.Contains("--no-review"))
             continue;
-        var review = await new PlanReviewStage(runner, prompts).RunAsync(sheet, SceneDirectionStage.ShotList(scenes.Plan, script), format, planRun, stageModels[ArtReviewStage.StageName],
+        var review = await new PlanReviewStage(runner, prompts).RunAsync(sheet, SceneDirectionStage.ShotList(scenes.Plan, script) + Decisions(runs, planRun), format, planRun, stageModels[ArtReviewStage.StageName],
             prompt: prompts.Latest("plan-review", "scenes"), times: SceneCompiler.Times(scenes.Plan, format));
         cost += review.Cost;
         if (review.Value is { } verdict)

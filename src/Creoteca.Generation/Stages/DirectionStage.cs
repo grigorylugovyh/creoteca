@@ -26,7 +26,7 @@ public sealed record PlanChange(double At, string What, PlanBox? Box = null, dou
 public sealed record PlanGap(double From, double To);
 
 public sealed record PlanElement(string Id, string What, string Purpose, string? Place, PlanMove Enter, PlanMove? Exit = null, List<PlanChange>? Changes = null, string? Text = null, string? Highlights = null,
-    PlanBox? Box = null, string? Role = null, string? Font = null, double? FontSize = null, int? MaxLines = null, int? Layer = null, List<PlanGap>? Gaps = null, bool? Bleed = null, string? AttachTo = null);
+    PlanBox? Box = null, string? Role = null, string? Font = null, double? FontSize = null, int? MaxLines = null, int? Layer = null, List<PlanGap>? Gaps = null, bool? Bleed = null, string? AttachTo = null, double? MaxWidth = null);
 
 public sealed record StoryboardFrame(
     string StepId,
@@ -173,6 +173,11 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
             }
             if (check.Errors.Count > 0 || target is null || check.Value!.Elements is null)
                 return check;
+            if (facts.Assets.FirstOrDefault(a => a.Id == facts.LogoAssetId) is { Width: > 0 } siteLogo)
+            {
+                var logoMark = new Regex($@"\b{Regex.Escape(siteLogo.Id)}\b");
+                check = check with { Value = check.Value with { Elements = [.. check.Value.Elements.Select(e => logoMark.IsMatch($"{e.What} {e.Place}") ? e with { MaxWidth = MaxLogoScale * siteLogo.Width } : e)] } };
+            }
             if (check.Value.Layout is not { Length: > 0 } layout)
                 return check with { Errors = [Fail("plan.layout", "/layout: write the layout CSS that places every element in each step where it is on screen")] };
             return await Adaptive(run, check, layout, target);

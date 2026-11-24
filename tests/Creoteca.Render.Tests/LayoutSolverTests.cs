@@ -97,12 +97,56 @@ public class LayoutSolverTests
     }
 
     [Fact]
+    public async Task StepThatFillsLittleOfTheZoneIsEnlarged()
+    {
+        var boxes = await One([new("card", ["step-1"]), new("t", ["step-1"], "Разбираемся", MinFont: 40, MaxLines: 1)],
+            """.safe { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 1cqh; } [data-slot="card"] { width: 20cqw; aspect-ratio: 1; } [data-slot="t"] { font: 400 4cqw/1.15 "Inter"; }""", "9x16");
+
+        var card = boxes.Single(b => b.Id == "card");
+        var t = boxes.Single(b => b.Id == "t");
+        Assert.True(card.Width > 216 * 1.5, $"{card.Width}");
+        Assert.True(t.FontSize > 43.2 * 1.5, $"{t.FontSize}");
+        Assert.All(boxes, b => Assert.InRange(b.X, 108 - 0.5, 972 - b.Width + 0.5));
+        Assert.All(boxes, b => Assert.InRange(b.Y, -0.5, 1440 - b.Height + 0.5));
+    }
+
+    [Fact]
+    public async Task StepWithTextSettledAtTheMinimumIsStillEnlarged()
+    {
+        var boxes = await One([new("card", ["step-1"]), new("t", ["step-1"], "Стоимость определяется индивидуально: оставьте заявку", MinFont: 40, MaxLines: 1)],
+            """.safe { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 1cqh; } [data-slot="card"] { width: 20cqw; aspect-ratio: 1; } [data-slot="t"] { width: 30cqw; font: 400 4cqw/1.15 "Inter"; }""", "9x16");
+
+        var t = boxes.Single(b => b.Id == "t");
+        Assert.True(boxes.Single(b => b.Id == "card").Width > 216 * 1.2);
+        Assert.True(t.Settled);
+        Assert.True(t.FontSize > 40);
+    }
+
+    [Fact]
+    public async Task EnlargingStopsAtTheMaxWidthOfAnElement()
+    {
+        var boxes = await One([new("logo", ["step-1"], MaxWidth: 260), new("t", ["step-1"], "Бюро", MinFont: 40, MaxLines: 1)],
+            """.safe { display: flex; flex-direction: column; justify-content: center; align-items: center; } [data-slot="logo"] { width: 20cqw; aspect-ratio: 1; } [data-slot="t"] { font: 400 4cqw/1.15 "Inter"; }""", "9x16");
+
+        Assert.InRange(boxes.Single(b => b.Id == "logo").Width, 216, 260.5);
+    }
+
+    [Fact]
+    public async Task StepThatFillsTheZoneKeepsItsSize()
+    {
+        var boxes = await One([new("card", ["step-1"])],
+            """.safe { display: flex; justify-content: center; align-items: center; } [data-slot="card"] { width: 60cqw; aspect-ratio: 1; }""");
+
+        Assert.Equal(648, boxes.Single().Width, 1);
+    }
+
+    [Fact]
     public async Task TextShrinksToItsMaxLines()
     {
-        var boxes = await One([new("t", ["step-1"], "Регулярно приезжаем и поддерживаем идеальный вид", MinFont: 40, MaxLines: 2)],
-            """.safe { display: flex; flex-direction: column; justify-content: center; } [data-slot="t"] { font: 700 12cqw/1.15 "Manrope"; }""");
+        var boxes = await One([new("t", ["step-1"], "Регулярно приезжаем и поддерживаем идеальный вид", MinFont: 40, MaxLines: 2), new("card", ["step-1"])],
+            """.safe { display: flex; flex-direction: column; justify-content: center; } [data-slot="t"] { font: 700 12cqw/1.15 "Manrope"; } [data-slot="card"] { width: 80cqw; height: 40cqh; }""");
 
-        var t = boxes.Single();
+        var t = boxes.Single(b => b.Id == "t");
         Assert.Equal(2, t.Lines);
         Assert.InRange(t.FontSize, 40, 129);
         Assert.False(t.Overflow);
@@ -111,21 +155,22 @@ public class LayoutSolverTests
     [Fact]
     public async Task SmallTextGrowsToTheMinimum()
     {
-        var boxes = await One([new("t", ["step-1"], "от 4 000 ₽", MinFont: 44, MaxLines: 1)],
-            """[data-slot="t"] { font: 400 3cqw/1.15 "Inter"; }""");
+        var boxes = await One([new("t", ["step-1"], "от 4 000 ₽", MinFont: 44, MaxLines: 1), new("card", ["step-1"])],
+            """[data-slot="t"] { font: 400 3cqw/1.15 "Inter"; } [data-slot="card"] { width: 80cqw; height: 50cqh; }""");
 
-        Assert.Equal(44, boxes.Single().FontSize, 1);
+        Assert.Equal(44, boxes.Single(b => b.Id == "t").FontSize, 1);
     }
 
     [Fact]
     public async Task TextThatCannotFitStaysAtTheMinimumWithMoreLines()
     {
-        var boxes = await One([new("t", ["step-1"], "Стоимость определяется индивидуально: оставьте заявку на выездную консультацию", MinFont: 40, MaxLines: 1)],
-            """[data-slot="t"] { font: 400 8cqw/1.15 "Inter"; }""");
+        var boxes = await One([new("t", ["step-1"], "Стоимость определяется индивидуально: оставьте заявку на выездную консультацию", MinFont: 40, MaxLines: 1), new("card", ["step-1"])],
+            """[data-slot="t"] { font: 400 8cqw/1.15 "Inter"; } [data-slot="card"] { width: 80cqw; height: 40cqh; }""");
 
-        var t = boxes.Single();
+        var t = boxes.Single(b => b.Id == "t");
         Assert.Equal(40, t.FontSize, 1);
         Assert.True(t.Lines > 1);
+        Assert.True(t.Settled);
     }
 
     [Fact]

@@ -4,9 +4,9 @@ using Creoteca.Render.Capture;
 
 namespace Creoteca.Render.Layout;
 
-public sealed record LayoutItem(string Id, IReadOnlyList<string> Steps, string? Text = null, string? Class = null, bool Bleed = false, string? AttachTo = null, double? MinFont = null, int? MaxLines = null);
+public sealed record LayoutItem(string Id, IReadOnlyList<string> Steps, string? Text = null, string? Class = null, bool Bleed = false, string? AttachTo = null, double? MinFont = null, int? MaxLines = null, double? MaxWidth = null);
 
-public sealed record LayoutBox(string Id, string Step, double X, double Y, double Width, double Height, double FontSize, int Lines, bool Overflow);
+public sealed record LayoutBox(string Id, string Step, double X, double Y, double Width, double Height, double FontSize, int Lines, bool Overflow, bool Settled = false);
 
 public static class LayoutSolver
 {
@@ -42,7 +42,7 @@ public static class LayoutSolver
     static void Slot(StringBuilder html, LayoutItem item, IReadOnlyList<LayoutItem> here)
     {
         var classes = string.Join(' ', new[] { item.Bleed ? "bleed" : null, item.AttachTo is not null ? "attached" : null, item.Class }.OfType<string>());
-        var limits = (item.MinFont is { } min ? $" data-min-font=\"{min.ToString(System.Globalization.CultureInfo.InvariantCulture)}\"" : "") + (item.MaxLines is { } max ? $" data-max-lines=\"{max}\"" : "");
+        var limits = (item.MinFont is { } min ? $" data-min-font=\"{min.ToString(System.Globalization.CultureInfo.InvariantCulture)}\"" : "") + (item.MaxLines is { } max ? $" data-max-lines=\"{max}\"" : "") + (item.MaxWidth is { } width ? $" data-max-width=\"{width.ToString(System.Globalization.CultureInfo.InvariantCulture)}\"" : "");
         html.Append($"<div data-slot=\"{Encode(item.Id)}\"{(classes.Length > 0 ? $" class=\"{Encode(classes)}\"" : "")}{limits}>");
         if (item.Text is not null)
             html.Append(Encode(item.Text));

@@ -4,7 +4,7 @@ namespace Creoteca.Render.Dictionaries;
 
 public sealed record FontFamily(string Dir, string Family, IReadOnlyList<int> Weights, string Kind, string Role);
 
-public sealed record Vocabularies(Vocabulary Enter, Vocabulary Effects, Vocabulary Transitions, Vocabulary Devices, Vocabulary FontPairs, IReadOnlyList<FontFamily> Fonts)
+public sealed record Vocabularies(Vocabulary Enter, Vocabulary Effects, Vocabulary Transitions, Vocabulary Devices, Vocabulary FontPairs, IReadOnlyList<FontFamily> Fonts, Vocabulary AxisNames, IReadOnlyDictionary<string, Vocabulary> Axes)
 {
     static readonly Lazy<Vocabularies> DefaultValue = new(() => Load(Path.Combine(AppContext.BaseDirectory, "dictionaries"), Path.Combine(AppContext.BaseDirectory, "fonts")));
 
@@ -18,13 +18,42 @@ public sealed record Vocabularies(Vocabulary Enter, Vocabulary Effects, Vocabula
             foreach (var family in new[] { pair.Heading, pair.Body })
                 if (!families.Any(f => f.Family == family))
                     throw new InvalidDataException($"font-pairs/{pair.Id}.json: font \"{family}\" is not in {fonts}");
+        var (names, axes) = LoadAxes(Path.Combine(root, "axes"));
         return new(
             Vocabulary.Load(Path.Combine(root, "enter")),
             Vocabulary.Load(Path.Combine(root, "effects")),
             Vocabulary.Load(Path.Combine(root, "transitions")),
             Vocabulary.Load(Path.Combine(root, "devices")),
             pairs,
-            families);
+            families,
+            names,
+            axes);
+    }
+
+    public static (Vocabulary Names, IReadOnlyDictionary<string, Vocabulary> Axes) LoadAxes(string root)
+    {
+        var names = Vocabulary.Load(root);
+        var axes = new Dictionary<string, Vocabulary>();
+        foreach (var directory in Directory.GetDirectories(root).Order(StringComparer.Ordinal))
+        {
+            var axis = Path.GetFileName(directory);
+            if (names.Find(axis) is not { Name: not null, What: not null })
+                throw new InvalidDataException($"{Path.Combine(root, axis + ".json")}: the axis {axis} needs a description with name and what");
+            var variants = Vocabulary.Load(directory);
+            if (variants.Entries.Count < 2)
+                throw new InvalidDataException($"{directory}: the axis {axis} needs at least 2 variants, got {variants.Entries.Count}");
+            if (variants.Entries.FirstOrDefault(v => string.IsNullOrWhiteSpace(v.What)) is { } empty)
+                throw new InvalidDataException($"{Path.Combine(directory, empty.Id + ".json")}: what is empty");
+            axes[axis] = variants;
+        }
+        foreach (var name in names.Ids.Where(n => !axes.ContainsKey(n)))
+            throw new InvalidDataException($"{Path.Combine(root, name + ".json")}: the axis {name} has no folder of variants");
+        foreach (var (axis, variants) in axes)
+            foreach (var variant in variants.Entries)
+                foreach (var conflict in variant.Conflicts ?? [])
+                    if (conflict.Split('/') is not [var other, var id] || !axes.TryGetValue(other, out var others) || others.Find(id) is null)
+                        throw new InvalidDataException($"{Path.Combine(root, axis, variant.Id + ".json")}: conflict {conflict} is not an axis/variant of the dictionary");
+        return (names, axes);
     }
 
     static FontFamily LoadFont(string directory)

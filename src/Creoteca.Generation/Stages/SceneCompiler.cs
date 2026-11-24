@@ -155,7 +155,7 @@ public static partial class SceneCompiler
             e.Id, e.What, e.Purpose, null,
             e.Enter is { } enter ? new PlanMove(enter.At, enter.Preset, Duration(enter, vocabularies.Enter)) : new PlanMove(0, "stands", 0),
             e.Exit is { } exit ? new PlanMove(exit.At, exit.Preset, Duration(exit, vocabularies.Enter)) : null,
-            Text: e.Text, Role: e.Role, Font: e.Font, MaxLines: e.MaxLines, Layer: e.Layer, Bleed: e.Bleed, AttachTo: e.AttachTo))],
+            Text: e.Text, Role: e.Role, Font: e.Font, MaxLines: e.MaxLines, Layer: e.Layer, Bleed: e.Bleed, AttachTo: e.AttachTo, MaxWidth: e.MaxWidth))],
         Layout: scene.Layout);
 
     static double Duration(PresetUse use, Vocabulary vocabulary) => use.Duration ?? vocabulary.Find(use.Preset)?.Duration ?? 0;

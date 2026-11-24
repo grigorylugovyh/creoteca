@@ -466,7 +466,11 @@ public class CompositionStageTests
     [Fact]
     public async Task PixelsFittingOnlyOneFormatAreSentBack()
     {
-        var chat = new FakeChatClient(TagReply("y: 576"), TagReply("...ctx.to('tag', 'step-2'), transformOrigin: '0 0'"));
+        var tall = (await AdaptivePlan.SolveAsync(AdaptiveTag(), Target, Path.GetTempPath())).Geometry["tag"];
+        var (from, to) = (tall["step-1"], tall["step-2"]);
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        var pixels = $"x: {(to.X - from.X).ToString(inv)}, y: {(to.Y - from.Y).ToString(inv)}, scale: {(to.W / from.W).ToString(inv)}, transformOrigin: '0 0'";
+        var chat = new FakeChatClient(TagReply(pixels), TagReply("...ctx.to('tag', 'step-2'), transformOrigin: '0 0'"));
         var (stage, _) = Create(chat);
 
         var result = await stage.RunAsync(Facts, Brief, Script, Target, "run-direction", Model, direction: AdaptiveTag());

@@ -21,6 +21,7 @@ public sealed class SceneDirectionStage(StageRunner runner, PromptRegistry promp
     [
         .. DirectionStage.Rules(target, (int)SceneChecks.LongSeconds).Where(r => Shared.Contains(r.Code) || r.Code.StartsWith("layout.") || !r.Code.StartsWith("plan.")),
         new("scenes.asset", "asset — id фото или логотипа сайта из списка; финал — сцена poster: логотип и контакты стоят в ней"),
+        new("scenes.axes", "structure — ровно та структура, что выбрана в решениях режиссуры; акцентный приём из решений есть в devices"),
         .. SceneChecks.Rules,
     ];
 
@@ -35,7 +36,7 @@ public sealed class SceneDirectionStage(StageRunner runner, PromptRegistry promp
         return script.Steps.Where(s => shortLines.Contains(Verbatim.Normalize(s.ScreenText ?? ""))).Select(s => s.Id).ToHashSet();
     }
 
-    public async Task<StageResult<SceneProject>> RunAsync(SiteFacts facts, Brief brief, VideoScript script, IReadOnlySet<string> shortSteps, RenderTarget target, string sourceRunId, string model, string? wishes = null, HeroObject? hero = null, string? adFormat = null, string? judgeModel = null, PromptTemplate? prompt = null, string? reasoningEffort = "low")
+    public async Task<StageResult<SceneProject>> RunAsync(SiteFacts facts, Brief brief, VideoScript script, IReadOnlySet<string> shortSteps, RenderTarget target, string sourceRunId, string model, string? wishes = null, HeroObject? hero = null, string? adFormat = null, string? judgeModel = null, PromptTemplate? prompt = null, string? reasoningEffort = "low", IReadOnlyDictionary<string, string>? axes = null, int? seed = null)
     {
         prompt ??= prompts.Latest("direction", "scenes");
         var vocabularies = Vocabularies.Default;
@@ -70,9 +71,11 @@ public sealed class SceneDirectionStage(StageRunner runner, PromptRegistry promp
                 ["zones"] = string.Join("\n", DirectionStage.Formats(target).Select(f => $"- {DirectionStage.Zone(f)}")),
                 ["rules"] = HardRules.Text(Rules(target)),
                 ["schema"] = JsonSerializer.Serialize(Schemas.Load(prompt.SchemaOr("direction-scenes-v1"))),
+                ["textGuide"] = TextGuide.Text,
+                ["axes"] = axes is null ? "не заданы: реши сам" : Directing.Describe(vocabularies, axes),
             },
             model,
-            new { sourceRun = sourceRunId, script, shortSteps, brief, facts, wishes, hero, adFormat, target = new { target.Platform, target.Format } },
+            new { sourceRun = sourceRunId, script, shortSteps, brief, facts, wishes, hero, adFormat, target = new { target.Platform, target.Format }, axes, seed },
             prompts.Latest("shared", "fix"),
             Temperature: 0.9,
             JsonMode: true,
@@ -108,6 +111,10 @@ public sealed class SceneDirectionStage(StageRunner runner, PromptRegistry promp
                         errors.Add(Fail("scenes.asset", $"/scenes/{i}/elements/{k}/asset: \"{asset}\" is not a site photo or logo, use one of: {string.Join(", ", sites)}"));
                 }
             errors.AddRange(SceneChecks.Check(plan, steps, shortSteps, vocabularies));
+            if (axes?.GetValueOrDefault("structure") is { } structure && plan.Structure != structure)
+                errors.Add(Fail("scenes.axes", $"/structure: \"{plan.Structure}\" — the directing decision is \"{structure}\"; build the video that way"));
+            if (axes?.GetValueOrDefault(Directing.Accent) is { } accent && !(plan.Devices ?? []).Any(d => d.Id == accent))
+                errors.Add(Fail("scenes.axes", $"/devices: the directing decision gives the accent device \"{accent}\"; add it to devices and show it in a key scene"));
             DirectionStage.Clickbait(Texts(plan), script, errors, notes);
             if (errors.Count > 0)
                 return new(new SceneProject(plan, []), errors, Notes: notes);
@@ -133,6 +140,8 @@ public sealed class SceneDirectionStage(StageRunner runner, PromptRegistry promp
                 };
             }
 
+            if (logo is { Width: > 0 })
+                plan = plan with { Scenes = [.. plan.Scenes.Select(s => s with { Elements = [.. s.Elements.Select(e => e.Asset == logo.Id ? e with { MaxWidth = DirectionStage.MaxLogoScale * logo.Width } : e)] })] };
             var project = Path.Combine(directory, Project);
             var assets = CopyAssets(plan, project);
             foreach (var format in DirectionStage.Formats(target).Select(f => f with { Duration = (int)SceneChecks.LongSeconds }))
@@ -140,10 +149,12 @@ public sealed class SceneDirectionStage(StageRunner runner, PromptRegistry promp
                 var compiled = await SceneCompiler.CompileAsync(plan, format, project, assets, vocabularies);
                 errors.AddRange(compiled.Errors.Concat(LogoErrors(plan, compiled.Elements)).Select(e => $"[{format.Format}] {e}"));
                 notes.AddRange(compiled.Notes.Select(n => $"[{format.Format}] {n}"));
+                notes.AddRange(TextGuide.Fonts(compiled.Elements, format).Select(n => $"[{format.Format}] {n}"));
             }
             if (errors.Count > 0)
                 return new(new SceneProject(plan, []), errors, Notes: notes);
 
+            notes.AddRange(TextGuide.Timing(plan));
             var texts = plan.Scenes.SelectMany((s, i) => s.Elements.Select((e, k) => (e.Id, $"/scenes/{i}/elements/{k}/text", e.Text))).ToList();
             notes.AddRange(await DirectionStage.ClaimNotes(runner, prompts, texts, script, brief, facts, judgeModel ?? model));
             return new(new SceneProject(plan, assets), [], Notes: notes);

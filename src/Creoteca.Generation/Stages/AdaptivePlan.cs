@@ -40,7 +40,7 @@ public static partial class AdaptivePlan
 
     public static List<LayoutItem> Items(CreativeDirection direction, RenderTarget target) =>
         [.. direction.Elements!.Select(e => new LayoutItem(e.Id, Steps(e, direction.Storyboard, target.Duration), e.Text, e.Text is null ? null : FontClass(e), e.Bleed == true, e.AttachTo,
-            e.Text is null ? null : Math.Ceiling(PlanGeometry.MinimumFont(e, target) * 10) / 10, e.Text is null ? null : e.MaxLines))];
+            e.Text is null ? null : Math.Ceiling(PlanGeometry.MinimumFont(e, target) * 10) / 10, e.Text is null ? null : e.MaxLines, e.MaxWidth))];
 
     public sealed record Frame(RenderTarget Target, CreativeDirection Placed, Dictionary<string, IReadOnlyDictionary<string, GeometryBox>> Geometry);
 
@@ -64,7 +64,7 @@ public static partial class AdaptivePlan
             }
             foreach (var box in own.Where(b => b.Width < 1 || b.Height < 1))
                 errors.Add($"[{target.Format}] /elements/{k}: #{e.Id} has no size in {box.Step} ({N(box.Width)}×{N(box.Height)} px), so it would be invisible; give its slot a width and a height or aspect-ratio in that step");
-            foreach (var box in own.Where(b => e.Text is not null && (b.Overflow || e.MaxLines is { } max && b.Lines > max && b.FontSize > PlanGeometry.MinimumFont(e, target) + 0.5)))
+            foreach (var box in own.Where(b => e.Text is not null && (b.Overflow || e.MaxLines is { } max && b.Lines > max && !b.Settled)))
                 errors.Add($"[{target.Format}] /elements/{k}: #{e.Id} \"{e.Text}\" does not fit its slot in {box.Step}: {box.Lines} lines at {N(box.FontSize)} px in {N(box.Width)}×{N(box.Height)} px{(e.MaxLines is { } m ? $", maxLines {m}" : "")}; change the layout: a wider slot, a smaller font-size or more lines");
             geometry[e.Id] = own.ToDictionary(b => b.Step, b => new GeometryBox(Math.Round(b.X, 1), Math.Round(b.Y, 1), Math.Round(b.Width, 1), Math.Round(b.Height, 1)));
             var changes = (e.Changes ?? []).Where(c => c.Box is null).ToList();

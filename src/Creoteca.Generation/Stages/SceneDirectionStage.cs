@@ -1,0 +1,230 @@
+using System.Text;
+using System.Text.Json;
+using Creoteca.Generation.Ingest;
+using Creoteca.Generation.Llm;
+using Creoteca.Generation.Prompts;
+using Creoteca.Render.Capture;
+using Creoteca.Render.Dictionaries;
+using Creoteca.Render.Validation;
+
+namespace Creoteca.Generation.Stages;
+
+public sealed class SceneDirectionStage(StageRunner runner, PromptRegistry prompts)
+{
+    public const string StageName = "SceneDirection";
+    public const string ModelKey = DirectionStage.StageName;
+    public const string Project = "project";
+    static readonly string[] CodeOnly = ["tape", "timer", "speed-streak"];
+    static readonly string[] Shared = ["plan.fields", "plan.palette", "plan.fonts", "plan.devices", "plan.clickbait", "plan.finale", "plan.logo", "plan.figure", "plan.layout"];
+
+    public static IReadOnlyList<HardRule> Rules(RenderTarget target) =>
+    [
+        .. DirectionStage.Rules(target, (int)SceneChecks.LongSeconds).Where(r => Shared.Contains(r.Code) || r.Code.StartsWith("layout.") || !r.Code.StartsWith("plan.")),
+        new("scenes.asset", "asset — id фото или логотипа сайта из списка; финал — сцена poster: логотип и контакты стоят в ней"),
+        .. SceneChecks.Rules,
+    ];
+
+    public static Vocabulary Devices(Vocabularies vocabularies) =>
+        new(vocabularies.Devices.Name, [.. vocabularies.Devices.Entries.Where(e => !CodeOnly.Contains(e.Id))]);
+
+    public static IReadOnlySet<string> ShortSteps(Concept concept, VideoScript script)
+    {
+        if (concept.Lines is not { Count: > 0 } lines)
+            return script.Steps.Select(s => s.Id).ToHashSet();
+        var shortLines = lines.Where(l => l.Short).Select(l => Verbatim.Normalize(l.Text)).ToHashSet();
+        return script.Steps.Where(s => shortLines.Contains(Verbatim.Normalize(s.ScreenText ?? ""))).Select(s => s.Id).ToHashSet();
+    }
+
+    public async Task<StageResult<SceneProject>> RunAsync(SiteFacts facts, Brief brief, VideoScript script, IReadOnlySet<string> shortSteps, RenderTarget target, string sourceRunId, string model, string? wishes = null, HeroObject? hero = null, string? adFormat = null, string? judgeModel = null, PromptTemplate? prompt = null, string? reasoningEffort = "low")
+    {
+        prompt ??= prompts.Latest("direction", "scenes");
+        var vocabularies = Vocabularies.Default;
+        var devices = Devices(vocabularies);
+        var between = vocabularies.Transitions.Entries.Where(e => e.Script is not null).Select(e => e.Id).ToList();
+        var logo = facts.Assets.FirstOrDefault(a => a.Id == facts.LogoAssetId);
+        var call = new StageCall(
+            StageName,
+            prompt,
+            new Dictionary<string, string>
+            {
+                ["brand"] = facts.BrandName,
+                ["brief"] = JsonSerializer.Serialize(brief with { Contacts = null }, PromptJson.Options),
+                ["script"] = JsonSerializer.Serialize(script, PromptJson.Options),
+                ["steps"] = string.Join("\n", script.Steps.Select(s => $"- {s.Id}: {s.ScreenText} — {(shortSteps.Contains(s.Id) ? "входит в 15 с" : "только в 30 с")}")),
+                ["palette"] = $"фон {facts.Colors.Background}, текст {facts.Colors.Text}, акцент {facts.Colors.Accent}",
+                ["timing"] = DirectionStage.Timing(script, SceneChecks.LongSeconds),
+                ["fonts"] = string.Join(", ", DirectionStage.Fonts),
+                ["devices"] = devices.Catalog(),
+                ["maxDevices"] = DirectionStage.MaxDevices.ToString(),
+                ["enter"] = vocabularies.Enter.Catalog(),
+                ["effects"] = vocabularies.Effects.Catalog(),
+                ["transitions"] = vocabularies.Transitions.Catalog(between),
+                ["wishes"] = string.IsNullOrWhiteSpace(wishes) ? "нет" : wishes,
+                ["assets"] = JsonSerializer.Serialize(facts.Assets.Where(x => x.Role != "logo" && x.Kind == "image").Select(x => new { x.Id, x.Description, x.Alt, x.Width, x.Height, x.Risk }), PromptJson.Options),
+                ["logo"] = logo is null ? "нет" : $"{logo.Id}, {logo.Width}×{logo.Height} px{(logo.Description is { } d ? $": {d}" : "")}; рамка не шире {DirectionStage.MaxLogoScale * (logo.Width ?? 0)} px, иначе логотип будет мыльным",
+                ["contacts"] = DirectionStage.Contacts(brief) is { Count: > 0 } contacts ? string.Join("\n", contacts.Select(c => $"- {c}")) : "нет",
+                ["figures"] = facts.Figures is { Count: > 0 } figures ? string.Join("\n", figures.Select(f => $"- {f.Shown} — {f.Caption}{(f.InferredUnit ? " (единица выведена из контекста страницы)" : "")}")) : "нет",
+                ["numbers"] = string.Join("\n", DirectionStage.Numbers(brief, script).Select(n => $"- {n}")),
+                ["hero"] = hero is null ? "не задан: выбери сам один предмет, который несёт сюжет" : $"{hero.Object}: {string.Join(" → ", hero.States)}",
+                ["adFormat"] = adFormat is null ? "не задан" : DeviceCatalog.Sections(prompts.Latest("shared", "formats").Body, [adFormat]),
+                ["zones"] = string.Join("\n", DirectionStage.Formats(target).Select(f => $"- {DirectionStage.Zone(f)}")),
+                ["rules"] = HardRules.Text(Rules(target)),
+                ["schema"] = JsonSerializer.Serialize(Schemas.Load(prompt.SchemaOr("direction-scenes-v1"))),
+            },
+            model,
+            new { sourceRun = sourceRunId, script, shortSteps, brief, facts, wishes, hero, adFormat, target = new { target.Platform, target.Format } },
+            prompts.Latest("shared", "fix"),
+            Temperature: 0.9,
+            JsonMode: true,
+            MaxOutputTokens: DirectionStage.MaxOutputTokens,
+            ReasoningEffort: reasoningEffort);
+
+        return await runner.RunAsync(
+            call,
+            (run, reply) => CheckAsync(run.Directory, reply),
+            (run, result) => result.Save(Path.Combine(run.Directory, Project)));
+
+        async Task<StageCheck<SceneProject>> CheckAsync(string directory, string reply)
+        {
+            var parsed = JsonReply.Parse<SceneDirection>(reply);
+            if (parsed.Error is not null)
+                return new(null, [parsed.Error]);
+            var plan = parsed.Value!;
+            var steps = script.Steps.Select(s => s.Id).ToList();
+            var errors = new List<string>();
+            var notes = new List<string>();
+            var scenes = plan.Scenes ?? [];
+
+            DirectionStage.Style(plan.Metaphor, plan.Motif, plan.Motion, plan.Signature, plan.Palette, plan.Fonts, errors);
+            DirectionStage.Devices(plan.Devices, steps, devices, errors);
+            var sites = facts.Assets.Where(a => a.Kind is "image" or "svg").Select(a => a.Id).ToHashSet();
+            for (var i = 0; i < scenes.Count; i++)
+                for (var k = 0; k < (scenes[i].Elements ?? []).Count; k++)
+                {
+                    var e = scenes[i].Elements[k];
+                    if (string.IsNullOrWhiteSpace(e.What))
+                        errors.Add(Fail("plan.fields", $"/scenes/{i}/elements/{k}/what: must not be empty"));
+                    if (e.Asset is { } asset && !sites.Contains(asset))
+                        errors.Add(Fail("scenes.asset", $"/scenes/{i}/elements/{k}/asset: \"{asset}\" is not a site photo or logo, use one of: {string.Join(", ", sites)}"));
+                }
+            errors.AddRange(SceneChecks.Check(plan, steps, shortSteps, vocabularies));
+            DirectionStage.Clickbait(Texts(plan), script, errors, notes);
+            if (errors.Count > 0)
+                return new(new SceneProject(plan, []), errors, Notes: notes);
+
+            for (var i = 0; i < scenes.Count; i++)
+            {
+                var flat = scenes[i].Elements.Select(Flat).ToList();
+                var prefix = $"/scenes/{i}/elements";
+                var content = DirectionStage.FigureErrors(flat, facts.Figures ?? []).ToList();
+                content.AddRange(i == scenes.Count - 1 ? DirectionStage.FinaleErrors(flat, facts, brief, scenes[i].Duration) : DirectionStage.OtherContactErrors(flat, brief));
+                errors.AddRange(content.Select(e => e.Replace("/elements", prefix)));
+            }
+            if (errors.Count > 0)
+                return new(new SceneProject(plan, []), errors, Notes: notes);
+
+            if (facts.Figures is { Count: > 0 } siteFigures)
+            {
+                var shown = siteFigures.Select(f => Verbatim.Normalize(f.Shown)).ToHashSet();
+                plan = plan with
+                {
+                    Fonts = plan.Fonts with { Figure = plan.Fonts.Figure ?? DirectionStage.DefaultFigureFont },
+                    Scenes = [.. scenes.Select(s => s with { Elements = [.. s.Elements.Select(e => e.Text is { } t && shown.Contains(Verbatim.Normalize(t)) ? Figure(e, notes) : e)] })],
+                };
+            }
+
+            var project = Path.Combine(directory, Project);
+            var assets = CopyAssets(plan, project);
+            foreach (var format in DirectionStage.Formats(target).Select(f => f with { Duration = (int)SceneChecks.LongSeconds }))
+            {
+                var compiled = await SceneCompiler.CompileAsync(plan, format, project, assets, vocabularies);
+                errors.AddRange(compiled.Errors.Concat(LogoErrors(plan, compiled.Elements)).Select(e => $"[{format.Format}] {e}"));
+                notes.AddRange(compiled.Notes.Select(n => $"[{format.Format}] {n}"));
+            }
+            if (errors.Count > 0)
+                return new(new SceneProject(plan, []), errors, Notes: notes);
+
+            var texts = plan.Scenes.SelectMany((s, i) => s.Elements.Select((e, k) => (e.Id, $"/scenes/{i}/elements/{k}/text", e.Text))).ToList();
+            notes.AddRange(await DirectionStage.ClaimNotes(runner, prompts, texts, script, brief, facts, judgeModel ?? model));
+            return new(new SceneProject(plan, assets), [], Notes: notes);
+        }
+
+        Dictionary<string, string> CopyAssets(SceneDirection plan, string project)
+        {
+            var assets = new Dictionary<string, string>();
+            foreach (var id in plan.Scenes.SelectMany(s => s.Elements).Select(e => e.Asset).OfType<string>().Distinct())
+            {
+                var asset = facts.Assets.First(a => a.Id == id);
+                var path = asset.File.StartsWith("assets/") ? asset.File : $"assets/{asset.File}";
+                var file = Path.Combine(project, path);
+                Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                File.Copy(Path.Combine(facts.SnapshotDirectory, asset.File), file, true);
+                assets[id] = path;
+            }
+            return assets;
+        }
+
+        IEnumerable<string> LogoErrors(SceneDirection plan, List<PlanElement> placed)
+        {
+            if (logo is not { Width: > 0 })
+                yield break;
+            var ids = plan.Scenes.SelectMany(s => s.Elements).Where(e => e.Asset == logo.Id).Select(e => e.Id).ToHashSet();
+            foreach (var e in placed.Where(p => ids.Contains(p.Id) && p.Box is { } box && box.W > DirectionStage.MaxLogoScale * logo.Width + 1))
+                yield return Fail("plan.logo", $"#{e.Id}: logo {logo.Id} is {logo.Width} px wide, a {Math.Round(e.Box!.W)} px slot blurs it; keep its width at most {DirectionStage.MaxLogoScale * logo.Width} px in this format");
+        }
+    }
+
+    static SceneElement Figure(SceneElement e, List<string> notes)
+    {
+        if (e.Enter is not { Preset: "numberCountUp" } enter)
+            return e with { Font = "figure" };
+        notes.Add($"#{e.Id}: fades in instead of numberCountUp, which would show numbers that are not on the site");
+        return e with { Font = "figure", Enter = enter with { Preset = "fade", Params = null } };
+    }
+
+    static PlanElement Flat(SceneElement e) => new(
+        e.Id, $"{e.What} {e.Asset}".Trim(), e.Purpose, null,
+        new PlanMove(e.Enter?.At ?? 0, e.Enter?.Preset ?? "stands", 0),
+        e.Exit is { } exit ? new PlanMove(exit.At, exit.Preset, 0) : null,
+        Text: e.Text, Role: e.Role);
+
+    static IEnumerable<(string Path, string? Text)> Texts(SceneDirection plan)
+    {
+        yield return ("/metaphor", plan.Metaphor);
+        yield return ("/motif", plan.Motif);
+        yield return ("/motion", plan.Motion);
+        yield return ("/signature", plan.Signature);
+        foreach (var (name, graphic) in plan.Graphics ?? [])
+            yield return ($"/graphics/{name}/what", graphic.What);
+        for (var i = 0; i < (plan.Scenes ?? []).Count; i++)
+        {
+            var scene = plan.Scenes![i];
+            for (var j = 0; j < (scene.Steps ?? []).Count; j++)
+                yield return ($"/scenes/{i}/steps/{j}/frame", scene.Steps![j].Frame);
+            for (var k = 0; k < (scene.Elements ?? []).Count; k++)
+                yield return ($"/scenes/{i}/elements/{k}", $"{scene.Elements![k].What} {scene.Elements[k].Text}");
+        }
+    }
+
+    public static string ShotList(SceneDirection plan, VideoScript script)
+    {
+        var text = new StringBuilder($"{plan.Structure ?? "scenes"}: {plan.Signature}\n");
+        text.AppendLine($"Версия 15 с: {string.Join(" → ", SceneChecks.Scenes(plan, (int)SceneChecks.ShortSeconds).Select(s => s.Id))}");
+        text.AppendLine("Версия 30 с:");
+        var start = 0.0;
+        foreach (var scene in plan.Scenes)
+        {
+            text.AppendLine($"  {N(start)}–{N(start + scene.Duration)} с · сцена {scene.Id} ({scene.Role}{(scene.Only30 == true ? ", только 30 с" : "")}){(scene.TransitionIn is { } t ? $" · вход {t.Preset}" : "")}");
+            foreach (var step in scene.Steps)
+                text.AppendLine($"    {N(start + step.Start)}–{N(start + step.End)} · {step.StepId} · {script.Steps.FirstOrDefault(s => s.Id == step.StepId)?.ScreenText}");
+            foreach (var e in scene.Elements)
+                text.AppendLine($"      #{e.Id} {e.What}{(e.Text is { } said ? $" «{said}»" : "")}{(e.Graphic is { } g ? $" [{g}: {e.State}{string.Concat((e.States ?? []).Select(c => $" → {c.State} в {N(start + c.At)}"))}]" : "")} · {e.Enter?.Preset ?? "стоит"} {N(start + (e.Enter?.At ?? 0))}{(e.Exit is { } x ? $" · {x.Preset} {N(start + x.At)}" : "")}");
+            start += scene.Duration;
+        }
+        return text.ToString().TrimEnd();
+    }
+
+    static string N(double value) => Math.Round(value, 2).ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    static string Fail(string code, string message) => message;
+}

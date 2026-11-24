@@ -12,9 +12,9 @@ public sealed class PlanReviewStage(StageRunner runner, PromptRegistry prompts)
 {
     public const string StageName = "PlanReview";
 
-    public Task<StageResult<PlanReview>> RunAsync(byte[] sheet, string plan, RenderTarget target, string sourceRunId, string model, IReadOnlyList<StoryboardFrame>? beats = null)
+    public Task<StageResult<PlanReview>> RunAsync(byte[] sheet, string plan, RenderTarget target, string sourceRunId, string model, IReadOnlyList<StoryboardFrame>? beats = null, PromptTemplate? prompt = null, double[]? times = null)
     {
-        var prompt = prompts.Latest("plan-review", "default");
+        prompt ??= prompts.Latest("plan-review", "default");
         return runner.RunAsync(new StageCall(
             StageName,
             prompt,
@@ -22,7 +22,7 @@ public sealed class PlanReviewStage(StageRunner runner, PromptRegistry prompts)
             {
                 ["format"] = target.Format,
                 ["duration"] = target.Duration.ToString(CultureInfo.InvariantCulture),
-                ["times"] = string.Join(", ", PlanWireframe.Times(target, beats).Select(t => t.ToString("0.0", CultureInfo.InvariantCulture))),
+                ["times"] = string.Join(", ", (times ?? PlanWireframe.Times(target, beats)).Select(t => t.ToString("0.0", CultureInfo.InvariantCulture))),
                 ["plan"] = plan,
                 ["rules"] = Creoteca.Render.Validation.HardRules.Text(Creoteca.Render.Validation.HardRules.Plan(target)),
             },

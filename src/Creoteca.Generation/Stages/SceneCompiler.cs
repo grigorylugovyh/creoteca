@@ -9,7 +9,7 @@ using Creoteca.Render.Model;
 
 namespace Creoteca.Generation.Stages;
 
-public sealed record CompiledScenes(Composition Composition, List<string> Errors, List<string> Notes);
+public sealed record CompiledScenes(Composition Composition, List<string> Errors, List<string> Notes, List<PlanElement> Elements);
 
 public sealed record SceneProject(SceneDirection Plan, Dictionary<string, string> Assets)
 {
@@ -24,8 +24,9 @@ public sealed record SceneProject(SceneDirection Plan, Dictionary<string, string
 public static partial class SceneCompiler
 {
     const string BaseCss = """
+        #stage { container: frame / size; }
         .scene { position: absolute; inset: 0; display: none; overflow: hidden; }
-        .scene .el { position: absolute !important; inset: 0 !important; width: auto !important; height: auto !important; margin: 0 !important; }
+        .scene .el { position: absolute !important; inset: 0 !important; width: auto !important; height: auto !important; min-width: 0 !important; min-height: 0 !important; max-width: none !important; max-height: none !important; aspect-ratio: auto !important; margin: 0 !important; }
         .scene .el > img { display: block; width: 100%; height: 100%; object-fit: cover; }
         .scene .el > svg { display: block; width: 100%; height: 100%; overflow: visible; }
         """;
@@ -59,17 +60,19 @@ public static partial class SceneCompiler
         var css = new StringBuilder(BaseCss).Append($"#stage, .scene {{ background-color: {plan.Palette.Background}; color: {plan.Palette.Text}; }}\n");
         var js = new StringBuilder("Creative.timeline((tl, ctx) => {\n").Append(Helpers);
         var errors = new List<string>();
+        var laidOut = new List<PlanElement>();
         var starts = new List<double>();
         var start = 0.0;
         foreach (var scene in scenes)
         {
             starts.Add(start);
-            var path = $"/scenes/{plan.Scenes.IndexOf(scene)}";
+            var path = $"/scenes/{plan.Scenes.FindIndex(s => s.Id == scene.Id)}";
             var sceneTarget = target with { Duration = (int)Math.Ceiling(scene.Duration) };
             var direction = AsDirection(plan, scene, vocabularies);
             var (placed, layoutErrors, _) = await AdaptivePlan.PlaceAsync(session, direction, sceneTarget);
             var elements = PlanGeometry.Repair(placed.Elements!, sceneTarget, notes);
             errors.AddRange(layoutErrors.Concat(PlanGeometry.Check(elements, sceneTarget, sceneTarget.Duration)).Select(e => $"{path}: {e}"));
+            laidOut.AddRange(elements);
             var final = direction with { Elements = elements };
 
             html.Append($"<div class=\"scene\" data-scene=\"{Encode(scene.Id)}\">");
@@ -82,7 +85,35 @@ public static partial class SceneCompiler
         }
         Visibility(js, scenes, starts, vocabularies);
         js.Append("});\n");
-        return new(new Composition(target.Format, target.Duration, html.ToString(), css.ToString(), js.ToString()), errors, notes);
+        return new(new Composition(target.Format, target.Duration, html.ToString(), css.ToString(), js.ToString()), errors, notes, laidOut);
+    }
+
+    public static double[] Times(SceneDirection plan, RenderTarget target, Vocabularies? vocabularies = null)
+    {
+        vocabularies ??= Vocabularies.Default;
+        var scenes = SceneChecks.Scenes(plan, target.Duration).ToList();
+        var halves = scenes.Select((s, i) => i > 0 && s.TransitionIn is { } t ? Duration(t, vocabularies.Transitions) / 2 : 0).ToList();
+        var times = new List<double>();
+        var start = 0.0;
+        for (var i = 0; i < scenes.Count; i++)
+        {
+            var end = start + scenes[i].Duration;
+            if (halves[i] > 0)
+                times.Add(start);
+            times.Add(Math.Min(start + halves[i] + 0.4, start + scenes[i].Duration / 2));
+            times.Add(start + scenes[i].Duration / 2);
+            times.Add(i + 1 < scenes.Count ? end - halves[i + 1] - 0.1 : target.Duration - 1.0 / target.Fps);
+            start = end;
+        }
+        var last = Math.Floor((target.Duration - 1.0 / target.Fps) * 10) / 10;
+        return [.. times.Select(t => Math.Min(Math.Round(Math.Max(t, 0), 1, MidpointRounding.AwayFromZero), last)).Distinct().Order()];
+    }
+
+    public static async Task<byte[]> SheetAsync(SceneDirection plan, RenderTarget target, string assetRoot, IReadOnlyDictionary<string, string> assets)
+    {
+        var compiled = await CompileAsync(plan, target, assetRoot, assets);
+        await using var session = await PlayerSession.OpenCompositionAsync(compiled.Composition, assetRoot, target);
+        return await session.ContactSheetAsync(Times(plan, target), columns: 4, cellWidth: target.Width >= target.Height ? 360 : 270);
     }
 
     const double TextFade = 0.3;

@@ -80,7 +80,7 @@ public static class SceneChecks
     ];
 
     public static IEnumerable<DirectedScene> Scenes(SceneDirection plan, int duration) =>
-        plan.Scenes.Where(s => duration > ShortSeconds || s.Only30 != true);
+        (plan.Scenes ?? []).Where(s => duration > ShortSeconds || s.Only30 != true);
 
     public static List<string> Check(SceneDirection plan, IReadOnlyList<string> scriptSteps, IReadOnlySet<string> shortSteps, Vocabularies vocabularies)
     {

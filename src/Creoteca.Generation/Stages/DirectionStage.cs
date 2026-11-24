@@ -132,8 +132,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
                 ["palette"] = $"фон {facts.Colors.Background}, текст {facts.Colors.Text}, акцент {facts.Colors.Accent}",
                 ["format"] = format,
                 ["duration"] = duration.ToString(),
-                ["timing"] = string.Join("\n", script.Steps.Select(st => $"- {st.Id}: {Words(script, st.Id)} {WordForm(Words(script, st.Id))}, не меньше {Seconds(Needed(Words(script, st.Id)))} с"))
-                    + $"\nСумма минимумов — {Seconds(script.Steps.Sum(st => Needed(Words(script, st.Id))))} с из {duration} с; остаток распредели между пиком и финалом.",
+                ["timing"] = Timing(script, duration),
                 ["transitions"] = string.Join(", ", Vocabularies.Default.Transitions.Ids),
                 ["fonts"] = string.Join(", ", Fonts),
                 ["devices"] = devices.Catalog(),
@@ -181,13 +180,8 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
 
         async Task<StageCheck<CreativeDirection>> Claims(StageCheck<CreativeDirection> check, IReadOnlyList<PlanElement> elements)
         {
-            var lines = script.Steps.Select(s => Verbatim.Normalize(s.ScreenText ?? "")).ToList();
-            var contacts = Contacts(brief).Select(Verbatim.Normalize).ToList();
-            var claims = elements.Select((e, k) => (e, k)).Where(x => x.e.Text is { } text && !lines.Any(l => l.Contains(Verbatim.Normalize(text))) && !contacts.Contains(Verbatim.Normalize(text))).ToList();
-            if (claims.Count == 0)
-                return check;
-            var failures = await new ClaimCheck(runner, prompts).FailuresAsync(new VideoScript("plan", [.. claims.Select(x => new ScriptStep(x.e.Id, "claim", x.e.Text!, "", [], null, 0, ""))]), FactCheck.FactsText(facts), BriefStage.SourceText(facts), judgeModel ?? model);
-            return failures.Count == 0 ? check : check with { Notes = [.. check.Notes ?? [], .. failures.Select(f => $"/elements/{claims[f.Index].k}/text: \"{f.Step.ScreenText}\" — {f.Claim.Reason}")] };
+            var notes = await ClaimNotes(runner, prompts, [.. elements.Select((e, k) => (e.Id, $"/elements/{k}/text", e.Text))], script, brief, facts, judgeModel ?? model);
+            return notes.Count == 0 ? check : check with { Notes = [.. check.Notes ?? [], .. notes] };
         }
 
         async Task<StageCheck<CreativeDirection>> Adaptive(Creoteca.Generation.Runs.RunStore.RunWriter run, StageCheck<CreativeDirection> check, string layout, Creoteca.Render.Capture.RenderTarget main)
@@ -229,35 +223,43 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
         }
     }
 
-    static StageCheck<CreativeDirection> Check(string reply, VideoScript script, Vocabulary catalog, int duration, bool hookScene)
+    internal static async Task<List<string>> ClaimNotes(StageRunner runner, PromptRegistry prompts, IReadOnlyList<(string Id, string Path, string? Text)> texts, VideoScript script, Brief brief, SiteFacts facts, string model)
     {
-        var parsed = JsonReply.Parse<CreativeDirection>(reply);
-        if (parsed.Error is not null)
-            return new(null, [parsed.Error]);
+        var lines = script.Steps.Select(s => Verbatim.Normalize(s.ScreenText ?? "")).ToList();
+        var contacts = Contacts(brief).Select(Verbatim.Normalize).ToList();
+        var claims = texts.Where(x => x.Text is { } text && !lines.Any(l => l.Contains(Verbatim.Normalize(text))) && !contacts.Contains(Verbatim.Normalize(text))).ToList();
+        if (claims.Count == 0)
+            return [];
+        var failures = await new ClaimCheck(runner, prompts).FailuresAsync(new VideoScript("plan", [.. claims.Select(x => new ScriptStep(x.Id, "claim", x.Text!, "", [], null, 0, ""))]), FactCheck.FactsText(facts), BriefStage.SourceText(facts), model);
+        return [.. failures.Select(f => $"{claims[f.Index].Path}: \"{f.Step.ScreenText}\" — {f.Claim.Reason}")];
+    }
 
-        var direction = parsed.Value!;
-        var errors = new List<string>();
-        var notes = new List<string>();
-        foreach (var (field, value) in new[] { ("metaphor", direction.Metaphor), ("motif", direction.Motif), ("motion", direction.Motion), ("signature", direction.Signature) })
+    internal static string Timing(VideoScript script, double duration) =>
+        string.Join("\n", script.Steps.Select(st => $"- {st.Id}: {Words(script, st.Id)} {WordForm(Words(script, st.Id))}, не меньше {Seconds(Needed(Words(script, st.Id)))} с"))
+        + $"\nСумма минимумов — {Seconds(script.Steps.Sum(st => Needed(Words(script, st.Id))))} с из {duration} с; остаток распредели между пиком и финалом.";
+
+    internal static void Style(string? metaphor, string? motif, string? motion, string? signature, DirectionPalette? palette, DirectionFonts? fonts, List<string> errors)
+    {
+        foreach (var (field, value) in new[] { ("metaphor", metaphor), ("motif", motif), ("motion", motion), ("signature", signature) })
             if (string.IsNullOrWhiteSpace(value))
                 errors.Add(Fail("plan.fields", $"/{field}: must not be empty"));
 
-        if (direction.Palette is not { } palette || !Hex().IsMatch(palette.Background ?? "") || !Hex().IsMatch(palette.Text ?? "") || !Hex().IsMatch(palette.Accent ?? ""))
+        if (palette is null || !Hex().IsMatch(palette.Background ?? "") || !Hex().IsMatch(palette.Text ?? "") || !Hex().IsMatch(palette.Accent ?? ""))
             errors.Add(Fail("plan.palette", "/palette: background, text and accent must be colors like #1A2B3C"));
         else if (QualityRules.Contrast(palette.Text, palette.Background) < MinTextContrast)
             errors.Add(Fail("plan.palette", $"/palette/text: contrast with the background is {QualityRules.Contrast(palette.Text, palette.Background):0.0}:1, it must be at least {MinTextContrast}:1"));
 
-        if (direction.Structure is { } structure && structure is not ("scenes" or "one-scene"))
-            errors.Add(Fail("plan.structure", $"/structure: \"{structure}\" must be \"scenes\" or \"one-scene\""));
-        if (!Fonts.Contains(direction.Fonts?.Heading))
-            errors.Add(Fail("plan.fonts", $"/fonts/heading: \"{direction.Fonts?.Heading}\" is not available, choose from: {string.Join(", ", Fonts)}"));
-        if (!Fonts.Contains(direction.Fonts?.Body))
-            errors.Add(Fail("plan.fonts", $"/fonts/body: \"{direction.Fonts?.Body}\" is not available, choose from: {string.Join(", ", Fonts)}"));
-        if (direction.Fonts?.Figure is { } figureFont && !Fonts.Contains(figureFont))
+        if (!Fonts.Contains(fonts?.Heading))
+            errors.Add(Fail("plan.fonts", $"/fonts/heading: \"{fonts?.Heading}\" is not available, choose from: {string.Join(", ", Fonts)}"));
+        if (!Fonts.Contains(fonts?.Body))
+            errors.Add(Fail("plan.fonts", $"/fonts/body: \"{fonts?.Body}\" is not available, choose from: {string.Join(", ", Fonts)}"));
+        if (fonts?.Figure is { } figureFont && !Fonts.Contains(figureFont))
             errors.Add(Fail("plan.fonts", $"/fonts/figure: \"{figureFont}\" is not available, choose from: {string.Join(", ", Fonts)}"));
+    }
 
-        var steps = script.Steps.Select(s => s.Id).ToList();
-        var devices = direction.Devices ?? [];
+    internal static void Devices(List<DirectionDevice>? chosen, IReadOnlyList<string> steps, Vocabulary catalog, List<string> errors)
+    {
+        var devices = chosen ?? [];
         if (devices.Count is 0 or > MaxDevices)
             errors.Add(Fail("plan.devices", $"/devices: choose 1–{MaxDevices} devices that strengthen the message, got {devices.Count}"));
         for (var i = 0; i < devices.Count; i++)
@@ -267,6 +269,35 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
             if (!steps.Contains(devices[i].Step))
                 errors.Add(Fail("plan.devices", $"/devices/{i}/step: \"{devices[i].Step}\" is not a script step, use one of: {string.Join(", ", steps)}"));
         }
+    }
+
+    internal static void Clickbait(IEnumerable<(string Path, string? Text)> texts, VideoScript script, List<string> errors, List<string> notes)
+    {
+        foreach (var (path, text) in texts)
+        {
+            if (text is null)
+                continue;
+            if (Interface().Match(text) is { Success: true } match)
+                errors.Add(Fail("plan.clickbait", $"{path}: mentions \"{match.Value}\"; buttons, cursors and arrows invite a click, ad platforms reject them as clickbait; product cards, panels, screens and feeds are fine, but nothing that asks to be pressed"));
+            if (Condition().Matches(text).FirstOrDefault(m => !script.Steps.Any(st => (st.ScreenText ?? "").Contains(m.Value, StringComparison.OrdinalIgnoreCase))) is { } condition)
+                notes.Add($"{path}: \"{condition.Value}\" sets a condition outside the video");
+        }
+    }
+
+    static StageCheck<CreativeDirection> Check(string reply, VideoScript script, Vocabulary catalog, int duration, bool hookScene)
+    {
+        var parsed = JsonReply.Parse<CreativeDirection>(reply);
+        if (parsed.Error is not null)
+            return new(null, [parsed.Error]);
+
+        var direction = parsed.Value!;
+        var errors = new List<string>();
+        var notes = new List<string>();
+        Style(direction.Metaphor, direction.Motif, direction.Motion, direction.Signature, direction.Palette, direction.Fonts, errors);
+        if (direction.Structure is { } structure && structure is not ("scenes" or "one-scene"))
+            errors.Add(Fail("plan.structure", $"/structure: \"{structure}\" must be \"scenes\" or \"one-scene\""));
+        var steps = script.Steps.Select(s => s.Id).ToList();
+        Devices(direction.Devices, steps, catalog, errors);
 
         var storyboard = direction.Storyboard ?? [];
         if (!storyboard.Select(f => f.StepId).SequenceEqual(steps))
@@ -307,12 +338,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
             texts.AddRange((storyboard[i].Elements ?? []).Select((e, k) => ($"/storyboard/{i}/elements/{k}", (string?)$"{e.What} {e.Verb}")));
             texts.AddRange((storyboard[i].Events ?? []).Select((e, k) => ($"/storyboard/{i}/events/{k}", (string?)$"{e.Element} {e.Action}")));
         }
-        foreach (var (path, text) in texts)
-            if (text is not null && Interface().Match(text) is { Success: true } match)
-                errors.Add(Fail("plan.clickbait", $"{path}: mentions \"{match.Value}\"; buttons, cursors and arrows invite a click, ad platforms reject them as clickbait; product cards, panels, screens and feeds are fine, but nothing that asks to be pressed"));
-        foreach (var (path, text) in texts)
-            if (text is not null && Condition().Matches(text).FirstOrDefault(m => !script.Steps.Any(st => (st.ScreenText ?? "").Contains(m.Value, StringComparison.OrdinalIgnoreCase))) is { } match)
-                notes.Add($"{path}: \"{match.Value}\" sets a condition outside the video");
+        Clickbait(texts, script, errors, notes);
         return new(direction, errors, null, notes);
     }
 
@@ -376,10 +402,10 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
     static string Fail(string code, string message) => message;
 
     public const string DefaultFigureFont = "Unbounded";
-    const double MaxLogoScale = 2;
+    internal const double MaxLogoScale = 2;
     const double FinaleSeconds = 2;
 
-    static List<string> Contacts(Brief brief) =>
+    internal static List<string> Contacts(Brief brief) =>
         brief.Contacts is { } c ? [.. new[] { c.Site, c.Phones.FirstOrDefault() }.OfType<string>()] : [];
 
     static List<string> LogoErrors(IReadOnlyList<PlanElement> elements, SiteFacts facts)
@@ -392,7 +418,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
             .Select(x => Fail("plan.logo", $"/elements/{x.k}: logo {logo.Id} is {logo.Width} px wide, a {x.e.Box!.W} px slot blurs it; keep its width at most {MaxLogoScale * logo.Width} px in this format"))];
     }
 
-    static List<string> FinaleErrors(IReadOnlyList<PlanElement> elements, SiteFacts facts, Brief brief, int duration)
+    internal static List<string> FinaleErrors(IReadOnlyList<PlanElement> elements, SiteFacts facts, Brief brief, double duration)
     {
         var errors = new List<string>();
         bool AtTheEnd(PlanElement e) => e.Enter.At <= duration - FinaleSeconds && (e.Exit is null || e.Exit.At >= duration - 0.05) && !(e.Gaps ?? []).Any(g => g.To > duration - FinaleSeconds);
@@ -406,6 +432,13 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
         var shownAtEnd = elements.Where(AtTheEnd).Select(e => Verbatim.Normalize(e.Text ?? "")).ToList();
         foreach (var contact in Contacts(brief).Where(c => !shownAtEnd.Any(t => t.Contains(Verbatim.Normalize(c)))))
             errors.Add(Fail("plan.finale", $"/elements: show \"{contact}\" in the last {FinaleSeconds} s as an element with role contact, text exactly \"{contact}\""));
+        errors.AddRange(OtherContactErrors(elements, brief));
+        return errors;
+    }
+
+    internal static List<string> OtherContactErrors(IReadOnlyList<PlanElement> elements, Brief brief)
+    {
+        var errors = new List<string>();
         var others = (brief.Contacts?.All ?? []).Except(Contacts(brief)).ToList();
         for (var k = 0; k < elements.Count; k++)
             if (elements[k].Text is { } text && others.FirstOrDefault(o => Verbatim.Normalize(text).Contains(Verbatim.Normalize(o))) is { } other)
@@ -413,7 +446,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
         return errors;
     }
 
-    static List<string> FigureErrors(IReadOnlyList<PlanElement> elements, IReadOnlyList<SiteFigure> figures)
+    internal static List<string> FigureErrors(IReadOnlyList<PlanElement> elements, IReadOnlyList<SiteFigure> figures)
     {
         var errors = new List<string>();
         if (figures.Count == 0)
@@ -449,17 +482,17 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
         new("plan.figure", "цена, сумма, процент и диапазон — отдельный элемент, text ровно как в списке фигур сайта, с единицей; пояснение — отдельным элементом; других цен и процентов в кадре нет"),
         new("plan.layout", "вёрстка layout — CSS в долях кадра (cqw, cqh, %, em); px только для обводок до 8px; position не задаётся; текст помещается в maxLines в каждом формате"),
         .. target is null ? [] : Creoteca.Render.Validation.HardRules.Plan(target),
-        .. target is null ? [] : new[] { new Creoteca.Render.Validation.HardRule("layout.zones", $"безопасная зона в каждом формате: {string.Join("; ", Formats(target).Select(Zone))}; всё содержимое шага — элементы, промежутки gap и отступы padding — укладывается в высоту и ширину .safe этого формата; если чуть больше, до 15 %, код уменьшит шаг сам, а больше — ошибка") },
+        .. target is null ? [] : new[] { new Creoteca.Render.Validation.HardRule("layout.zones", $"безопасная зона в каждом формате: {string.Join("; ", Formats(target).Select(Zone))}; всё содержимое шага — элементы, промежутки gap и отступы padding — укладывается в высоту и ширину .safe этого формата; если не влезает, код уменьшит шаг сам, но не мельче минимального кегля, — лучше сразу пиши с запасом") },
     ];
 
-    static string Zone(Creoteca.Render.Capture.RenderTarget format)
+    internal static string Zone(Creoteca.Render.Capture.RenderTarget format)
     {
         var inv = System.Globalization.CultureInfo.InvariantCulture;
         var (w, h) = (1 - format.SafeInsets.Left - format.SafeInsets.Right, 1 - format.SafeInsets.Top - format.SafeInsets.Bottom);
         return $".safe в {format.Format} — {Math.Round(w * 100).ToString(inv)}cqw × {Math.Round(h * 100).ToString(inv)}cqh ({Math.Round(w * format.Width).ToString(inv)}×{Math.Round(h * format.Height).ToString(inv)} px из {format.Width}×{format.Height})";
     }
 
-    static IEnumerable<string> Numbers(Brief brief, VideoScript script)
+    internal static IEnumerable<string> Numbers(Brief brief, VideoScript script)
     {
         var strings = new List<string>();
         void Walk(System.Text.Json.Nodes.JsonNode? node)
@@ -488,7 +521,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
 
     static double Needed(int words) => QualityRules.BeatSeconds(words);
 
-    [GeneratedRegex(@"(?i)(кнопк\w*|курсор\w*|стрелк\w*|стрелочк\w*)")]
+    [GeneratedRegex(@"(?i)(?<!\b(?:без|не|нет|ни)(?:\s+как)?\s+(?:\w+,?\s+(?:(?:и|или|ни)\s+)?){0,2})(кнопк\w*|курсор\w*|стрелк\w*|стрелочк\w*)")]
     private static partial Regex Interface();
 
     [GeneratedRegex(@"(?i)(уточнить|уточните|согласовать|согласуйте|не допуска\w*|до получения|перед производством|перед публикацией)")]

@@ -30,6 +30,10 @@ public class SceneChecksTests
     public void SamplePlanPasses() => Assert.Empty(Errors(Valid()));
 
     [Fact]
+    public void PlanWithoutScenesIsAnErrorNotACrash() =>
+        Assert.Contains(Errors(JsonNode.Parse("""{ "metaphor": "x" }""")!), e => e.StartsWith("/scenes"));
+
+    [Fact]
     public void SamplePlanIsFifteenAndThirtySeconds()
     {
         var plan = JsonSerializer.Deserialize<SceneDirection>(Valid().ToJsonString(), JsonReply.Options)!;

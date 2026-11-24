@@ -403,7 +403,7 @@ public class CompositionStageTests
     }
 
     [Fact]
-    public async Task LayingOutAnotherFormatReportsWhatDoesNotFitThere()
+    public async Task LayingOutAnotherFormatRaisesSmallTextThereWithoutAModel()
     {
         var chat = new FakeChatClient(TagReply("...ctx.to('tag', 'step-2'), transformOrigin: '0 0'"));
         var (stage, _) = Create(chat);
@@ -414,7 +414,7 @@ public class CompositionStageTests
 
         var (_, errors) = await AdaptiveComposition.ForFormatAsync(built.Value.ProjectDirectory, square);
 
-        Assert.Contains(errors, e => e.Contains("#tag") && e.Contains("fontSize"));
+        Assert.DoesNotContain(errors, e => e.Contains("#tag") && e.Contains("fontSize"));
     }
 
     [Fact]

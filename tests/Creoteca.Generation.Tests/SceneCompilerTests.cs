@@ -40,6 +40,40 @@ public class SceneCompilerTests(ITestOutputHelper output)
         string.Join(" | ", (await session.InspectAsync(seconds)).Where(t => t.Opacity > 0.5).Select(t => t.Text));
 
     [Fact]
+    public void SheetShowsEachSceneAndTheMiddleOfEachTransition()
+    {
+        var times = SceneCompiler.Times(Plan(), Target("9x16", 15));
+
+        Assert.Equal([0.4, 1.3, 2.1, 2.5, 3.2, 4.5, 6, 6.5, 7.4, 8.8, 10.5, 11, 11.8, 13, 14.9], times);
+    }
+
+    [Fact]
+    public async Task SheetIsAContactSheetOfTheCompiledVideo()
+    {
+        var sheet = await SceneCompiler.SheetAsync(Plan(), Target("1x1", 15), AssetRoot, Assets);
+
+        Assert.True(sheet.Length > 10_000);
+    }
+
+    [Fact]
+    public async Task ElementSizeComesFromItsLaidOutBoxAndBreakpointsWork()
+    {
+        var compiled = await Compile("9x16", 15);
+
+        Assert.Contains("#stage { container: frame / size; }", compiled.Composition.Css);
+        Assert.Contains("aspect-ratio: auto !important", compiled.Composition.Css);
+    }
+
+    [Fact]
+    public async Task CompiledScenesExposeLaidOutElements()
+    {
+        var compiled = await Compile("1x1", 30);
+
+        Assert.NotNull(compiled.Elements.Single(e => e.Id == "poster-price").Box);
+        Assert.Equal(Plan().Scenes.Sum(s => s.Elements.Count), compiled.Elements.Count);
+    }
+
+    [Fact]
     public async Task FifteenSecondsLeaveOutTheThirtyOnlyScenes()
     {
         var compiled = await Compile("9x16", 15);

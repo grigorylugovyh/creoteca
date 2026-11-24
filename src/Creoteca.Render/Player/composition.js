@@ -664,20 +664,54 @@
     await document.fonts.ready;
     void root.offsetHeight;
     const frame = stage.getBoundingClientRect();
+    const textLines = (el, zoom) => {
+      const own = [...el.childNodes].filter(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim());
+      if (own.length === 0) return { lines: 0, overflow: false };
+      const r = el.getBoundingClientRect();
+      const s = getComputedStyle(el);
+      const range = document.createRange();
+      range.setStart(own[0], 0);
+      range.setEnd(own[own.length - 1], own[own.length - 1].textContent.length);
+      const rects = [...range.getClientRects()].filter(q => q.width > 0);
+      const lines = new Set(rects.map(q => Math.round(q.top))).size;
+      const lineHeight = (parseFloat(s.lineHeight) || parseFloat(s.fontSize) * 1.2) * zoom;
+      return { lines, overflow: lines * lineHeight > r.height + 1 || rects.some(q => q.right > r.right + 1 || q.left < r.left - 1) };
+    };
+    for (const el of root.querySelectorAll('[data-min-font]')) {
+      const min = parseFloat(el.dataset.minFont);
+      const max = parseInt(el.dataset.maxLines || '0', 10);
+      let size = parseFloat(getComputedStyle(el).fontSize);
+      if (size < min) {
+        size = min;
+        el.style.fontSize = `${size}px`;
+      }
+      const fits = () => {
+        const { lines, overflow } = textLines(el, 1);
+        return !overflow && (!max || lines <= max);
+      };
+      while (size > min && !fits()) {
+        size = Math.max(min, Math.floor(size * 0.97 * 10) / 10);
+        el.style.fontSize = `${size}px`;
+      }
+    }
+    void root.offsetHeight;
     for (const safe of root.querySelectorAll('.safe')) {
       const zone = safe.getBoundingClientRect();
       const rects = () => [...safe.querySelectorAll('[data-slot]')].map(el => el.getBoundingClientRect()).filter(q => q.width > 0 || q.height > 0);
       const outside = () => rects().some(q => q.top < zone.top - 0.5 || q.bottom > zone.bottom + 0.5 || q.left < zone.left - 0.5 || q.right > zone.right + 0.5);
       if (zone.width <= 0 || zone.height <= 0 || rects().length === 0 || !outside()) continue;
-      for (let k = 0.99; k >= 1 / 1.15; k = Math.round((k - 0.01) * 100) / 100) {
+      const texts = [...safe.querySelectorAll('[data-min-font]')];
+      const floor = Math.max(0.5, ...texts.map(el => parseFloat(el.dataset.minFont) / parseFloat(getComputedStyle(el).fontSize)));
+      for (let k = 0.99; k >= floor - 1e-9; k = Math.round((k - 0.01) * 100) / 100) {
         Object.assign(safe.style, { zoom: String(k), left: `${(zone.left - frame.left) / k}px`, top: `${(zone.top - frame.top) / k}px`, width: `${zone.width / k}px`, height: `${zone.height / k}px` });
         safe.dataset.zoom = String(k);
         void root.offsetHeight;
         if (!outside()) break;
       }
-      if (outside()) {
-        safe.removeAttribute('style');
-        delete safe.dataset.zoom;
+      const pictures = [...safe.querySelectorAll('[data-slot]:not([data-min-font])')].filter(el => !el.querySelector('[data-min-font]'));
+      for (let k = 0.95; outside() && pictures.length > 0 && k >= 0.4 - 1e-9; k = Math.round((k - 0.05) * 100) / 100) {
+        for (const el of pictures) el.style.zoom = String(k);
+        void root.offsetHeight;
       }
     }
     void root.offsetHeight;
@@ -685,18 +719,7 @@
       const r = el.getBoundingClientRect();
       const s = getComputedStyle(el);
       const zoom = parseFloat(el.closest('.safe')?.dataset.zoom ?? '1');
-      const own = [...el.childNodes].filter(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim());
-      let lines = 0;
-      let overflow = false;
-      if (own.length > 0) {
-        const range = document.createRange();
-        range.setStart(own[0], 0);
-        range.setEnd(own[own.length - 1], own[own.length - 1].textContent.length);
-        const rects = [...range.getClientRects()].filter(q => q.width > 0);
-        lines = new Set(rects.map(q => Math.round(q.top))).size;
-        const lineHeight = (parseFloat(s.lineHeight) || parseFloat(s.fontSize) * 1.2) * zoom;
-        overflow = lines * lineHeight > r.height + 1 || rects.some(q => q.right > r.right + 1 || q.left < r.left - 1);
-      }
+      const { lines, overflow } = textLines(el, zoom);
       return {
         id: el.dataset.slot,
         step: el.closest('[data-step]').dataset.step,

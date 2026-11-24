@@ -27,6 +27,9 @@ public static class PlanGeometry
 
     public static int Weight(PlanElement e) => e.Font == "body" ? BodyWeight : HeadingWeight;
 
+    public static double MinimumFont(PlanElement e, RenderTarget target) =>
+        (e.Role == "kicker" && !(e.Text ?? "").Any(char.IsDigit) ? MinKickerFont : e.Role == "offer" ? MinOfferFont : MinFont) * target.Width / 1080.0;
+
     public static List<PlanElement> Repair(IReadOnlyList<PlanElement> elements, RenderTarget target, List<string> notes)
     {
         var repaired = new List<PlanElement>();
@@ -52,7 +55,21 @@ public static class PlanGeometry
             repaired.Add(next);
         }
         Untangle(repaired, target, notes);
+        Lift(repaired, target, notes);
         return repaired;
+    }
+
+    static void Lift(List<PlanElement> elements, RenderTarget target, List<string> notes)
+    {
+        for (var round = 0; round < elements.Count; round++)
+        {
+            var covered = Clashes(elements, target.Duration).FirstOrDefault(c => elements[c.B].Text is null);
+            if (covered == default)
+                return;
+            var (text, shape) = (elements[covered.A], elements[covered.B]);
+            elements[covered.A] = text with { Layer = (shape.Layer ?? 0) + 1 };
+            notes.Add($"#{text.Id}: lifted above #{shape.Id}, which covered it");
+        }
     }
 
     static void Untangle(List<PlanElement> elements, RenderTarget target, List<string> notes)
@@ -184,7 +201,7 @@ public static class PlanGeometry
             {
                 foreach (var (_, _, box) in Segments(e, duration).Where(s => Outside(s.Box, safe, e.Role != "ticker")).Take(1))
                     errors.Add($"{path}/box: #{e.Id} \"{e.Text}\" is at x {N(box.X)}–{N(box.X + box.W)}, y {N(box.Y)}–{N(box.Y + box.H)}; text stays inside the safe zone x {N(safe.Left)}–{N(safe.Right)}, y {N(safe.Top)}–{N(safe.Bottom)}: the step's content does not fit the zone, make the step's content smaller in this format or show less in it");
-                var minimum = (e.Role == "kicker" && !e.Text.Any(char.IsDigit) ? MinKickerFont : e.Role == "offer" ? MinOfferFont : MinFont) * scale;
+                var minimum = MinimumFont(e, target);
                 if (e.FontSize is not { } size || size < minimum - 0.5)
                     errors.Add($"{path}/fontSize: #{e.Id} is {N(e.FontSize ?? 0)} px, text must be at least {N(minimum)} px to be read on a phone; raise its font-size in the layout");
             }

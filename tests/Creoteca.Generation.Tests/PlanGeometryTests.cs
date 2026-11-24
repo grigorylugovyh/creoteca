@@ -313,14 +313,12 @@ public class PlanGeometryTests
     }
 
     [Fact]
-    public async Task SmallTextIsSentBackWithItsFormat()
+    public async Task SmallTextIsRaisedToTheMinimumByCode()
     {
         var (result, chat) = await Run(WithLayout(Placed(), "[data-slot=\"price\"] { font-size: 2.5cqw; }").ToJsonString(), Placed().ToJsonString());
 
         Assert.True(result.Success, string.Join("; ", result.Errors));
-        var fix = chat.Calls[1].Messages[2].Text!;
-        Assert.Contains("[9x16] /elements/2/fontSize", fix);
-        Assert.Contains("[1x1] /elements/2/fontSize", fix);
+        Assert.Single(chat.Calls);
     }
 
     static JsonObject Boxes() => JsonNode.Parse("""
@@ -420,6 +418,28 @@ public class PlanGeometryTests
         var errors = PlanGeometry.Check([title, leaf], Target, 15);
 
         Assert.Contains(errors, e => e.Contains("#leaf") && e.Contains("covers"));
+    }
+
+    [Fact]
+    public void TextCoveredByAShapeIsLiftedAboveIt()
+    {
+        var title = Text("title", "Ищем нарушения", new(120, 380, 700, 140), 0, 60, 5);
+        var leaf = new PlanElement("leaf", "лист", "проблема", null, new(0, "стоит", 0), Box: new(120, 400, 300, 300), Layer: 6);
+        var notes = new List<string>();
+
+        var repaired = PlanGeometry.Repair([title, leaf], Target, notes);
+
+        Assert.Equal(7, repaired.Single(e => e.Id == "title").Layer);
+        Assert.Empty(PlanGeometry.Check(repaired, Target, 15));
+        Assert.Contains(notes, n => n.Contains("#title") && n.Contains("#leaf"));
+    }
+
+    [Fact]
+    public void MinimumFontFollowsTheRole()
+    {
+        Assert.Equal(40, PlanGeometry.MinimumFont(Text("t", "Ищем", new(0, 0, 1, 1), 0), Target), 1);
+        Assert.Equal(44, PlanGeometry.MinimumFont(Text("t", "от 4 000 ₽", new(0, 0, 1, 1), 0) with { Role = "offer" }, Target), 1);
+        Assert.Equal(28, PlanGeometry.MinimumFont(Text("t", "Бюро", new(0, 0, 1, 1), 0) with { Role = "kicker" }, Target), 1);
     }
 
     [Fact]

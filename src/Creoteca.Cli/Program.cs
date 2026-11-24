@@ -23,6 +23,7 @@ return args.FirstOrDefault() switch
 {
     "render" when args.Length >= 3 && Path.GetFileName(args[1]) == SceneProject.FileName => await RenderScenes(args[1], args[2], args.Length > 3 && !args[3].StartsWith("--") ? args[3] : "vk", Option(args, "--format") ?? "1x1", int.Parse(Option(args, "--duration") ?? "15")),
     "render" when args.Length >= 3 => await Render(args[1], args[2], args.Length > 3 && !args[3].StartsWith("--") ? args[3] : null, Option(args, "--format")),
+    "scenes" when args.Length >= 2 => await Scenes(config, args, args[1]),
     "graphics" when args.Length >= 2 => await Graphics(config, args[1], Option(args, "--model"), Option(args, "--reasoning") ?? "low", Option(args, "--platform") ?? "vk"),
     "sheet" when args.Length >= 2 => await Sheet(args[1], Option(args, "--platform") ?? "vk", Option(args, "--format"), Option(args, "--strip"), Option(args, "--crop")),
     "models" => await Models(config),
@@ -354,6 +355,7 @@ static int Usage()
     Console.Error.WriteLine("  creoteca render <document.json> <output-dir> [music-dir]");
     Console.Error.WriteLine("  creoteca render <composition.json> <output-dir> [platform]");
     Console.Error.WriteLine("  creoteca render <scenes.json> <output-dir> [platform] [--format 1x1] [--duration 15]");
+    Console.Error.WriteLine("  creoteca scenes <script-run> [--platform vk] [--wishes text] [--model id] [--reasoning none|low|high|default] [--plan scene-direction-run] [--no-review] [--render]");
     Console.Error.WriteLine("  creoteca graphics <scenes.json> [--model id] [--reasoning none|low|high|default] [--platform vk]");
     Console.Error.WriteLine("  creoteca sheet <composition.json> [--platform vk] [--format 9x16] [--strip 2:3] [--crop x,y,w,h]");
     Console.Error.WriteLine("  creoteca models");
@@ -408,6 +410,84 @@ static async Task<int> Render(string documentArg, string outputArg, string? musi
         Console.Error.WriteLine(e.Message);
         return 2;
     }
+}
+
+static async Task<int> Scenes(IConfiguration config, string[] args, string scriptRun)
+{
+    var root = WorkspaceRoot();
+    var (_, stageModels, llm) = await Connect(config);
+    var runs = new RunStore(Path.Combine(root, "runs"));
+    var runner = new StageRunner(llm, runs);
+    var prompts = new PromptRegistry(Path.Combine(root, "prompts"));
+    var platform = Option(args, "--platform") ?? "vk";
+    var target = RenderTargets.Resolve(new Creoteca.Render.Model.Targets([platform], ["1x1"], [30]), PlatformProfiles.Default).Targets.Single();
+    var concept = runs.LoadInput<Concept>(scriptRun, "concept");
+    var script = runs.LoadOutput<VideoScript>(scriptRun);
+    var facts = runs.LoadInput<SiteFacts>(scriptRun, "facts");
+    var cost = 0m;
+
+    string planRun;
+    SceneProject planned;
+    if (Option(args, "--plan") is { } saved)
+    {
+        planRun = saved;
+        planned = SceneProject.Load(Path.Combine(runs.Root, saved, SceneDirectionStage.Project, SceneProject.FileName));
+    }
+    else
+    {
+        var direction = await new SceneDirectionStage(runner, prompts).RunAsync(
+            facts, runs.LoadInput<Brief>(scriptRun, "brief"), script, SceneDirectionStage.ShortSteps(concept, script), target, scriptRun,
+            Option(args, "--model") ?? stageModels[SceneDirectionStage.ModelKey], Option(args, "--wishes"), concept.Hero, concept.Format, stageModels.GetValueOrDefault(ClaimCheck.StageName), reasoningEffort: Option(args, "--reasoning") is "default" ? null : Option(args, "--reasoning") ?? "low");
+        cost += direction.Cost;
+        Console.WriteLine($"{SceneDirectionStage.StageName} {direction.RunId}: {(direction.Success ? "ok" : "failed")}, cost {direction.Cost}");
+        foreach (var line in direction.Success ? direction.Warnings ?? [] : direction.Errors)
+            Console.WriteLine($"  {line}");
+        if (!direction.Success)
+            return 2;
+        planRun = direction.RunId;
+        planned = direction.Value!;
+    }
+    var project = Path.Combine(runs.Root, planRun, SceneDirectionStage.Project);
+    Console.WriteLine(SceneDirectionStage.ShotList(planned.Plan, script));
+
+    var graphics = await new GraphicsStage(runner, prompts).RunAsync(planned.Plan, target, project, planned.Assets, stageModels[GraphicsStage.StageName], planRun);
+    cost += graphics.Cost;
+    Console.WriteLine($"{GraphicsStage.StageName} {graphics.RunId}: {(graphics.Success ? "ok" : "failed")}, cost {graphics.Cost}");
+    foreach (var line in graphics.Success ? graphics.Warnings ?? [] : graphics.Errors)
+        Console.WriteLine($"  {line}");
+    if (!graphics.Success)
+        return 2;
+    var scenes = planned with { Plan = graphics.Value! };
+    scenes.Save(project);
+    File.Copy(Path.Combine(runs.Root, graphics.RunId, GraphicsStage.StatesSheet), Path.Combine(project, GraphicsStage.StatesSheet), true);
+
+    foreach (var format in DirectionStage.Formats(target))
+    {
+        var sheet = await SceneCompiler.SheetAsync(scenes.Plan, format, project, scenes.Assets);
+        var sheetFile = Path.Combine(project, $"sheet-{format.Format}.png");
+        File.WriteAllBytes(sheetFile, sheet);
+        Console.WriteLine($"sheet {sheetFile}");
+        if (args.Contains("--no-review"))
+            continue;
+        var review = await new PlanReviewStage(runner, prompts).RunAsync(sheet, SceneDirectionStage.ShotList(scenes.Plan, script), format, planRun, stageModels[ArtReviewStage.StageName],
+            prompt: prompts.Latest("plan-review", "scenes"), times: SceneCompiler.Times(scenes.Plan, format));
+        cost += review.Cost;
+        if (review.Value is { } verdict)
+        {
+            Console.WriteLine($"[{format.Format}] review {verdict.Score}/5: {verdict.Comment}");
+            foreach (var fix in verdict.Fixes)
+                Console.WriteLine($"  {fix.Target}: {fix.Problem} → {fix.Fix}");
+        }
+    }
+
+    var scenesPath = Path.Combine(project, SceneProject.FileName);
+    if (args.Contains("--render"))
+        foreach (var format in DirectionStage.Formats(target))
+            foreach (var duration in new[] { 15, 30 })
+                if (await RenderScenes(scenesPath, Path.Combine(project, "out"), platform, format.Format, duration) != 0)
+                    return 3;
+    Console.WriteLine($"saved {scenesPath}, cost {cost}");
+    return 0;
 }
 
 static async Task<int> Graphics(IConfiguration config, string projectArg, string? model, string reasoning, string platform)

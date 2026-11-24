@@ -84,6 +84,58 @@ public class LayoutSolverTests
         Assert.All(fitted, b => Assert.InRange(b.FontSize, 200, 215));
         Assert.All(fitted, b => Assert.Equal(b.FontSize * 1.15, b.Height, 0));
         Assert.All(fitted, b => Assert.False(b.Overflow));
-        Assert.Equal(324, boxes.Single(b => b.Id == "x").FontSize, 1);
+        var squeezed = boxes.Where(b => b.Step == "step-2").ToList();
+        Assert.All(squeezed, b => Assert.InRange(b.Y, 0, 810 - b.Height + 0.5));
+        Assert.All(squeezed, b => Assert.True(b.FontSize < 324));
+    }
+
+    static async Task<IReadOnlyList<LayoutBox>> One(IReadOnlyList<LayoutItem> items, string css, string format = "1x1")
+    {
+        var target = TestTargets.Get("yandex-direct", format, 15);
+        await using var session = await PlayerSession.OpenCompositionAsync(new Composition(format, 15, "", "", "Creative.timeline(() => {});"), Repo.Path("fixtures/scenes"), target);
+        return await LayoutSolver.SolveAsync(session, ["step-1"], items, css);
+    }
+
+    [Fact]
+    public async Task TextShrinksToItsMaxLines()
+    {
+        var boxes = await One([new("t", ["step-1"], "Регулярно приезжаем и поддерживаем идеальный вид", MinFont: 40, MaxLines: 2)],
+            """.safe { display: flex; flex-direction: column; justify-content: center; } [data-slot="t"] { font: 700 12cqw/1.15 "Manrope"; }""");
+
+        var t = boxes.Single();
+        Assert.Equal(2, t.Lines);
+        Assert.InRange(t.FontSize, 40, 129);
+        Assert.False(t.Overflow);
+    }
+
+    [Fact]
+    public async Task SmallTextGrowsToTheMinimum()
+    {
+        var boxes = await One([new("t", ["step-1"], "от 4 000 ₽", MinFont: 44, MaxLines: 1)],
+            """[data-slot="t"] { font: 400 3cqw/1.15 "Inter"; }""");
+
+        Assert.Equal(44, boxes.Single().FontSize, 1);
+    }
+
+    [Fact]
+    public async Task TextThatCannotFitStaysAtTheMinimumWithMoreLines()
+    {
+        var boxes = await One([new("t", ["step-1"], "Стоимость определяется индивидуально: оставьте заявку на выездную консультацию", MinFont: 40, MaxLines: 1)],
+            """[data-slot="t"] { font: 400 8cqw/1.15 "Inter"; }""");
+
+        var t = boxes.Single();
+        Assert.Equal(40, t.FontSize, 1);
+        Assert.True(t.Lines > 1);
+    }
+
+    [Fact]
+    public async Task PicturesShrinkWhenTextIsAlreadyAtItsMinimum()
+    {
+        var boxes = await One([new("a", ["step-1"], "Один", MinFont: 40), new("card", ["step-1"]), new("b", ["step-1"], "Два", MinFont: 40)],
+            """.safe { display: flex; flex-direction: column; gap: 2cqh; } [data-slot="a"], [data-slot="b"] { font: 400 40px/1.15 "Inter"; } [data-slot="card"] { width: 80cqw; aspect-ratio: 1; }""");
+
+        Assert.All(boxes, b => Assert.InRange(b.Y + b.Height, 0, 810.5));
+        Assert.All(boxes.Where(b => b.Id != "card"), b => Assert.Equal(40, b.FontSize, 1));
+        Assert.True(boxes.Single(b => b.Id == "card").Width < 864 * 0.8);
     }
 }

@@ -164,15 +164,13 @@ public class AdaptivePlanTests
     }
 
     [Fact]
-    public async Task TextThatDoesNotFitInOneFormatIsSentBackWithThatFormat()
+    public async Task TextThatDoesNotFitInOneFormatIsFittedByCode()
     {
         var squeezed = Css + "\n@container frame (aspect-ratio < 0.9) { [data-slot=\"price\"] { width: 20cqw; } }";
 
         var (result, chat) = await Run(Adaptive(squeezed).ToJsonString(), Adaptive().ToJsonString());
 
         Assert.True(result.Success, string.Join("; ", result.Errors));
-        var fix = chat.Calls[1].Messages[2].Text!;
-        Assert.Contains("9x16", fix);
-        Assert.Contains("#price", fix);
+        Assert.Single(chat.Calls);
     }
 }

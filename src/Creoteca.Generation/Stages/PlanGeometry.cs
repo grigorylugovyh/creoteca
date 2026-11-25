@@ -63,7 +63,7 @@ public static class PlanGeometry
     {
         for (var round = 0; round < elements.Count; round++)
         {
-            var covered = Clashes(elements, target.Duration).FirstOrDefault(c => elements[c.B].Text is null);
+            var covered = Clashes(elements, target, target.Duration).FirstOrDefault(c => elements[c.B].Text is null && !Small(elements[c.B], target));
             if (covered == default)
                 return;
             var (text, shape) = (elements[covered.A], elements[covered.B]);
@@ -78,7 +78,7 @@ public static class PlanGeometry
         for (var round = 0; round < elements.Count * 2; round++)
         {
             var moved = false;
-            foreach (var (ka, kb, at) in Clashes(elements, duration))
+            foreach (var (ka, kb, at) in Clashes(elements, target, duration))
             {
                 foreach (var (leave, arrive) in new[] { (ka, kb), (kb, ka) })
                     if (elements[leave].Exit is { } exit && at >= exit.At - TransitionLead && Delay(elements, arrive, exit, notes))
@@ -157,7 +157,10 @@ public static class PlanGeometry
         return true;
     }
 
-    static IEnumerable<(int A, int B, double At)> Clashes(IReadOnlyList<PlanElement> elements, double duration)
+    static bool Small(PlanElement e, RenderTarget target) =>
+        e.Text is null && e.Bleed != true && (e.MaxWidth is not null || e.Box is { } b && b.W * b.H < Creoteca.Render.Validation.HardRules.SmallPicture * target.Width * target.Height);
+
+    static IEnumerable<(int A, int B, double At)> Clashes(IReadOnlyList<PlanElement> elements, RenderTarget target, double duration)
     {
         var shown = elements.Select((e, k) => (e, k)).ToList();
         foreach (var (a, ka) in shown.Where(x => x.e.Text is not null))
@@ -165,7 +168,7 @@ public static class PlanGeometry
             {
                 if (b.Text is not null && kb < ka)
                     continue;
-                if (b.Text is null && ((b.Layer ?? 0) <= (a.Layer ?? 0) || b.Highlights == a.Id))
+                if (b.Text is null && (b.Highlights == a.Id || a.AttachTo == b.Id || b.AttachTo == a.Id || !Small(b, target) && (b.Layer ?? 0) <= (a.Layer ?? 0)))
                     continue;
                 var clash = Segments(a, duration).SelectMany(sa => Segments(b, duration).Where(sb => Math.Min(sa.To, sb.To) - Math.Max(sa.From, sb.From) > 0.05 && Intersect(sa.Box, sb.Box)).Select(sb => Math.Max(sa.From, sb.From))).Order().FirstOrDefault(-1);
                 if (clash >= 0)
@@ -230,11 +233,13 @@ public static class PlanGeometry
             }
         }
 
-        foreach (var (ka, kb, clash) in Clashes(elements, duration))
+        foreach (var (ka, kb, clash) in Clashes(elements, target, duration))
         {
             var (a, b) = (elements[ka], elements[kb]);
             errors.Add(b.Text is not null
                     ? $"/elements/{ka}: #{a.Id} \"{a.Text}\" and #{b.Id} \"{b.Text}\" overlap from {N(clash)} s; texts shown together must not overlap: move one box, or let the first text leave before the second enters"
+                    : Small(b, target)
+                    ? $"/elements/{kb}: #{b.Id} is a small picture and shares space with #{a.Id} \"{a.Text}\" from {N(clash)} s; a logo or an icon and a text do not overlap at any layer: move one of them so they stand apart; if the picture marks this text on purpose (a strike, an underline, a circle), attach it to the text with attachTo"
                     : $"/elements/{kb}: #{b.Id} on layer {b.Layer} covers #{a.Id} \"{a.Text}\" on layer {a.Layer} from {N(clash)} s; move it away from the text or put it on a lower layer");
         }
         return errors;

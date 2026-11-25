@@ -413,7 +413,7 @@ public class PlanGeometryTests
     public void ShapeOnAHigherLayerDoesNotCoverText()
     {
         var title = Text("title", "Ищем нарушения", new(120, 380, 700, 140), 0, 60, 5);
-        var leaf = new PlanElement("leaf", "лист", "проблема", null, new(0, "стоит", 0), Box: new(120, 400, 300, 300), Layer: 6);
+        var leaf = new PlanElement("leaf", "лист", "проблема", null, new(0, "стоит", 0), Box: new(120, 400, 700, 700), Layer: 6);
 
         var errors = PlanGeometry.Check([title, leaf], Target, 15);
 
@@ -424,7 +424,7 @@ public class PlanGeometryTests
     public void TextCoveredByAShapeIsLiftedAboveIt()
     {
         var title = Text("title", "Ищем нарушения", new(120, 380, 700, 140), 0, 60, 5);
-        var leaf = new PlanElement("leaf", "лист", "проблема", null, new(0, "стоит", 0), Box: new(120, 400, 300, 300), Layer: 6);
+        var leaf = new PlanElement("leaf", "лист", "проблема", null, new(0, "стоит", 0), Box: new(120, 400, 700, 700), Layer: 6);
         var notes = new List<string>();
 
         var repaired = PlanGeometry.Repair([title, leaf], Target, notes);
@@ -432,6 +432,43 @@ public class PlanGeometryTests
         Assert.Equal(7, repaired.Single(e => e.Id == "title").Layer);
         Assert.Empty(PlanGeometry.Check(repaired, Target, 15));
         Assert.Contains(notes, n => n.Contains("#title") && n.Contains("#leaf"));
+    }
+
+    [Theory]
+    [InlineData(6)]
+    [InlineData(4)]
+    public void LogoAndTextDoNotShareSpaceAtAnyLayer(int layer)
+    {
+        var offer = Text("offer", "Бесплатная консультация", new(120, 380, 700, 140), 0, 60, 5);
+        var logo = new PlanElement("logo", "логотип", "бренд", null, new(0, "стоит", 0), Box: new(120, 360, 520, 200), Layer: layer, MaxWidth: 520);
+        var notes = new List<string>();
+
+        var errors = PlanGeometry.Check(PlanGeometry.Repair([offer, logo], Target, notes), Target, 15);
+
+        Assert.Contains(errors, e => e.Contains("#logo") && e.Contains("#offer") && e.Contains("small picture"));
+        Assert.DoesNotContain(notes, n => n.Contains("lifted"));
+    }
+
+    [Fact]
+    public void SmallIconUnderTextIsAnErrorButAMarkOnItIsNot()
+    {
+        var icon = new PlanElement("icon", "значок", "суть", null, new(0, "стоит", 0), Box: new(120, 400, 300, 300), Layer: 1);
+        var title = Text("title", "Ищем нарушения", new(120, 380, 700, 140), 0, 60, 5);
+        var mark = Text("mark", "КОПИЯ", new(140, 420, 200, 60), 0, 44, 5) with { AttachTo = "icon" };
+
+        var errors = PlanGeometry.Check([icon, title, mark], Target, 15);
+
+        Assert.Contains(errors, e => e.Contains("#icon") && e.Contains("#title") && e.Contains("attachTo"));
+        Assert.DoesNotContain(errors, e => e.Contains("#icon") && e.Contains("#mark"));
+    }
+
+    [Fact]
+    public void StrikeAttachedToItsTextMayLieOnIt()
+    {
+        var range = Text("range", "10 тыс. – 10 млн ₽", new(120, 380, 700, 140), 0, 60, 3);
+        var strike = new PlanElement("strike", "зачёркивание", "снять ориентир", null, new(0, "стоит", 0), Box: new(120, 420, 700, 60), Layer: 4, AttachTo: "range");
+
+        Assert.Empty(PlanGeometry.Check(PlanGeometry.Repair([range, strike], Target, []), Target, 15));
     }
 
     [Fact]

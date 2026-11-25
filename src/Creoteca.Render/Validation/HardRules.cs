@@ -13,6 +13,7 @@ public static class HardRules
     public const double PulseSeconds = 1.2;
     public const double MinContrast = 3;
     public const double MinFont = 40;
+    public const double SmallPicture = 0.05;
     public const double MinKickerFont = 28;
     public const double MinOfferFont = 44;
     public const double LineHeight = 1.15;
@@ -37,7 +38,7 @@ public static class HardRules
         new("text.fit", $"текст помещается в свой слот не больше чем в maxLines строк: код набирает его шрифтом плана с межстрочным интервалом {LineHeight.ToString(CultureInfo.InvariantCulture)} в каждом формате"),
         new("text.wrap", "число и валюта стоят на одной строке: «41 543 ₽» не разрывается переносом; если цена в слот одной строкой не влезает, сделай слот шире или кегль меньше"),
         new("text.overlap", "рамки текстов, видимых одновременно, не пересекаются, в том числе во время входа и ухода: старая надпись уходит раньше, чем новая занимает её место"),
-        new("text.covered", "предмет или фото на слое выше не закрывает рамку текста, пока текст виден"),
+        new("text.covered", $"предмет или фото на слое выше не закрывает рамку текста, пока текст виден; логотип и картинка меньше {N(SmallPicture * 100)} % кадра не пересекаются с текстом ни на каком слое, кроме надписи на картинке и разметки текста (зачёркивание, подчёркивание, обводка), прикреплённых друг к другу через attachTo"),
         new("motion.fast", $"средняя скорость входа, ухода и переезда — не больше {N(MaxSpeed / EasePeak * target.Height)} px в секунду: исполнитель ведёт движение плавной кривой, в середине оно в {N(EasePeak)} раза быстрее среднего, а площадки меряют пик — {N(MaxSpeed * target.Height)} px в секунду; переезд на 400 px — не короче {N1(400 / (MaxSpeed / EasePeak * target.Height))} с"),
         new("motion.zoom", $"масштаб в плане меняется не больше чем в {N1(Math.Exp(MaxZoom / EasePeak))} раза за секунду, по той же причине: в середине кривой изменение в {N(EasePeak)} раза быстрее"),
     ];

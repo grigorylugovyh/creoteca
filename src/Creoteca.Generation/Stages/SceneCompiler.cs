@@ -69,7 +69,7 @@ public static partial class SceneCompiler
             var path = $"/scenes/{plan.Scenes.FindIndex(s => s.Id == scene.Id)}";
             var sceneTarget = target with { Duration = (int)Math.Ceiling(scene.Duration) };
             var direction = AsDirection(plan, scene, vocabularies);
-            var (placed, layoutErrors, _) = await AdaptivePlan.PlaceAsync(session, direction, sceneTarget);
+            var (placed, layoutErrors, _) = await AdaptivePlan.PlaceAsync(session, direction, sceneTarget, Canvas(plan, scene, target));
             var elements = PlanGeometry.Repair(placed.Elements!, sceneTarget, notes);
             errors.AddRange(layoutErrors.Concat(PlanGeometry.Check(elements, sceneTarget, sceneTarget.Duration)).Select(e => $"{path}: {e}"));
             laidOut.AddRange(elements);
@@ -157,6 +157,17 @@ public static partial class SceneCompiler
             e.Exit is { } exit ? new PlanMove(exit.At, exit.Preset, Duration(exit, vocabularies.Enter)) : null,
             Text: e.Text, Role: e.Role, Font: e.Font, MaxLines: e.MaxLines, Layer: e.Layer, Bleed: e.Bleed, AttachTo: e.AttachTo, MaxWidth: e.MaxWidth))],
         Layout: scene.Layout);
+
+    public const double HeroSide = 0.45;
+    public const double TallHeroSide = 0.6;
+
+    public static double MinHeroSide(RenderTarget target) =>
+        Math.Min(target.Width, target.Height) * (target.Width < target.Height * 0.9 ? TallHeroSide : HeroSide);
+
+    static Dictionary<string, double?>? Canvas(SceneDirection plan, DirectedScene scene, RenderTarget target) =>
+        !scene.Layout.Contains(".canvas") ? null
+            : scene.Elements.Where(e => e.Text is null && e.Bleed != true && e.AttachTo is null)
+                .ToDictionary(e => e.Id, e => e.Graphic is { } g && plan.Graphics.TryGetValue(g, out var spec) && spec.Role == "hero" ? MinHeroSide(target) : (double?)null);
 
     static double Duration(PresetUse use, Vocabulary vocabulary) => use.Duration ?? vocabulary.Find(use.Preset)?.Duration ?? 0;
 

@@ -101,6 +101,8 @@ public class SceneDirectionStageTests
         Assert.Contains("slideUp", prompt);
         Assert.Contains("crossfade", prompt);
         Assert.DoesNotContain("speed-streak", prompt);
+        Assert.Contains("главный предмет — от 45% короткой стороны кадра в квадрате и 60% ширины в высоком кадре", prompt);
+        Assert.DoesNotContain("{{", prompt);
     }
 
     [Fact]

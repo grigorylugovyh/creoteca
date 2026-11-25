@@ -72,6 +72,7 @@ public sealed class SceneDirectionStage(StageRunner runner, PromptRegistry promp
                 ["rules"] = HardRules.Text(Rules(target)),
                 ["schema"] = JsonSerializer.Serialize(Schemas.Load(prompt.SchemaOr("direction-scenes-v1"))),
                 ["textGuide"] = TextGuide.Text,
+                ["heroSide"] = $"{SceneCompiler.HeroSide * 100:0}% короткой стороны кадра в квадрате и {SceneCompiler.TallHeroSide * 100:0}% ширины в высоком кадре",
                 ["axes"] = axes is null ? "не заданы: реши сам" : Directing.Describe(vocabularies, axes),
             },
             model,

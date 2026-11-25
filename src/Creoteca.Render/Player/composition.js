@@ -706,6 +706,9 @@
         safe.dataset.zoom = String(k);
         void root.offsetHeight;
       };
+      if (!outside() && safe.parentElement.querySelector(':scope > .canvas')) {
+        continue;
+      }
       if (!outside()) {
         const r = rects();
         const fill = (Math.max(...r.map(q => q.right)) - Math.min(...r.map(q => q.left))) * (Math.max(...r.map(q => q.bottom)) - Math.min(...r.map(q => q.top))) / (zone.width * zone.height);
@@ -741,10 +744,32 @@
       }
     }
     void root.offsetHeight;
+    const zoomOf = el => {
+      let zoom = 1;
+      for (let node = el; node && node !== root; node = node.parentElement) zoom *= parseFloat(getComputedStyle(node).zoom) || 1;
+      return zoom;
+    };
+    for (const canvas of root.querySelectorAll('.canvas')) {
+      for (const el of canvas.querySelectorAll('[data-min-side]')) {
+        const r = el.getBoundingClientRect();
+        const side = Math.min(r.width, r.height);
+        if (side > 0 && side < parseFloat(el.dataset.minSide)) el.style.zoom = String(parseFloat(el.dataset.minSide) / side);
+      }
+      void root.offsetHeight;
+      const zone = canvas.parentElement.querySelector(':scope > .safe').getBoundingClientRect();
+      for (const el of canvas.querySelectorAll('[data-min-font]')) {
+        const r = el.getBoundingClientRect();
+        const dx = r.left < zone.left ? zone.left - r.left : r.right > zone.right ? Math.max(zone.left - r.left, zone.right - r.right) : 0;
+        const dy = r.top < zone.top ? zone.top - r.top : r.bottom > zone.bottom ? Math.max(zone.top - r.top, zone.bottom - r.bottom) : 0;
+        const zoom = zoomOf(el);
+        if (dx || dy) el.style.translate = `${dx / zoom}px ${dy / zoom}px`;
+      }
+    }
+    void root.offsetHeight;
     const boxes = [...root.querySelectorAll('[data-slot]')].map(el => {
       const r = el.getBoundingClientRect();
       const s = getComputedStyle(el);
-      const zoom = parseFloat(el.closest('.safe')?.dataset.zoom ?? '1');
+      const zoom = zoomOf(el);
       const { lines, overflow } = textLines(el, zoom);
       return {
         id: el.dataset.slot,

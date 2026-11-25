@@ -174,6 +174,47 @@ public class LayoutSolverTests
     }
 
     [Fact]
+    public async Task CanvasPictureGoesBeyondTheFrameWithoutShrinkingText()
+    {
+        var boxes = await One([new("card", ["step-1"], Canvas: true), new("t", ["step-1"], "Используют работы?", MinFont: 40, MaxLines: 2)],
+            """.canvas { display: flex; justify-content: center; align-items: flex-end; } .safe { display: flex; align-items: flex-start; } [data-slot="card"] { width: 120cqw; aspect-ratio: 1; margin-bottom: -40cqh; } [data-slot="t"] { font: 700 8cqw/1.15 "Manrope"; }""");
+
+        var card = boxes.Single(b => b.Id == "card");
+        var t = boxes.Single(b => b.Id == "t");
+        Assert.Equal(1296, card.Width, 1);
+        Assert.True(card.Y < 0 || card.Y + card.Height > 1080, $"{card.Y}..{card.Y + card.Height}");
+        Assert.Equal(86.4, t.FontSize, 1);
+        Assert.InRange(t.Y, -0.5, 810 - t.Height + 0.5);
+    }
+
+    [Fact]
+    public async Task SmallCanvasPictureGrowsToItsMinimumSide()
+    {
+        var boxes = await One([new("hero", ["step-1"], Canvas: true, MinSide: 486), new("t", ["step-1"], "Взыщем без вас", MinFont: 40, MaxLines: 2)],
+            """.canvas { display: flex; justify-content: center; align-items: center; } [data-slot="hero"] { width: 20cqw; aspect-ratio: 4 / 5; } [data-slot="t"] { font: 700 6cqw/1.15 "Manrope"; }""");
+
+        var hero = boxes.Single(b => b.Id == "hero");
+        Assert.InRange(hero.Width, 485.5, 490);
+        Assert.Equal(hero.Width * 5 / 4, hero.Height, 0);
+        Assert.Equal(64.8, boxes.Single(b => b.Id == "t").FontSize, 1);
+    }
+
+    [Fact]
+    public async Task MarkOnACanvasPictureStaysInsideTheSafeZone()
+    {
+        var boxes = await One([new("card", ["step-1"], Canvas: true), new("stamp", ["step-1"], "НАРУШЕНИЕ", AttachTo: "card", MinFont: 40, MaxLines: 1)],
+            """.canvas { display: flex; justify-content: center; align-items: flex-end; } [data-slot="card"] { width: 60cqw; aspect-ratio: 1; } [data-slot="stamp"] { bottom: 0; left: 0; font: 700 4cqw/1.15 "Manrope"; }""");
+
+        var stamp = boxes.Single(b => b.Id == "stamp");
+        var card = boxes.Single(b => b.Id == "card");
+        Assert.Equal(648, card.Width, 1);
+        Assert.Equal(1080, card.Y + card.Height, 1);
+        Assert.InRange(stamp.Y + stamp.Height, 0, 810.5);
+        Assert.InRange(stamp.X, card.X - 0.5, card.X + card.Width);
+        Assert.Equal(43.2, stamp.FontSize, 1);
+    }
+
+    [Fact]
     public async Task PicturesShrinkWhenTextIsAlreadyAtItsMinimum()
     {
         var boxes = await One([new("a", ["step-1"], "Один", MinFont: 40), new("card", ["step-1"]), new("b", ["step-1"], "Два", MinFont: 40)],

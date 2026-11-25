@@ -38,16 +38,17 @@ public static partial class AdaptivePlan
         return steps;
     }
 
-    public static List<LayoutItem> Items(CreativeDirection direction, RenderTarget target) =>
+    public static List<LayoutItem> Items(CreativeDirection direction, RenderTarget target, IReadOnlyDictionary<string, double?>? canvas = null) =>
         [.. direction.Elements!.Select(e => new LayoutItem(e.Id, Steps(e, direction.Storyboard, target.Duration), e.Text, e.Text is null ? null : FontClass(e), e.Bleed == true, e.AttachTo,
-            e.Text is null ? null : Math.Ceiling(PlanGeometry.MinimumFont(e, target) * 10) / 10, e.Text is null ? null : e.MaxLines, e.MaxWidth))];
+            e.Text is null ? null : Math.Ceiling(PlanGeometry.MinimumFont(e, target) * 10) / 10, e.Text is null ? null : e.MaxLines, e.MaxWidth,
+            canvas?.ContainsKey(e.Id) == true, canvas?.GetValueOrDefault(e.Id)))];
 
     public sealed record Frame(RenderTarget Target, CreativeDirection Placed, Dictionary<string, IReadOnlyDictionary<string, GeometryBox>> Geometry);
 
-    public static async Task<(CreativeDirection Placed, List<string> Errors, Dictionary<string, IReadOnlyDictionary<string, GeometryBox>> Geometry)> PlaceAsync(PlayerSession session, CreativeDirection direction, RenderTarget target)
+    public static async Task<(CreativeDirection Placed, List<string> Errors, Dictionary<string, IReadOnlyDictionary<string, GeometryBox>> Geometry)> PlaceAsync(PlayerSession session, CreativeDirection direction, RenderTarget target, IReadOnlyDictionary<string, double?>? canvas = null)
     {
         var steps = direction.Storyboard.Select(b => b.StepId).ToList();
-        var items = Items(direction, target);
+        var items = Items(direction, target, canvas);
         var boxes = await LayoutSolver.SolveAsync(session, steps, items, FontCss(direction.Fonts) + direction.Layout);
         var errors = new List<string>();
         var placed = new List<PlanElement>();

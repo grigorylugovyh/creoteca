@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Creoteca.Render.Dictionaries;
 using Creoteca.Render.Validation;
 
@@ -57,7 +58,7 @@ public sealed record SceneDirection(
     List<DirectedScene> Scenes,
     string? Structure = null);
 
-public static class SceneChecks
+public static partial class SceneChecks
 {
     public const double ShortSeconds = 15;
     public const double LongSeconds = 30;
@@ -78,6 +79,7 @@ public static class SceneChecks
         new("scenes.preset", "enter и exit — пресеты словаря входов, effects — словаря эффектов, transitionIn — словаря переходов, только тех, что работают между сценами; параметры — только описанные, в их диапазоне; у первой сцены transitionIn нет"),
         new("scenes.graphic", "graphic — ключ из graphics; state и states[].state — имена его состояний"),
         new("graphics.count", $"в graphics ровно одна графика role hero — главный предмет — и до {MaxSupportGraphics} role support"),
+        new("scenes.layer", "слои кадра (.canvas, .safe, шаги) только раскладывают элементы: фон, цвет, обводки, тени и фильтры пиши правилом [data-slot] у элемента; фон кадра — цвет палитры, фото bleed или графика"),
     ];
 
     public static IEnumerable<DirectedScene> Scenes(SceneDirection plan, int duration) =>
@@ -117,6 +119,9 @@ public static class SceneChecks
             }
             foreach (var (effect, k) in (scene.Effects ?? []).Select((e, k) => (e, k)))
                 errors.AddRange(Preset(vocabularies.Effects, effect, $"{path}/effects/{k}"));
+            foreach (Match rule in CssRule().Matches(scene.Layout ?? ""))
+                if (!rule.Groups[1].Value.Contains("[data-slot") && Painted().Match(rule.Groups[2].Value) is { Success: true } paint)
+                    errors.Add(Fail("scenes.layer", $"{path}/layout: \"{rule.Groups[1].Value.Trim()}\" sets {paint.Groups[1].Value}, but the layers of the frame are not drawn in the video, only elements are; give the color, background or border to an element with a [data-slot] rule, a background of the frame is the palette color, a bleed photo or a graphic"));
             CheckSteps(scene, path, scriptSteps, shortSteps, errors);
             for (var k = 0; k < (scene.Elements ?? []).Count; k++)
                 CheckElement(scene, scene.Elements![k], $"{path}/elements/{k}", graphics, vocabularies, errors);
@@ -217,4 +222,10 @@ public static class SceneChecks
     static string Fail(string code, string message) => message;
 
     static string N(double value) => Math.Round(value, 2).ToString(CultureInfo.InvariantCulture);
+
+    [GeneratedRegex(@"([^{}]+)\{([^{}]*)\}")]
+    private static partial Regex CssRule();
+
+    [GeneratedRegex(@"(?<![-\w])(background(?:-color|-image)?|color|border(?:-[a-z]+)*|outline|box-shadow|text-shadow|filter|backdrop-filter|opacity)\s*:", RegexOptions.IgnoreCase)]
+    private static partial Regex Painted();
 }

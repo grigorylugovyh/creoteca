@@ -64,6 +64,31 @@ public class SceneCompilerTests(ITestOutputHelper output)
         Assert.Contains("aspect-ratio: auto !important", compiled.Composition.Css);
     }
 
+    [Theory]
+    [InlineData("1x1", 486)]
+    [InlineData("9x16", 648)]
+    public async Task PicturesOfACanvasSceneLiveOutsideTheSafeZoneAndTheHeroIsLarge(string format, double side)
+    {
+        var plan = Plan();
+        plan = plan with
+        {
+            Scenes = [.. plan.Scenes.Select(s => s.Id != "hook" ? s : s with
+            {
+                Layout = """.canvas { display: flex; justify-content: flex-end; align-items: flex-end; } .safe { display: flex; align-items: flex-start; } [data-slot="hook-text"] { font-size: 7cqw; color: #F3F0E6; } [data-slot="hook-leaf"] { width: 20cqw; aspect-ratio: 4 / 5; margin: 0 -10cqw -10cqh 0; }""",
+            })],
+        };
+
+        var compiled = await SceneCompiler.CompileAsync(plan, Target(format, 15), AssetRoot, Assets);
+
+        Assert.Empty(compiled.Errors);
+        var leaf = compiled.Elements.Single(e => e.Id == "hook-leaf").Box!;
+        var text = compiled.Elements.Single(e => e.Id == "hook-text").Box!;
+        var target = Target(format, 15);
+        Assert.InRange(Math.Min(leaf.W, leaf.H), side - 0.5, side + 3);
+        Assert.True(leaf.X + leaf.W > target.Width, $"{leaf.X + leaf.W}");
+        Assert.True(text.Y < target.Height * 0.5, $"{text.Y}");
+    }
+
     [Fact]
     public async Task CompiledScenesExposeLaidOutElements()
     {

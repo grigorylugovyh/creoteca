@@ -29,6 +29,24 @@ public class SceneChecksTests
     [Fact]
     public void SamplePlanPasses() => Assert.Empty(Errors(Valid()));
 
+    [Theory]
+    [InlineData(".canvas { display: flex; background: linear-gradient(90deg, #073C33 0 42%, #FFF3E8 42%); }", ".canvas")]
+    [InlineData(".safe { color: #073C33; }", ".safe")]
+    [InlineData(".s1 { border: 2px solid #000; }", ".s1")]
+    [InlineData("@container frame (aspect-ratio < 0.9) { .canvas { background-color: #FFF3E8; } }", ".canvas")]
+    public void LayersOfTheFrameAreNotPainted(string css, string selector)
+    {
+        var errors = After(p => Scene(p, 0)["layout"] = Scene(p, 0)["layout"]!.GetValue<string>() + " " + css);
+
+        var error = Assert.Single(errors);
+        Assert.StartsWith("/scenes/0/layout", error);
+        Assert.Contains(selector, error);
+    }
+
+    [Fact]
+    public void ElementsAndLayersMayStillBeArranged() =>
+        Assert.Empty(After(p => Scene(p, 0)["layout"] = Scene(p, 0)["layout"]!.GetValue<string>() + """ .canvas { display: flex; justify-content: flex-end; } [data-slot="hook-text"] { color: #FFF3E8; background: #073C33; } .s1 [data-slot="hook-leaf"] { width: 60cqw; }"""));
+
     [Fact]
     public void PlanWithoutScenesIsAnErrorNotACrash() =>
         Assert.Contains(Errors(JsonNode.Parse("""{ "metaphor": "x" }""")!), e => e.StartsWith("/scenes"));

@@ -356,7 +356,7 @@ static int Usage()
     Console.Error.WriteLine("  creoteca render <document.json> <output-dir> [music-dir]");
     Console.Error.WriteLine("  creoteca render <composition.json> <output-dir> [platform]");
     Console.Error.WriteLine("  creoteca render <scenes.json> <output-dir> [platform] [--format 1x1] [--duration 15]");
-    Console.Error.WriteLine("  creoteca scenes <script-run> [--platform vk] [--wishes text] [--model id] [--reasoning none|low|high|default] [--plan scene-direction-run] [--seed n] [--no-review] [--render]");
+    Console.Error.WriteLine("  creoteca scenes <script-run> [--platform vk] [--wishes text] [--model id] [--reasoning none|low|high|default] [--plan scene-direction-run] [--seed n] [--review] [--render]");
     Console.Error.WriteLine("  creoteca blind <out-dir> <sheet.png>... [--seed n]");
     Console.Error.WriteLine("  creoteca graphics <scenes.json> [--model id] [--reasoning none|low|high|default] [--platform vk]");
     Console.Error.WriteLine("  creoteca sheet <composition.json> [--platform vk] [--format 9x16] [--strip 2:3] [--crop x,y,w,h]");
@@ -487,7 +487,7 @@ static async Task<int> Scenes(IConfiguration config, string[] args, string scrip
         var sheetFile = Path.Combine(project, $"sheet-{format.Format}.png");
         File.WriteAllBytes(sheetFile, sheet);
         Console.WriteLine($"sheet {sheetFile}");
-        if (args.Contains("--no-review"))
+        if (!args.Contains("--review"))
             continue;
         var review = await new PlanReviewStage(runner, prompts).RunAsync(sheet, SceneDirectionStage.ShotList(scenes.Plan, script) + Decisions(runs, planRun), format, planRun, stageModels[ArtReviewStage.StageName],
             prompt: prompts.Latest("plan-review", "scenes"), times: SceneCompiler.Times(scenes.Plan, format));

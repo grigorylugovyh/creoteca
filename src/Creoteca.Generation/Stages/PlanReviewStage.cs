@@ -12,7 +12,7 @@ public sealed class PlanReviewStage(StageRunner runner, PromptRegistry prompts)
 {
     public const string StageName = "PlanReview";
 
-    public Task<StageResult<PlanReview>> RunAsync(byte[] sheet, string plan, RenderTarget target, string sourceRunId, string model, IReadOnlyList<StoryboardFrame>? beats = null, PromptTemplate? prompt = null, double[]? times = null)
+    public Task<StageResult<PlanReview>> RunAsync(byte[] sheet, string plan, RenderTarget target, string sourceRunId, string model, IReadOnlyList<StoryboardFrame>? beats = null, PromptTemplate? prompt = null, double[]? times = null, string? reasoningEffort = "low")
     {
         prompt ??= prompts.Latest("plan-review", "default");
         return runner.RunAsync(new StageCall(
@@ -32,6 +32,7 @@ public sealed class PlanReviewStage(StageRunner runner, PromptRegistry prompts)
             Temperature: 0.3,
             Schema: Schemas.Load(prompt.SchemaOr("plan-review")),
             MaxOutputTokens: 16000,
+            ReasoningEffort: reasoningEffort,
             Images: [new DataContent(sheet, "image/png")]), reply =>
         {
             var parsed = JsonReply.Parse<PlanReview>(reply);

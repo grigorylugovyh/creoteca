@@ -88,4 +88,16 @@ public class DirectingTests
         Assert.Contains(All.Axes["opening"].Find(choice["opening"])!.What!, text);
         Assert.Contains(choice[Directing.Accent], text);
     }
+
+    [Fact]
+    public void EveryLayoutVariantShowsHowToLayItOut()
+    {
+        foreach (var variant in All.Axes["layout"].Entries)
+        {
+            var text = Directing.Describe(All, new Dictionary<string, string> { ["layout"] = variant.Id });
+
+            Assert.False(string.IsNullOrWhiteSpace(variant.How), variant.Id);
+            Assert.Contains(variant.How!, text);
+        }
+    }
 }

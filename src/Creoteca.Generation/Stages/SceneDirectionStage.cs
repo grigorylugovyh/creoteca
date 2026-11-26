@@ -160,6 +160,8 @@ public sealed class SceneDirectionStage(StageRunner runner, PromptRegistry promp
                 return new(new SceneProject(plan, []), errors, Notes: notes);
 
             notes.AddRange(TextGuide.Timing(plan));
+            if (axes?.GetValueOrDefault("background") != "palette-color")
+                notes.AddRange(TextGuide.Backgrounds(plan));
             var texts = plan.Scenes.SelectMany((s, i) => s.Elements.Select((e, k) => (e.Id, $"/scenes/{i}/elements/{k}/text", e.Text))).ToList();
             notes.AddRange(await DirectionStage.ClaimNotes(runner, prompts, texts, script, brief, facts, judgeModel ?? model));
             return new(new SceneProject(plan, assets), [], Notes: notes);

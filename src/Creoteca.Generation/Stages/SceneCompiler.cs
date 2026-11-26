@@ -83,13 +83,14 @@ public static partial class SceneCompiler
             foreach (var e in scene.Elements)
                 html.Append(Element(e, plan, assets));
             html.Append("</div>");
-            css.Append(PlanLayout.Css(final)).Append(Restyle(scene.Layout)).Append('\n');
+            css.Append(PlanLayout.Css(final)).Append(Restyle(Brighter(scene.Layout, [.. scene.Elements.Where(e => e.Asset is not null).Select(e => e.Id)]), scene.Id)).Append('\n');
             Timeline(js, scene, elements, plan, start, vocabularies, target, camera, windows[i] / 2, i + 1 < scenes.Count ? windows[i + 1] / 2 : 0);
             start += scene.Duration;
         }
         Visibility(js, scenes, starts, vocabularies);
         js.Append("});\n");
-        return new(new Composition(target.Format, target.Duration, html.ToString(), css.ToString(), js.ToString()), errors, notes, laidOut);
+        var composition = await Legibility.RepairAsync(new Composition(target.Format, target.Duration, html.ToString(), css.ToString(), js.ToString()), target, assetRoot, plan.Palette, notes);
+        return new(composition, errors, notes, laidOut);
     }
 
     public static double[] Times(SceneDirection plan, RenderTarget target, Vocabularies? vocabularies = null)
@@ -160,8 +161,15 @@ public static partial class SceneCompiler
         return ids.Count == 0 ? svg : SvgReference().Replace(svg, m => ids.Contains(m.Groups[2].Value) ? $"{m.Groups[1].Value}{prefix}-{m.Groups[2].Value}" : m.Value);
     }
 
-    static string Restyle(string layout) =>
-        Slot().Replace(layout, m => m.Groups[1].Success ? $"[data-id=\"{m.Groups[1].Value}\"] > .el" : "[data-id] > .el");
+    public const double PhotoBrightness = 0.8;
+
+    static string Brighter(string layout, HashSet<string> photos) =>
+        Rule().Replace(layout, rule => Slot().Matches(rule.Groups[1].Value).Any(m => photos.Contains(m.Groups[1].Value))
+            ? rule.Groups[1].Value + Dimming().Replace(rule.Groups[2].Value, m => $"{m.Groups[1].Value}{N(Math.Max(double.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture), PhotoBrightness))}")
+            : rule.Value);
+
+    static string Restyle(string layout, string scene) =>
+        Slot().Replace(layout, m => $"[data-scene=\"{scene}\"] " + (m.Groups[1].Success ? $"[data-id=\"{m.Groups[1].Value}\"] > .el" : "[data-id] > .el"));
 
     static List<double> Windows(List<DirectedScene> scenes, Vocabularies vocabularies) =>
         [.. scenes.Select(s => s.TransitionIn is { } t ? Duration(t, vocabularies.Transitions) : 0)];
@@ -249,6 +257,12 @@ public static partial class SceneCompiler
 
     [GeneratedRegex("""\[data-slot(?:\s*=\s*["']?([^"'\]]+)["']?)?\]""")]
     private static partial Regex Slot();
+
+    [GeneratedRegex("""([^{}]+)(\{[^{}]*\})""")]
+    private static partial Regex Rule();
+
+    [GeneratedRegex("""(brightness\(\s*|\bopacity\s*:\s*)(\d*\.?\d+)""")]
+    private static partial Regex Dimming();
 
     [GeneratedRegex("\\bid=\"([^\"]+)\"")]
     private static partial Regex SvgId();

@@ -162,6 +162,26 @@ public class LayoutSolverTests
     }
 
     [Fact]
+    public async Task SmallTextGrowsToItsGoalWhenItFits()
+    {
+        var boxes = await One([new("t", ["step-1"], "уже взыскано", MinFont: 40, MaxLines: 1, GoalFont: 56), new("card", ["step-1"])],
+            """[data-slot="t"] { font: 400 3cqw/1.15 "Inter"; } [data-slot="card"] { width: 80cqw; height: 50cqh; }""");
+
+        Assert.Equal(56, boxes.Single(b => b.Id == "t").FontSize, 1);
+    }
+
+    [Fact]
+    public async Task GoalGivesWayToTheLineLimit()
+    {
+        var boxes = await One([new("t", ["step-1"], "Средний размер компенсации", MinFont: 40, MaxLines: 1, GoalFont: 56), new("card", ["step-1"])],
+            """[data-slot="t"] { font: 400 3cqw/1.15 "Inter"; max-width: 60cqw; } [data-slot="card"] { width: 80cqw; height: 50cqh; }""");
+
+        var t = boxes.Single(b => b.Id == "t");
+        Assert.InRange(t.FontSize, 40, 55);
+        Assert.Equal(1, t.Lines);
+    }
+
+    [Fact]
     public async Task TextThatCannotFitStaysAtTheMinimumWithMoreLines()
     {
         var boxes = await One([new("t", ["step-1"], "Стоимость определяется индивидуально: оставьте заявку на выездную консультацию", MinFont: 40, MaxLines: 1), new("card", ["step-1"])],

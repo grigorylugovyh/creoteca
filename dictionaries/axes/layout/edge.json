@@ -1,5 +1,6 @@
 {
   "what": "текст прижат к одному краю зоны, предмет — к другому, между ними воздух",
   "when": "есть предмет и подпись к нему",
-  "whenNot": "текст длинный и нужен на всю ширину"
+  "whenNot": "текст длинный и нужен на всю ширину",
+  "how": "предмет у одного края, надписи у другого: `.canvas { justify-content:flex-end; align-items:flex-end }` и `.safe { align-items:flex-start; justify-content:flex-start; text-align:left }`; в соседних сценах меняй стороны"
 }

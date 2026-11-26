@@ -240,6 +240,81 @@ public class SceneCompilerTests(ITestOutputHelper output)
         }
     }
 
+    static async Task<double> ContrastOf(PlayerSession session, string id, double time)
+    {
+        var text = (await session.InspectAsync(time)).Single(t => t.Id == id);
+        var part = new TextPart(text.Text, text.X, text.Y, text.Width, text.Height, text.Luminance, text.FontSize);
+        var background = (await session.BackgroundLuminanceAsync(await session.CaptureWithoutTextAsync(time), [part]))[0]!.Value;
+        return (Math.Max(text.Luminance!.Value, background) + 0.05) / (Math.Min(text.Luminance!.Value, background) + 0.05);
+    }
+
+    [Fact]
+    public async Task UnreadableTextTakesTheReadablePaletteColor()
+    {
+        var plan = Plan();
+        var promise = plan.Scenes[1];
+        plan = plan with { Scenes = [plan.Scenes[0], promise with { Layout = promise.Layout.Replace("color: #F3F0E6", "color: #2A4A38") }, .. plan.Scenes.Skip(2)] };
+        var compiled = await SceneCompiler.CompileAsync(plan, Target("1x1", 15), AssetRoot, Assets);
+        await using var session = await Open(compiled, "1x1", 15);
+
+        var contrast = await ContrastOf(session, "promise-text", 4);
+        Assert.True(contrast >= 3, contrast.ToString());
+        Assert.Contains(compiled.Notes, n => n.Contains("#promise-text"));
+    }
+
+    [Fact]
+    public async Task TextHalfOnLightHalfOnDarkGetsAPlate()
+    {
+        var plan = Plan();
+        var promise = plan.Scenes[1];
+        plan = plan with { Scenes = [plan.Scenes[0], promise with { Layout = promise.Layout + """ [data-slot="promise-text"] { background: linear-gradient(90deg, #FFFFFF 50%, #000000 50%); }""" }, .. plan.Scenes.Skip(2)] };
+        var compiled = await SceneCompiler.CompileAsync(plan, Target("1x1", 15), AssetRoot, Assets);
+
+        Assert.Contains(compiled.Notes, n => n.StartsWith("#promise-text: on a"));
+    }
+
+    [Fact]
+    public async Task RuleOfASceneForAllItsElementsStaysInThatScene()
+    {
+        var plan = Plan();
+        var poster = plan.Scenes[^1];
+        plan = plan with { Scenes = [.. plan.Scenes.SkipLast(1), poster with { Layout = poster.Layout + " [data-slot] { color: #FF0000; }" }] };
+        var compiled = await SceneCompiler.CompileAsync(plan, Target("1x1", 15), AssetRoot, Assets);
+        await using var session = await Open(compiled, "1x1", 15);
+
+        await session.SeekAsync(4);
+        var color = await session.EvaluateAsync<string>("() => getComputedStyle(document.querySelector('[data-id=\"promise-text\"] > .el')).color");
+
+        Assert.Equal("rgb(243, 240, 230)", color);
+    }
+
+    [Fact]
+    public async Task TextThatNoPaletteColorMakesReadableGetsAPlate()
+    {
+        var plan = Plan() with { Palette = new DirectionPalette("#808080", "#8A8A8A", "#767676", []) };
+        plan = plan with { Scenes = [.. plan.Scenes.Select(s => s with { Layout = s.Layout.Replace("#F3F0E6", "#8A8A8A") })] };
+        var compiled = await SceneCompiler.CompileAsync(plan, Target("1x1", 15), AssetRoot, Assets);
+        await using var session = await Open(compiled, "1x1", 15);
+
+        var plated = await ContrastOf(session, "promise-text", 4);
+        Assert.True(plated >= 3, plated.ToString());
+    }
+
+    [Fact]
+    public async Task PhotoIsNotDimmedBelowTheFloor()
+    {
+        var plan = Plan();
+        var hook = plan.Scenes[0];
+        plan = plan with { Scenes = [hook with { Layout = hook.Layout + """ [data-slot="hook-bg"] { filter: brightness(0.5) saturate(0.8); opacity: .5; }""" }, .. plan.Scenes.Skip(1)] };
+        var compiled = await SceneCompiler.CompileAsync(plan, Target("1x1", 15), AssetRoot, Assets);
+        await using var session = await Open(compiled, "1x1", 15);
+
+        await session.SeekAsync(1);
+        var style = await session.EvaluateAsync<string>("() => { const s = getComputedStyle(document.querySelector('[data-id=\"hook-bg\"] > .el')); return s.filter + '|' + s.opacity; }");
+
+        Assert.Equal("brightness(0.8) saturate(0.8)|0.8", style);
+    }
+
     [Fact]
     public async Task TimidCameraIsRaisedToTheCameraSpeed()
     {

@@ -682,8 +682,8 @@
       const min = parseFloat(el.dataset.minFont);
       const max = parseInt(el.dataset.maxLines || '0', 10);
       let size = parseFloat(getComputedStyle(el).fontSize);
-      if (size < min) {
-        size = min;
+      if (size < Math.max(min, parseFloat(el.dataset.goalFont || '0'))) {
+        size = Math.max(min, parseFloat(el.dataset.goalFont || '0'));
         el.style.fontSize = `${size}px`;
       }
       const fits = () => {

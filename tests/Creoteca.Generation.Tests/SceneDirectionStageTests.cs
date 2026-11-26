@@ -166,7 +166,7 @@ public class SceneDirectionStageTests
     }
 
     [Fact]
-    public async Task TextGuidesAreNotesNotRetries()
+    public async Task SmallHeadlineIsRaisedByCodeNotRetried()
     {
         var chat = new FakeChatClient(Changed(p => p["scenes"]![0]!["layout"] = p["scenes"]![0]!["layout"]!.GetValue<string>().Replace("font-size: 7cqw", "font-size: 4.5cqw")));
         var (stage, _) = Create(chat);
@@ -175,7 +175,9 @@ public class SceneDirectionStageTests
 
         Assert.True(result.Success, string.Join("; ", result.Errors));
         Assert.Single(chat.Calls);
-        Assert.Contains(result.Warnings!, w => w.Contains("#hook-text") && w.Contains("64"));
+        var raised = result.Value!.Plan.Scenes[0].Elements.First(e => e.Id == "hook-text");
+        var compiled = await SceneCompiler.CompileAsync(result.Value.Plan, Target, Repo.Path("fixtures/scenes"), result.Value.Assets);
+        Assert.True(compiled.Elements.First(e => e.Id == raised.Id).FontSize > 60);
     }
 
     [Fact]

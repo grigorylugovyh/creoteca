@@ -63,7 +63,7 @@ public static class Directing
         {
             var name = vocabularies.AxisNames.Find(axis);
             var entry = vocabularies.Axes[axis].Find(variant);
-            text.AppendLine($"- {name?.Name} ({name?.What}): {variant} — {entry?.What}");
+            text.AppendLine($"- {name?.Name} ({name?.What}): {variant} — {entry?.What}{(entry?.How is { } how ? $". Как: {how}" : "")}");
         }
         if (choice.TryGetValue(Accent, out var device))
         {

@@ -38,7 +38,7 @@ public static class QualityRules
     public static bool FitsFullFrame(int width, int height) =>
         width > 0 && height > 0 && (double)Math.Min(width, height) / Math.Max(width, height) >= MinFullFrameAspect;
 
-    static double Luminance(string hex)
+    public static double Luminance(string hex)
     {
         double Channel(int offset)
         {

@@ -76,6 +76,7 @@ public static partial class SceneCompiler
             var (placed, layoutErrors, _) = await AdaptivePlan.PlaceAsync(session, direction, sceneTarget, Canvas(plan, scene, target));
             var elements = PlanGeometry.Repair(placed.Elements!, sceneTarget, notes);
             errors.AddRange(layoutErrors.Concat(PlanGeometry.Check(elements, sceneTarget, sceneTarget.Duration)).Select(e => $"{path}: {e}"));
+            errors.AddRange(OnGraphics(scene, elements, sceneTarget).Select(e => $"{path}: {e}"));
             laidOut.AddRange(elements);
             var final = direction with { Elements = elements };
 
@@ -161,8 +162,21 @@ public static partial class SceneCompiler
         return ids.Count == 0 ? svg : SvgReference().Replace(svg, m => ids.Contains(m.Groups[2].Value) ? $"{m.Groups[1].Value}{prefix}-{m.Groups[2].Value}" : m.Value);
     }
 
+    public const double GraphicShare = 0.1;
+
+    static IEnumerable<string> OnGraphics(DirectedScene scene, List<PlanElement> elements, RenderTarget target)
+    {
+        foreach (var text in scene.Elements.Where(e => e.Text is not null))
+            foreach (var graphic in scene.Elements.Where(g => g.Graphic is not null && g.Bleed != true && g.AttachTo != text.Id && text.AttachTo != g.Id))
+                if (PlanGeometry.Covered(elements.First(p => p.Id == text.Id), elements.First(p => p.Id == graphic.Id), target.Duration, GraphicShare) is { } at)
+                {
+                    yield return $"#{text.Id} lies on graphic #{graphic.Id} from {N(at)} s; the illustrator draws the graphic after the plan, so text on it may be unreadable: move them apart in the layout, or make the text a label with attachTo #{graphic.Id} on a plate";
+                    break;
+                }
+    }
+
     public static string Unbroken(string text) =>
-        Whole().Replace(text, m => m.Value.Replace(" ", " ").Replace("-", "-⁠"));
+        Whole().Replace(text, m => m.Value.Replace(" ", " ").Replace("-", "-⁠").Replace("/", "/⁠"));
 
     public const double PhotoBrightness = 0.8;
 
@@ -261,7 +275,7 @@ public static partial class SceneCompiler
     [GeneratedRegex("""\[data-slot(?:\s*=\s*["']?([^"'\]]+)["']?)?\]""")]
     private static partial Regex Slot();
 
-    [GeneratedRegex("""(?:[\p{L}\d-]+\.)+\p{L}{2,}|\+?\d[\d ()-]{5,}\d|\d(?:[\d ]*\d)?(?: (?:тыс\.|млн|млрд))?(?: ?₽|%)""")]
+    [GeneratedRegex("""(?:[\p{L}\d-]+\.)+\p{L}{2,}|\+?\d[\d ()-]{5,}\d|\d(?:[\d ]*\d)?(?: (?:тыс\.|млн|млрд))?(?: ?₽|%)|\d+ (?:дн(?:ей|я|ь)|минут[аы]?|мин\.|час(?:а|ов)?|лет|года?|месяц(?:а|ев)?|недел[ьию]|раз|шт\.)|\p{L}{1,3}/\p{L}{1,3}""")]
     private static partial Regex Whole();
 
     [GeneratedRegex("""([^{}]+)(\{[^{}]*\})""")]

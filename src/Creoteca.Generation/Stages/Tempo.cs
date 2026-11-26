@@ -12,6 +12,7 @@ public static class Tempo
     public const double MaxRatio = 1.6;
     public const double QuietBeat = 0.3;
     public const double FinaleHold = 2.6;
+    public const double MaxScene = 8;
     public const double StateSeconds = 0.8;
     public const double Legible = 0.5;
     public const double PreferredHook = 2.5;
@@ -149,7 +150,8 @@ public static class Tempo
             var hold = scene.Holds?.GetValueOrDefault(k.ToString(CultureInfo.InvariantCulture));
             var weight = said.Count > 0 ? hold == "long" ? 2 : hold == "short" ? 0.5 : 1 : hold == "long" ? 1 : 0;
             var finale = scene.Role == "poster" && k == count - 1 ? FinaleHold : 0;
-            beats.Add(new(Math.Max(Math.Max(QuietBeat, lead + arrive + read) + leave, lead + finale), weight));
+            var change = k + 1 < count ? elements.SelectMany(e => e.States ?? []).Where(c => (c.Beat ?? 0) == k).Select(c => c.Duration > 0 ? c.Duration : StateSeconds).DefaultIfEmpty(0).Max() : 0;
+            beats.Add(new(Math.Max(Math.Max(Math.Max(QuietBeat, lead + arrive + read) + leave, lead + finale), lead + change), weight));
         }
         return beats;
     }
@@ -188,6 +190,8 @@ public static class Tempo
             errors.Add(Fail("scenes.duration", $"/scenes: no body scene is only30, so the {N(SceneChecks.LongSeconds)} s version would repeat the {N(SceneChecks.ShortSeconds)} s one; mark the body scenes that make up the other {N(SceneChecks.LongSeconds - SceneChecks.ShortSeconds)} s with only30"));
         else
             Fill(longScenes, SceneChecks.LongSeconds - SceneChecks.ShortSeconds, $"the only30 scenes of the {N(SceneChecks.LongSeconds)} s version");
+        foreach (var i in Enumerable.Range(0, scenes.Count).Where(i => scenes[i].Role == "body" && durations[i] > MaxScene + Tolerance))
+            errors.Add(Fail("scenes.duration", $"/scenes/{i}: scene {scenes[i].Id} would last {N(durations[i])} s, longer than {N(MaxScene)} s: one long scene stands still; split its beats into more {(scenes[i].Only30 == true ? "only30 " : "")}body scenes"));
         return durations;
 
         void Fill(List<int> group, double budget, string what)
@@ -257,7 +261,7 @@ public static class Tempo
             Duration = duration,
             BeatTimes = [.. starts],
             Steps = placedSteps,
-            Effects = Spread(scene.Effects, duration, Start),
+            Effects = Spread(scene.Effects, duration, Start, vocabularies),
             Elements = [.. (scene.Elements ?? []).Select(e =>
             {
                 var enter = e.Enter is { } n ? n with { At = Start(n.Beat), Beat = n.Beat ?? 0 }
@@ -271,13 +275,17 @@ public static class Tempo
                     var from = Start(c.Beat);
                     return c with { At = from, Duration = Math.Round(Math.Min(c.Duration > 0 ? c.Duration : StateSeconds, duration - from), 3), Beat = c.Beat ?? 0 };
                 })] : (List<StateChange>?)null;
-                return e with { Enter = enter, Exit = exit, States = states, Effects = Spread(e.Effects, duration, Start) };
+                return e with { Enter = enter, Exit = exit, States = states, Effects = Spread(e.Effects, duration, Start, vocabularies) };
             })],
         };
     }
 
-    static List<PresetUse>? Spread(List<PresetUse>? effects, double duration, Func<int?, double> start) =>
-        effects is null ? null : [.. effects.Select(f => f with { At = start(f.Beat), Duration = Math.Round(duration - start(f.Beat), 3) })];
+    static List<PresetUse>? Spread(List<PresetUse>? effects, double duration, Func<int?, double> start, Vocabularies vocabularies) =>
+        effects is null ? null : [.. effects.Select(f => f with
+        {
+            At = start(f.Beat),
+            Duration = Math.Round(vocabularies.Effects.Find(f.Preset) is { Continuous: false } once ? Math.Min(f.Duration ?? once.Duration ?? 0, duration - start(f.Beat)) : duration - start(f.Beat), 3),
+        })];
 
     static IEnumerable<string> Ratios(SceneDirection plan)
     {

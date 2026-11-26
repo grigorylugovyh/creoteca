@@ -4,6 +4,7 @@
   "whenNot": "текст: он должен стоять, пока его читают.",
   "duration": 4,
   "ease": "none",
+  "continuous": true,
   "params": {
     "depth": {
       "type": "number",

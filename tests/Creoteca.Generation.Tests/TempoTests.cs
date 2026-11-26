@@ -135,6 +135,33 @@ public class TempoTests
     }
 
     [Fact]
+    public void OneShotEffectKeepsItsOwnLengthWhileTheCameraRunsToTheEnd()
+    {
+        var timed = After(p => ElementNode(p, "promise-text")["effects"] = JsonNode.Parse("""[{ "preset": "colorSweep", "beat": 0 }, { "preset": "sway", "beat": 0 }]"""));
+        var effects = Element(timed.Plan, "promise-text").Effects!;
+
+        Assert.Equal(0.8, effects[0].Duration!.Value, 3);
+        Assert.Equal(Scene(timed.Plan, "promise").Duration, effects[1].Duration!.Value, 3);
+    }
+
+    [Fact]
+    public void OneSceneForTheWholeSecondHalfIsSentBack()
+    {
+        var timed = After(p => p["scenes"]!.AsArray().Remove(SceneNode(p, "team")));
+
+        Assert.Contains(timed.Errors, e => e.Contains("/scenes/2") && e.Contains("8 s"));
+    }
+
+    [Fact]
+    public void StateChangesOnBeatsWithoutTextDoNotOverlap()
+    {
+        var timed = After(p => ElementNode(p, "promise-leaf")["states"] = JsonNode.Parse("""[{ "state": "tired", "beat": 1 }, { "state": "green", "beat": 2 }, { "state": "tired", "beat": 3 }]"""));
+
+        Assert.Empty(timed.Errors);
+        Assert.DoesNotContain(SceneChecks.Check(timed.Plan, ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8"], new HashSet<string> { "s1", "s2", "s7", "s8" }, Vocabularies.Default), e => e.Contains("states"));
+    }
+
+    [Fact]
     public void HookThatDoesNotFitInThreeSecondsIsSentBack()
     {
         var timed = After(p => ElementNode(p, "hook-text")["text"] = string.Join(" ", Enumerable.Repeat("слово", 12)));

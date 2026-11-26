@@ -51,6 +51,17 @@ public class PresetTests
         Assert.NotEqual(await StateAt(session, 1), await StateAt(session, 4.3));
     }
 
+    [Fact]
+    public async Task ColorSweepLeavesAPlainColorAndThePlateAtRest()
+    {
+        await using var session = await Open(Probe("ctx.effect('.p', 'colorSweep', { at: 1, duration: 0.8, params: { to: '#FFD400' } });", $"<div class=\"p\" data-id=\"p\" style=\"background: #073C33\">{Text}</div>"));
+
+        await session.SeekAsync(3);
+        var style = await session.EvaluateAsync<string>("() => { const s = getComputedStyle(document.querySelector('.p')); return s.color + '|' + s.backgroundColor + '|' + s.backgroundClip; }");
+
+        Assert.Equal("rgb(255, 212, 0)|rgb(7, 60, 51)|border-box", style);
+    }
+
     [Theory]
     [InlineData("kenBurns")]
     [InlineData("parallax")]

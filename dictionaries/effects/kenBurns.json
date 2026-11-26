@@ -4,6 +4,7 @@
   "whenNot": "фото с важной деталью у края: наезд её срежет.",
   "duration": 4,
   "ease": "none",
+  "continuous": true,
   "params": {
     "zoom": {
       "type": "number",

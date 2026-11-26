@@ -21,6 +21,7 @@ public sealed class SceneDirectionStage(StageRunner runner, PromptRegistry promp
     [
         .. DirectionStage.Rules(target, (int)SceneChecks.LongSeconds).Where(r => Shared.Contains(r.Code) || r.Code.StartsWith("layout.") || !r.Code.StartsWith("plan.")),
         new("scenes.asset", "asset — id фото или логотипа сайта из списка; финал — сцена poster: логотип и контакты стоят в ней"),
+        new("scenes.over", "надпись не лежит на графике, которую рисует иллюстратор: перекрытие больше 10 % площади надписи, пока обе видны, — ошибка; разводи их вёрсткой, а на графику ставь только метку с attachTo и плашкой; на фото надпись лежать может"),
         new("scenes.axes", "structure — ровно та структура, что выбрана в решениях режиссуры; акцентный приём из решений есть в devices"),
         .. SceneChecks.Rules,
     ];

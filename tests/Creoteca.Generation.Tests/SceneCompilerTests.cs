@@ -45,6 +45,9 @@ public class SceneCompilerTests(ITestOutputHelper output)
     [InlineData("Средняя компенсация 41 543 ₽", "Средняя компенсация 41 543 ₽")]
     [InlineData("50–500 тыс. ₽ и 98%", "50–500 тыс. ₽ и 98%")]
     [InlineData("Работаем по всей стране", "Работаем по всей стране")]
+    [InlineData("Покупаете б/у авто?", "Покупаете б/⁠у авто?")]
+    [InlineData("далее 800 ₽ каждые 7 дней", "далее 800 ₽ каждые 7 дней")]
+    [InlineData("за 5 минут", "за 5 минут")]
     public void DomainsPhonesAndAmountsAreNotBrokenAcrossLines(string text, string unbroken)
     {
         Assert.Equal(unbroken, SceneCompiler.Unbroken(text));
@@ -271,6 +274,19 @@ public class SceneCompilerTests(ITestOutputHelper output)
         var contrast = await ContrastOf(session, "promise-text", 4);
         Assert.True(contrast >= 3, contrast.ToString());
         Assert.Contains(compiled.Notes, n => n.Contains("#promise-text"));
+    }
+
+    [Fact]
+    public async Task TextOnAGraphicGoesBack()
+    {
+        var plan = Plan();
+        var hook = plan.Scenes[0];
+        plan = plan with { Scenes = [hook with { Layout = hook.Layout + """ .canvas { display: flex; align-items: center; justify-content: center; } [data-slot="hook-leaf"] { width: 90cqw; }""" }, .. plan.Scenes.Skip(1)] };
+
+        var compiled = await SceneCompiler.CompileAsync(plan, Target("1x1", 15), AssetRoot, Assets);
+
+        Assert.True(compiled.Errors.Any(e => e.StartsWith("/scenes/0") && e.Contains("#hook-text") && e.Contains("#hook-leaf")), string.Join(" ; ", compiled.Elements.Where(e => e.Id.StartsWith("hook")).Select(e => $"{e.Id} {e.Box} enter {e.Enter.At} exit {e.Exit?.At} changes {e.Changes?.Count}")));
+        Assert.DoesNotContain((await Compile("1x1", 15)).Errors, e => e.Contains("lies on"));
     }
 
     [Fact]

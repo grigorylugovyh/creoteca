@@ -22,13 +22,14 @@ public sealed record VocabularyEntry(
     IReadOnlyDictionary<string, VocabularyParam> Params,
     string? Script,
     string? Example,
-    IReadOnlyList<string>? Conflicts = null);
+    IReadOnlyList<string>? Conflicts = null,
+    bool Continuous = false);
 
 public sealed partial class Vocabulary(string name, IReadOnlyList<VocabularyEntry> entries)
 {
     static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, PropertyNameCaseInsensitive = true };
 
-    sealed record Description(string? Name, string? What, string? When, string? WhenNot, string? How, string? Text, string? Heading, string? Body, double? Duration, string? Ease, Dictionary<string, VocabularyParam>? Params, List<string>? Conflicts);
+    sealed record Description(string? Name, string? What, string? When, string? WhenNot, string? How, string? Text, string? Heading, string? Body, double? Duration, string? Ease, Dictionary<string, VocabularyParam>? Params, List<string>? Conflicts, bool? Continuous);
 
     public string Name => name;
 
@@ -59,7 +60,7 @@ public sealed partial class Vocabulary(string name, IReadOnlyList<VocabularyEntr
                     throw new InvalidDataException($"{file}: params.{key}: {(Types.Contains(param.Type) ? "default " : "")}{error}");
             string? Read(string suffix) => File.Exists(Path.Combine(directory, id + suffix)) ? File.ReadAllText(Path.Combine(directory, id + suffix)).Trim() : null;
             entries.Add(new(id, description.Name, description.What, description.When, description.WhenNot, description.How, description.Text, description.Heading, description.Body,
-                description.Duration, description.Ease, parameters, Read(".js"), Read(".example.js"), description.Conflicts));
+                description.Duration, description.Ease, parameters, Read(".js"), Read(".example.js"), description.Conflicts, description.Continuous == true));
         }
         return new(Path.GetFileName(Path.TrimEndingDirectorySeparator(directory)), entries);
     }

@@ -313,6 +313,12 @@ public static class PlanGeometry
         return new(x, y, Math.Max(a.X + a.W, b.X + b.W) - x, Math.Max(a.Y + a.H, b.Y + b.H) - y);
     }
 
+    public static double? Covered(PlanElement text, PlanElement other, double duration, double share) =>
+        Segments(text, duration).SelectMany(st => Segments(other, duration)
+            .Where(so => Math.Min(st.To, so.To) - Math.Max(st.From, so.From) > 0.05
+                && Math.Max(0, Math.Min(st.Box.X + st.Box.W, so.Box.X + so.Box.W) - Math.Max(st.Box.X, so.Box.X)) * Math.Max(0, Math.Min(st.Box.Y + st.Box.H, so.Box.Y + so.Box.H) - Math.Max(st.Box.Y, so.Box.Y)) > share * st.Box.W * st.Box.H)
+            .Select(so => Math.Max(st.From, so.From))).Order().Cast<double?>().FirstOrDefault();
+
     static bool Intersect(PlanBox a, PlanBox b) =>
         Math.Min(a.X + a.W, b.X + b.W) - Math.Max(a.X, b.X) > OverlapTolerance && Math.Min(a.Y + a.H, b.Y + b.H) - Math.Max(a.Y, b.Y) > OverlapTolerance;
 

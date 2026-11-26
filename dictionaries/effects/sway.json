@@ -4,6 +4,7 @@
   "whenNot": "текст и цена; больше одного качающегося предмета в кадре.",
   "duration": 3,
   "ease": "none",
+  "continuous": true,
   "params": {
     "angle": {
       "type": "number",

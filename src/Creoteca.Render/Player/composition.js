@@ -51,6 +51,7 @@
         const style = getComputedStyle(el);
         const ctx = {
           width: frame.width, height: frame.height, fontSize: parseFloat(style.fontSize), elWidth: el.offsetWidth, elHeight: el.offsetHeight,
+          duration, base: preset.duration || duration,
           text: uses.get(el).text, random: salt => seeded(hash(`${el.dataset.id || ''}|${id}|${salt}`))(),
         };
         if (el.children.length && preset.fn(0.5, params, ctx)?.text != null)

@@ -60,7 +60,8 @@ public sealed record SceneDirection(
     Dictionary<string, GraphicSpec> Graphics,
     List<DirectedScene> Scenes,
     string? Structure = null,
-    string? Tempo = null);
+    string? Tempo = null,
+    string? Camera = null);
 
 public static partial class SceneChecks
 {

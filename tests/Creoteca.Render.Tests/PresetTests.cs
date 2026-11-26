@@ -51,6 +51,18 @@ public class PresetTests
         Assert.NotEqual(await StateAt(session, 1), await StateAt(session, 4.3));
     }
 
+    [Theory]
+    [InlineData("kenBurns")]
+    [InlineData("parallax")]
+    [InlineData("sway")]
+    public async Task CameraEffectKeepsItsSpeedInALongerWindow(string preset)
+    {
+        await using var shorter = await Open(Probe($"ctx.effect('.p', '{preset}', {{ at: 1, duration: 4 }});"));
+        await using var longer = await Open(Probe($"ctx.effect('.p', '{preset}', {{ at: 1, duration: 8 }});"));
+
+        Assert.Equal(await StateAt(shorter, 2.3), await StateAt(longer, 2.3));
+    }
+
     public static TheoryData<string> Transitions => new(Vocabularies.Default.Transitions.Entries.Where(e => e.Script is not null && e.Duration > 0).Select(e => e.Id));
 
     [Theory]

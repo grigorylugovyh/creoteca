@@ -65,7 +65,9 @@ public static partial class SceneCompiler
         var laidOut = new List<PlanElement>();
         var starts = new List<double>();
         var start = 0.0;
-        foreach (var scene in scenes)
+        var windows = Windows(scenes, vocabularies);
+        var camera = vocabularies.Axes["camera"].Find(plan.Camera) ?? vocabularies.Axes["camera"].Find(Camera.Default)!;
+        foreach (var (scene, i) in scenes.Select((s, i) => (s, i)))
         {
             starts.Add(start);
             var path = $"/scenes/{plan.Scenes.FindIndex(s => s.Id == scene.Id)}";
@@ -82,7 +84,7 @@ public static partial class SceneCompiler
                 html.Append(Element(e, plan, assets));
             html.Append("</div>");
             css.Append(PlanLayout.Css(final)).Append(Restyle(scene.Layout)).Append('\n');
-            Timeline(js, scene, elements, plan, start, vocabularies);
+            Timeline(js, scene, elements, plan, start, vocabularies, target, camera, windows[i] / 2, i + 1 < scenes.Count ? windows[i + 1] / 2 : 0);
             start += scene.Duration;
         }
         Visibility(js, scenes, starts, vocabularies);
@@ -161,11 +163,17 @@ public static partial class SceneCompiler
     static string Restyle(string layout) =>
         Slot().Replace(layout, m => m.Groups[1].Success ? $"[data-id=\"{m.Groups[1].Value}\"] > .el" : "[data-id] > .el");
 
-    static void Timeline(StringBuilder js, DirectedScene scene, List<PlanElement> elements, SceneDirection plan, double start, Vocabularies vocabularies)
+    static List<double> Windows(List<DirectedScene> scenes, Vocabularies vocabularies) =>
+        [.. scenes.Select(s => s.TransitionIn is { } t ? Duration(t, vocabularies.Transitions) : 0)];
+
+    static void Timeline(StringBuilder js, DirectedScene scene, List<PlanElement> elements, SceneDirection plan, double start, Vocabularies vocabularies, RenderTarget target, VocabularyEntry camera, double lead, double tail)
     {
+        PresetUse Shown(PresetUse effect) => effect.At > 0
+            ? effect with { Duration = Duration(effect, vocabularies.Effects) + tail }
+            : effect with { At = effect.At - lead, Duration = Duration(effect, vocabularies.Effects) + lead + tail };
         var sceneSelector = $"[data-scene=\"{scene.Id}\"]";
         foreach (var effect in scene.Effects ?? [])
-            js.Append($"  ctx.effect({S(sceneSelector)}, {S(effect.Preset)}, {Options(effect, start, vocabularies.Effects)});\n");
+            js.Append($"  ctx.effect({S(sceneSelector)}, {S(effect.Preset)}, {Options(Shown(effect), start, vocabularies.Effects)});\n");
         foreach (var e in scene.Elements)
         {
             var body = $"[data-id=\"{e.Id}\"] > .el";
@@ -174,8 +182,8 @@ public static partial class SceneCompiler
                 js.Append($"  ctx.enter({S(body)}, {S(enter.Preset)}, {Options(enter with { At = repaired.Enter.At }, start, vocabularies.Enter)});\n");
             if (e.Exit is { } exit)
                 js.Append($"  ctx.exit({S(body)}, {S(exit.Preset)}, {Options(exit with { At = repaired.Exit?.At ?? exit.At }, start, vocabularies.Enter)});\n");
-            foreach (var effect in e.Effects ?? [])
-                js.Append($"  ctx.effect({S(body)}, {S(effect.Preset)}, {Options(effect, start, vocabularies.Effects)});\n");
+            foreach (var effect in Camera.Effects(e, repaired, target, camera, scene.Duration))
+                js.Append($"  ctx.effect({S(body)}, {S(effect.Preset)}, {Options(Shown(effect), start, vocabularies.Effects)});\n");
             Moves(js, e.Id, repaired, start);
             if (e.Graphic is { } name && plan.Graphics.TryGetValue(name, out var graphic))
             {
@@ -210,7 +218,7 @@ public static partial class SceneCompiler
 
     static void Visibility(StringBuilder js, List<DirectedScene> scenes, List<double> starts, Vocabularies vocabularies)
     {
-        var windows = scenes.Select(s => s.TransitionIn is { } t ? Duration(t, vocabularies.Transitions) : 0).ToList();
+        var windows = Windows(scenes, vocabularies);
         for (var i = 0; i < scenes.Count; i++)
         {
             var selector = S($"[data-scene=\"{scenes[i].Id}\"]");

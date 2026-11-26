@@ -98,7 +98,7 @@ public sealed class SceneDirectionStage(StageRunner runner, PromptRegistry promp
             var steps = script.Steps.Select(s => s.Id).ToList();
             var errors = new List<string>();
             var notes = new List<string>();
-            var timed = Tempo.Apply(parsed.Value! with { Tempo = axes?.GetValueOrDefault("tempo") ?? parsed.Value!.Tempo }, vocabularies);
+            var timed = Tempo.Apply(parsed.Value! with { Tempo = axes?.GetValueOrDefault("tempo") ?? parsed.Value!.Tempo, Camera = axes?.GetValueOrDefault("camera") ?? parsed.Value!.Camera }, vocabularies);
             var plan = timed.Plan;
             errors.AddRange(timed.Errors);
             var scenes = plan.Scenes ?? [];

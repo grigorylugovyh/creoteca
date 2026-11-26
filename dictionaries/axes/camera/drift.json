@@ -1,5 +1,48 @@
 {
-  "what": "весь кадр плавно дрейфует и чуть покачивается, предмет дышит (sway)",
+  "what": "кадр плавно дрейфует: фон едва наезжает, предметы медленно всплывают",
   "when": "лёгкий, дружелюбный тон",
-  "whenNot": "строгие B2B-услуги"
+  "whenNot": "строгие B2B-услуги",
+  "params": {
+    "zoom": {
+      "type": "number",
+      "default": 1.06,
+      "min": 1,
+      "max": 1.3,
+      "description": "наезд фона за 4 с; код не даёт наезду фона быть медленнее"
+    },
+    "shift": {
+      "type": "number",
+      "default": 1.5,
+      "min": 0,
+      "max": 10,
+      "description": "сдвиг фона за 4 с, в процентах его размера"
+    },
+    "depth": {
+      "type": "number",
+      "default": 0.25,
+      "min": 0,
+      "max": 1,
+      "description": "глубина parallax предметов: за 4 с они смещаются на depth × 12 % ширины кадра"
+    },
+    "direction": {
+      "type": "option",
+      "default": "up",
+      "options": [
+        "left",
+        "right",
+        "up",
+        "down"
+      ],
+      "description": "куда движется камера во всём ролике"
+    },
+    "near": {
+      "type": "option",
+      "default": "drift",
+      "options": [
+        "grow",
+        "drift"
+      ],
+      "description": "как движутся фото и графика не во весь кадр: grow — растут на месте (kenBurns без сдвига, наезд zoom за 4 с вдвое слабее фона), drift — плывут в сторону direction (parallax с глубиной depth)"
+    }
+  }
 }

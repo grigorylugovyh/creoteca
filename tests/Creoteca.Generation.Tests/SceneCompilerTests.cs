@@ -214,6 +214,49 @@ public class SceneCompilerTests(ITestOutputHelper output)
         }
     }
 
+    const string Pictures = """
+        () => [...document.querySelectorAll('.scene')].filter(s => getComputedStyle(s).display !== 'none')
+          .flatMap(s => [...s.querySelectorAll(':scope > [data-id]')])
+          .filter(e => e.querySelector('.el > img, .el > svg') && e.offsetWidth * e.offsetHeight >= 0.05 * document.querySelector('#stage').offsetWidth * document.querySelector('#stage').offsetHeight)
+          .map(e => { const s = getComputedStyle(e.querySelector('.el')); return `${e.dataset.id}=${s.translate}|${s.scale}|${s.rotate}`; })
+        """;
+
+    [Theory]
+    [InlineData("1x1", 30)]
+    [InlineData("9x16", 15)]
+    public async Task EveryPictureMovesWhileItsSceneIsShown(string format, int duration)
+    {
+        var compiled = await Compile(format, duration);
+        await using var session = await Open(compiled, format, duration);
+
+        for (var time = 0.2; time < duration - 0.5; time += 0.5)
+        {
+            await session.SeekAsync(time);
+            var before = await session.EvaluateAsync<string[]>(Pictures);
+            await session.SeekAsync(time + 0.3);
+            var after = (await session.EvaluateAsync<string[]>(Pictures)).ToHashSet();
+            foreach (var still in before.Where(after.Contains))
+                Assert.Fail($"{still.Split('=')[0]} stands still from {time:0.0} s to {time + 0.3:0.0} s");
+        }
+    }
+
+    [Fact]
+    public async Task TimidCameraIsRaisedToTheCameraSpeed()
+    {
+        var plan = Plan();
+        var hook = plan.Scenes[0];
+        var bg = hook.Elements.First(e => e.Id == "hook-bg");
+        var timid = bg with { Effects = [bg.Effects![0] with { Params = JsonSerializer.SerializeToElement(new { zoom = 1.01, shift = 0 }) }] };
+        plan = plan with { Scenes = [hook with { Elements = [.. hook.Elements.Select(e => e.Id == "hook-bg" ? timid : e)] }, .. plan.Scenes.Skip(1)] };
+        var compiled = await SceneCompiler.CompileAsync(plan, Target("1x1", 15), AssetRoot, Assets);
+        await using var session = await Open(compiled, "1x1", 15);
+
+        await session.SeekAsync(2);
+        var scale = await session.EvaluateAsync<string>("() => getComputedStyle(document.querySelector('[data-id=\"hook-bg\"] > .el')).scale");
+
+        Assert.True(double.Parse(scale, System.Globalization.CultureInfo.InvariantCulture) > 1.02, scale);
+    }
+
     [Theory]
     [InlineData("9x16", 15)]
     [InlineData("1x1", 30)]

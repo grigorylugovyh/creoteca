@@ -129,7 +129,7 @@ public static partial class SceneCompiler
             e.Id, e.What, e.Purpose, null,
             e.Enter is { } enter ? new PlanMove(enter.At, enter.Preset, Duration(enter, vocabularies.Enter)) : new PlanMove(0, "stands", 0),
             e.Exit is { } exit ? new PlanMove(exit.At, exit.Preset, Duration(exit, vocabularies.Enter)) : null,
-            Text: e.Text, Role: e.Role, Font: e.Font, MaxLines: e.MaxLines, Layer: e.Layer, Bleed: e.Bleed, AttachTo: e.AttachTo, MaxWidth: e.MaxWidth))],
+            Text: e.Text is { } said ? Unbroken(said) : null, Role: e.Role, Font: e.Font, MaxLines: e.MaxLines, Layer: e.Layer, Bleed: e.Bleed, AttachTo: e.AttachTo, MaxWidth: e.MaxWidth))],
         Layout: scene.Layout);
 
     public const double HeroSide = 0.45;
@@ -148,7 +148,7 @@ public static partial class SceneCompiler
     static string Element(SceneElement e, SceneDirection plan, IReadOnlyDictionary<string, string> assets)
     {
         var role = e.Role is { } r ? $" data-role=\"{Encode(r)}\"" : "";
-        var content = e.Text is { } text ? Encode(text)
+        var content = e.Text is { } text ? Encode(Unbroken(text))
             : e.Asset is { } asset ? $"<img src=\"{Encode(assets.TryGetValue(asset, out var file) ? file : $"assets/{asset}")}\" alt=\"\">"
             : e.Graphic is { } name && plan.Graphics.TryGetValue(name, out var graphic) ? Scoped(graphic.Svg ?? "", e.Id)
             : "";
@@ -160,6 +160,9 @@ public static partial class SceneCompiler
         var ids = SvgId().Matches(svg).Select(m => m.Groups[1].Value).ToHashSet();
         return ids.Count == 0 ? svg : SvgReference().Replace(svg, m => ids.Contains(m.Groups[2].Value) ? $"{m.Groups[1].Value}{prefix}-{m.Groups[2].Value}" : m.Value);
     }
+
+    public static string Unbroken(string text) =>
+        Whole().Replace(text, m => m.Value.Replace(" ", " ").Replace("-", "-⁠"));
 
     public const double PhotoBrightness = 0.8;
 
@@ -257,6 +260,9 @@ public static partial class SceneCompiler
 
     [GeneratedRegex("""\[data-slot(?:\s*=\s*["']?([^"'\]]+)["']?)?\]""")]
     private static partial Regex Slot();
+
+    [GeneratedRegex("""(?:[\p{L}\d-]+\.)+\p{L}{2,}|\+?\d[\d ()-]{5,}\d|\d(?:[\d ]*\d)?(?: (?:тыс\.|млн|млрд))?(?: ?₽|%)""")]
+    private static partial Regex Whole();
 
     [GeneratedRegex("""([^{}]+)(\{[^{}]*\})""")]
     private static partial Regex Rule();

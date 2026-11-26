@@ -39,6 +39,17 @@ public class SceneCompilerTests(ITestOutputHelper output)
     static async Task<string> TextsAt(PlayerSession session, double seconds) =>
         string.Join(" | ", (await session.InspectAsync(seconds)).Where(t => t.Opacity > 0.5).Select(t => t.Text));
 
+    [Theory]
+    [InlineData("Восьмая заповедь · vosmaya-zapoved.ru", "Восьмая заповедь · vosmaya-⁠zapoved.ru")]
+    [InlineData("8 (800) 500-01-96", "8 (800) 500-⁠01-⁠96")]
+    [InlineData("Средняя компенсация 41 543 ₽", "Средняя компенсация 41 543 ₽")]
+    [InlineData("50–500 тыс. ₽ и 98%", "50–500 тыс. ₽ и 98%")]
+    [InlineData("Работаем по всей стране", "Работаем по всей стране")]
+    public void DomainsPhonesAndAmountsAreNotBrokenAcrossLines(string text, string unbroken)
+    {
+        Assert.Equal(unbroken, SceneCompiler.Unbroken(text));
+    }
+
     [Fact]
     public void SheetShowsEachSceneAndTheMiddleOfEachTransition()
     {

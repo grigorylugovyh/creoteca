@@ -11,6 +11,7 @@ public static class Tempo
     public const double TextFade = 0.3;
     public const double MaxRatio = 1.6;
     public const double QuietBeat = 0.3;
+    public const double FinaleHold = 2.6;
     public const double StateSeconds = 0.8;
     public const double Legible = 0.5;
     public const double PreferredHook = 2.5;
@@ -147,7 +148,8 @@ public static class Tempo
             var lead = k == 0 ? windowIn / 2 : 0;
             var hold = scene.Holds?.GetValueOrDefault(k.ToString(CultureInfo.InvariantCulture));
             var weight = said.Count > 0 ? hold == "long" ? 2 : hold == "short" ? 0.5 : 1 : hold == "long" ? 1 : 0;
-            beats.Add(new(Math.Max(QuietBeat, lead + arrive + read) + leave, weight));
+            var finale = scene.Role == "poster" && k == count - 1 ? FinaleHold : 0;
+            beats.Add(new(Math.Max(Math.Max(QuietBeat, lead + arrive + read) + leave, lead + finale), weight));
         }
         return beats;
     }

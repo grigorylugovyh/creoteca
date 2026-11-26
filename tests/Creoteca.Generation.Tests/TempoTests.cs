@@ -118,6 +118,22 @@ public class TempoTests
         Assert.Contains(timed.Errors, e => e.Contains("15 s"));
     }
 
+    [Theory]
+    [InlineData(4)]
+    [InlineData(8)]
+    [InlineData(12)]
+    [InlineData(16)]
+    [InlineData(20)]
+    public void PosterHoldsItsLastBeatForTheFinale(int words)
+    {
+        var timed = After(p => ElementNode(p, "promise-text")["text"] = string.Join(" ", Enumerable.Repeat("слово", words)));
+        if (timed.Errors.Count > 0)
+            return;
+
+        var poster = Scene(timed.Plan, "poster");
+        Assert.True(poster.Duration - poster.BeatTimes![^1] >= 2, $"{poster.Duration} s, last beat at {poster.BeatTimes[^1]} s");
+    }
+
     [Fact]
     public void HookThatDoesNotFitInThreeSecondsIsSentBack()
     {

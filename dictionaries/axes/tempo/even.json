@@ -1,5 +1,28 @@
 {
   "what": "ровный: сцены тела близки по длине, контраст создаёт характер движения",
   "when": "спокойный тон",
-  "whenNot": "нужен драйв"
+  "whenNot": "нужен драйв",
+  "params": {
+    "first": {
+      "type": "number",
+      "default": 1,
+      "description": "вес первой сцены тела в длине",
+      "min": 0.5,
+      "max": 2
+    },
+    "last": {
+      "type": "number",
+      "default": 1,
+      "description": "вес последней сцены тела",
+      "min": 0.5,
+      "max": 2
+    },
+    "peak": {
+      "type": "number",
+      "default": 1,
+      "description": "множитель сцены с peak: true",
+      "min": 0.5,
+      "max": 2
+    }
+  }
 }

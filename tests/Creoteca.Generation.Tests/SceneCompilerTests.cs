@@ -44,7 +44,7 @@ public class SceneCompilerTests(ITestOutputHelper output)
     {
         var times = SceneCompiler.Times(Plan(), Target("9x16", 15));
 
-        Assert.Equal([0.4, 1.3, 2.1, 2.5, 3.2, 4.5, 6, 6.5, 7.4, 8.8, 10.5, 11, 11.8, 13, 14.9], times);
+        Assert.Equal([0.4, 1.3, 2.1, 2.5, 3.2, 4.6, 6.1, 6.7, 7.5, 8.7, 10.3, 10.8, 11.6, 12.9, 14.9], times);
     }
 
     [Fact]
@@ -118,7 +118,7 @@ public class SceneCompilerTests(ITestOutputHelper output)
         Assert.Empty(await session.RuntimeErrorsAsync());
         var hook = await TextsAt(session, 1.5);
         var promise = await TextsAt(session, 4.5);
-        var offer = await TextsAt(session, 8.5);
+        var offer = await TextsAt(session, 10);
         var poster = await TextsAt(session, 14.5);
 
         Assert.Contains("Листья в офисе желтеют?", hook);
@@ -138,7 +138,7 @@ public class SceneCompilerTests(ITestOutputHelper output)
         Assert.Contains("data-scene=\"proof\"", compiled.Composition.Html);
         Assert.Contains("Смотрим свет, полив и почву", await TextsAt(session, 8));
         Assert.DoesNotContain("Онлайн-консультация", await TextsAt(session, 8.5));
-        Assert.Contains("Онлайн-консультация", await TextsAt(session, 23));
+        Assert.Contains("Онлайн-консультация", await TextsAt(session, 24.5));
     }
 
     [Fact]
@@ -150,7 +150,7 @@ public class SceneCompilerTests(ITestOutputHelper output)
 
         await session.SeekAsync(0.5);
         Assert.Equal("rgb(201, 164, 59)", await session.EvaluateAsync<string>(Fill));
-        await session.SeekAsync(2.4);
+        await session.SeekAsync(2.5);
         Assert.Equal("rgb(94, 158, 90)", await session.EvaluateAsync<string>(Fill));
     }
 
@@ -199,14 +199,19 @@ public class SceneCompilerTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public async Task TextsOfTwoScenesDoNotMeetInATransition()
+    public async Task TextsOfTwoScenesDoNotMeetInATransitionButTheFrameIsNeverLongWithoutText()
     {
         var compiled = await Compile("9x16", 15);
         await using var session = await Open(compiled, "9x16", 15);
 
-        foreach (var time in new[] { 2.2, 2.5, 2.8 })
-            Assert.Empty((await session.InspectAsync(time)).Where(t => t.Opacity > 0.1));
-        Assert.Contains(compiled.Notes, n => n.Contains("hook-text"));
+        var silent = 0;
+        for (var time = 1.8; time < 3.6; time += 0.1)
+        {
+            var shown = (await session.InspectAsync(time)).Where(t => t.Opacity > 0.1).Select(t => t.Text).ToList();
+            Assert.False(shown.Any(t => t.Contains("Листья")) && shown.Any(t => t.Contains("Разберём")), $"both scenes at {time:0.0} s");
+            silent = shown.Count == 0 ? silent + 1 : 0;
+            Assert.True(silent <= 4, $"no text for {silent / 10.0} s at {time:0.0} s");
+        }
     }
 
     [Theory]

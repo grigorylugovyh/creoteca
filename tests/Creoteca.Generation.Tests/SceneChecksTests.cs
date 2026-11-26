@@ -26,6 +26,47 @@ public class SceneChecksTests
 
     static JsonNode Scene(JsonNode plan, int index) => plan["scenes"]![index]!;
 
+    static JsonNode Element(JsonNode plan, string id) => plan["scenes"]!.AsArray().SelectMany(s => s!["elements"]!.AsArray()).First(e => (string)e!["id"]! == id)!;
+
+    static void AddText(JsonNode plan, int scene, string id, string text, string role = "headline", double at = 0) =>
+        Scene(plan, scene)["elements"]!.AsArray().Add(new JsonObject
+        {
+            ["id"] = id, ["what"] = "надпись", ["purpose"] = "смысл", ["text"] = text, ["role"] = role, ["font"] = "body", ["maxLines"] = 2, ["layer"] = 3,
+            ["enter"] = new JsonObject { ["preset"] = "fade", ["at"] = at },
+        });
+
+    [Fact]
+    public void ThirdTextOnScreenGoesBack() =>
+        Assert.Contains(After(p => AddText(p, 4, "offer-note", "без предоплаты", at: 1)), e => e.StartsWith("/scenes/4") && e.Contains("3 texts"));
+
+    [Fact]
+    public void TooManyWordsOnScreenGoBack() =>
+        Assert.Contains(After(p => Element(p, "offer-label")["text"] = "Онлайн-консультация с агрономом по фото ваших растений сегодня утром"), e => e.StartsWith("/scenes/4") && e.Contains("words"));
+
+    [Fact]
+    public void TextThatLeftDoesNotCount() =>
+        Assert.Empty(After(p => AddText(p, 2, "proof-more", "и пересаживаем", at: 3.6)));
+
+    [Fact]
+    public void KickerGoesBack() =>
+        Assert.Contains(After(p => Element(p, "promise-text")["role"] = "kicker"), e => e.StartsWith("/scenes/1/elements/1/role"));
+
+    [Fact]
+    public void PosterHasNoExplanations() =>
+        Assert.Contains(After(p => AddText(p, 5, "poster-note", "Подберём уход для вашего офиса", "offer")), e => e.StartsWith("/scenes/5") && e.Contains("#poster-note"));
+
+    [Fact]
+    public void PriceAndItsConditionsCountAsOneText() =>
+        Assert.Empty(After(p =>
+        {
+            AddText(p, 4, "offer-terms", "Проверка авто: первые 3 дня, далее 800 ₽ / 7 дней", "offer", 1);
+            AddText(p, 5, "poster-terms", "Проверка авто: первые 3 дня, далее 800 ₽ / 7 дней", "offer");
+        }));
+
+    [Fact]
+    public void PosterKeepsContactsBeyondTheLimit() =>
+        Assert.Empty(After(p => AddText(p, 5, "poster-phone", "8 (800) 500-01-96", "contact")));
+
     [Fact]
     public void SamplePlanPasses() => Assert.Empty(Errors(Valid()));
 

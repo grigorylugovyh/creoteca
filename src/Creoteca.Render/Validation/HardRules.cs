@@ -14,6 +14,8 @@ public static class HardRules
     public const double MinContrast = 3;
     public const double MinFont = 40;
     public const double SmallPicture = 0.05;
+    public const int MaxTextsOnScreen = 2;
+    public const int MaxWordsOnScreen = 8;
     public const double MinKickerFont = 28;
     public const double MinOfferFont = 44;
     public const double LineHeight = 1.15;

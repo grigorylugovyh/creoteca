@@ -53,13 +53,15 @@ public static partial class SceneCompiler
     public static async Task<CompiledScenes> CompileAsync(SceneDirection plan, RenderTarget target, string assetRoot, IReadOnlyDictionary<string, string> assets, Vocabularies? vocabularies = null)
     {
         vocabularies ??= Vocabularies.Default;
-        var notes = new List<string>();
-        var scenes = Separate(SceneChecks.Scenes(plan, target.Duration).ToList(), vocabularies, notes);
+        var timed = Tempo.Apply(plan, vocabularies);
+        plan = timed.Plan;
+        var notes = timed.Notes.ToList();
+        var scenes = SceneChecks.Scenes(plan, target.Duration).ToList();
         await using var session = await PlayerSession.OpenCompositionAsync(new Composition(target.Format, target.Duration, "", "", "Creative.timeline(() => {});"), assetRoot, target);
         var html = new StringBuilder();
         var css = new StringBuilder(BaseCss).Append($"#stage, .scene {{ background-color: {plan.Palette.Background}; color: {plan.Palette.Text}; }}\n");
         var js = new StringBuilder("Creative.timeline((tl, ctx) => {\n").Append(Helpers);
-        var errors = new List<string>();
+        var errors = timed.Errors.ToList();
         var laidOut = new List<PlanElement>();
         var starts = new List<double>();
         var start = 0.0;
@@ -91,7 +93,7 @@ public static partial class SceneCompiler
     public static double[] Times(SceneDirection plan, RenderTarget target, Vocabularies? vocabularies = null)
     {
         vocabularies ??= Vocabularies.Default;
-        var scenes = SceneChecks.Scenes(plan, target.Duration).ToList();
+        var scenes = SceneChecks.Scenes(Tempo.Apply(plan, vocabularies).Plan, target.Duration).ToList();
         var halves = scenes.Select((s, i) => i > 0 && s.TransitionIn is { } t ? Duration(t, vocabularies.Transitions) / 2 : 0).ToList();
         var times = new List<double>();
         var start = 0.0;
@@ -114,37 +116,6 @@ public static partial class SceneCompiler
         var compiled = await CompileAsync(plan, target, assetRoot, assets);
         await using var session = await PlayerSession.OpenCompositionAsync(compiled.Composition, assetRoot, target);
         return await session.ContactSheetAsync(Times(plan, target), columns: 4, cellWidth: target.Width >= target.Height ? 360 : 270);
-    }
-
-    const double TextFade = 0.3;
-
-    static List<DirectedScene> Separate(List<DirectedScene> scenes, Vocabularies vocabularies, List<string> notes)
-    {
-        var result = scenes.ToList();
-        for (var i = 1; i < result.Count; i++)
-        {
-            var half = (result[i].TransitionIn is { } t ? Duration(t, vocabularies.Transitions) : 0) / 2;
-            if (half <= 0)
-                continue;
-            var before = result[i - 1];
-            var leave = before.Duration - half - TextFade;
-            result[i - 1] = before with
-            {
-                Elements = [.. before.Elements.Select(e => e.Text is null || e.Exit is { } x && x.At + Duration(x, vocabularies.Enter) <= before.Duration - half ? e : Note(e with { Exit = new PresetUse("fade", Math.Max(leave, (e.Enter?.At ?? 0) + 0.1), TextFade) }, notes, $"#{e.Id} fades out by {N(before.Duration - half)} s of its scene, before the transition into {result[i].Id}"))],
-            };
-            var after = result[i];
-            result[i] = after with
-            {
-                Elements = [.. after.Elements.Select(e => e.Text is null || e.Enter is { } n && n.At >= half ? e : Note(e with { Enter = e.Enter is { } enter ? enter with { At = half } : new PresetUse("fade", half, TextFade) }, notes, $"#{e.Id} enters at {N(half)} s of its scene, after the transition from {before.Id}"))],
-            };
-        }
-        return result;
-    }
-
-    static SceneElement Note(SceneElement e, List<string> notes, string note)
-    {
-        notes.Add(note);
-        return e;
     }
 
     static CreativeDirection AsDirection(SceneDirection plan, DirectedScene scene, Vocabularies vocabularies) => new(
@@ -214,7 +185,7 @@ public static partial class SceneCompiler
                     js.Append($"  graphic({S(e.Id)}, {values.GetRawText()}, {S(e.State ?? graphic.States.Keys.First())}, {N(start)}, [{changes}]);\n");
                 }
                 if (graphic.Code is { } code)
-                    js.Append($"  {{ const sub = gsap.timeline(); ((svg, tl, ctx) => {{\n{code}\n  }})(document.querySelector({S($"[data-id=\"{e.Id}\"] svg")}), sub, ctx); tl.add(sub, {N(start)}); }}\n");
+                    js.Append($"  {{ const sub = gsap.timeline(); ((svg, tl, ctx) => {{\n{code}\n  }})(document.querySelector({S($"[data-id=\"{e.Id}\"] svg")}), sub, {{ ...ctx, beats: [{string.Join(", ", (scene.BeatTimes ?? [0]).Select(N))}] }}); tl.add(sub, {N(start)}); }}\n");
             }
         }
     }

@@ -1,0 +1,224 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Creoteca.Generation.Llm;
+using Creoteca.Generation.Stages;
+using Creoteca.Render.Dictionaries;
+using Xunit;
+
+namespace Creoteca.Generation.Tests;
+
+public class TempoTests
+{
+    static JsonNode Node(string file) => JsonNode.Parse(File.ReadAllText(Repo.Path(file)))!;
+
+    static SceneDirection Plan(JsonNode node) => JsonSerializer.Deserialize<SceneDirection>(node.ToJsonString(), JsonReply.Options)!;
+
+    static JsonNode Beats() => Node("fixtures/scene-plans/leaf-beats.json");
+
+    static TimedPlan Apply(JsonNode node) => Tempo.Apply(Plan(node), Vocabularies.Default);
+
+    static TimedPlan After(Action<JsonNode> change)
+    {
+        var node = Beats();
+        change(node);
+        return Apply(node);
+    }
+
+    static JsonNode SceneNode(JsonNode plan, string id) => plan["scenes"]!.AsArray().First(s => s!["id"]!.GetValue<string>() == id)!;
+
+    static JsonNode ElementNode(JsonNode plan, string id) => plan["scenes"]!.AsArray().SelectMany(s => s!["elements"]!.AsArray()).First(e => e!["id"]!.GetValue<string>() == id)!;
+
+    static DirectedScene Scene(SceneDirection plan, string id) => plan.Scenes.First(s => s.Id == id);
+
+    static SceneElement Element(SceneDirection plan, string id) => plan.Scenes.SelectMany(s => s.Elements).First(e => e.Id == id);
+
+    [Fact]
+    public void VersionsLastExactlyFifteenAndThirtySeconds()
+    {
+        var timed = Apply(Beats());
+
+        Assert.Empty(timed.Errors);
+        Assert.Equal(15, SceneChecks.Scenes(timed.Plan, 15).Sum(s => s.Duration), 3);
+        Assert.Equal(30, SceneChecks.Scenes(timed.Plan, 30).Sum(s => s.Duration), 3);
+        Assert.InRange(Scene(timed.Plan, "hook").Duration, 2, 3);
+    }
+
+    [Fact]
+    public void TimedPlanPassesTheChecks()
+    {
+        var plan = Apply(Beats()).Plan;
+
+        Assert.Empty(SceneChecks.Check(plan, ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8"], new HashSet<string> { "s1", "s2", "s7", "s8" }, Vocabularies.Default));
+    }
+
+    [Fact]
+    public void TextOfTheNextSceneEntersAtTheSpliceAndTheLastTextLeavesJustBefore()
+    {
+        var plan = Apply(Beats()).Plan;
+        var hook = Scene(plan, "hook");
+        var leaves = Element(plan, "hook-text").Exit!;
+
+        Assert.Equal(0, Element(plan, "promise-text").Enter!.At, 3);
+        Assert.Equal(hook.Duration - Tempo.TextFade, leaves.At, 3);
+        Assert.Equal(Tempo.TextFade, leaves.Duration!.Value, 3);
+        Assert.Null(Element(plan, "poster-site").Exit);
+    }
+
+    [Fact]
+    public void EachBeatGivesItsTextTimeToBeRead()
+    {
+        var plan = Apply(Beats()).Plan;
+        var diagnosis = Element(plan, "proof-diagnosis");
+        var guide = Element(plan, "proof-guide");
+        var entered = diagnosis.Enter!.At + Vocabularies.Default.Enter.Find("slideUp")!.Duration!.Value;
+        var fade = diagnosis.Exit!.Duration ?? Vocabularies.Default.Enter.Find("fade")!.Duration!.Value;
+
+        Assert.True(diagnosis.Exit.At - entered >= 5 / 3.0 - 0.01, $"read for {diagnosis.Exit.At - entered} s");
+        Assert.True(diagnosis.Exit.At + fade <= guide.Enter!.At + 0.001);
+    }
+
+    [Fact]
+    public void TextEntersNoLongerThanAQuickMove()
+    {
+        var timed = After(p => ElementNode(p, "offer-label")["enter"]!["duration"] = 1.3);
+
+        Assert.Equal(Tempo.TextMove, Element(timed.Plan, "offer-label").Enter!.Duration!.Value, 3);
+        Assert.Contains(timed.Notes, n => n.Contains("#offer-label"));
+    }
+
+    [Fact]
+    public void StepsAndStateChangesStartOnTheirBeats()
+    {
+        var plan = Apply(Beats()).Plan;
+        var proof = Scene(plan, "proof");
+
+        Assert.Equal(0, proof.Steps[0].Start);
+        Assert.Equal(proof.Steps[1].Start, proof.Steps[0].End);
+        Assert.Equal(proof.Duration, proof.Steps[1].End);
+        Assert.Equal(Element(plan, "proof-guide").Enter!.At, proof.Steps[1].Start, 3);
+        Assert.Equal(proof.Steps[1].Start, Element(plan, "proof-check").States![0].At, 3);
+        Assert.True(Element(plan, "hook-leaf").States![0].At > Element(plan, "hook-text").Enter!.At);
+    }
+
+    [Fact]
+    public void EffectsLastToTheEndOfTheirScene()
+    {
+        var plan = Apply(Beats()).Plan;
+        var parallax = Element(plan, "team-photo").Effects![0];
+
+        Assert.Equal(0, parallax.At);
+        Assert.Equal(Scene(plan, "team").Duration, parallax.Duration!.Value, 3);
+    }
+
+    [Fact]
+    public void TooMuchTextForFifteenSecondsIsSentBack()
+    {
+        var timed = After(p => ElementNode(p, "promise-text")["text"] = string.Join(" ", Enumerable.Repeat("слово", 40)));
+
+        Assert.Contains(timed.Errors, e => e.Contains("15 s"));
+    }
+
+    [Fact]
+    public void HookThatDoesNotFitInThreeSecondsIsSentBack()
+    {
+        var timed = After(p => ElementNode(p, "hook-text")["text"] = string.Join(" ", Enumerable.Repeat("слово", 12)));
+
+        Assert.Contains(timed.Errors, e => e.StartsWith("/scenes/0") && e.Contains("3 s"));
+    }
+
+    [Fact]
+    public void ThirtySecondVersionNeedsOnly30Scenes()
+    {
+        var timed = After(p =>
+        {
+            foreach (var scene in p["scenes"]!.AsArray())
+                scene!.AsObject().Remove("only30");
+        });
+
+        Assert.Contains(timed.Errors, e => e.Contains("only30"));
+    }
+
+    [Fact]
+    public void RisingTempoShortensBodyScenesTowardTheOffer()
+    {
+        var even = Apply(Beats()).Plan;
+        var rising = After(p => p["tempo"] = "rising").Plan;
+
+        Assert.True(Scene(rising, "promise").Duration - Scene(rising, "offer").Duration > Scene(even, "promise").Duration - Scene(even, "offer").Duration);
+    }
+
+    [Fact]
+    public void HitPauseHoldsThePeakSceneLonger()
+    {
+        var plan = After(p =>
+        {
+            p["tempo"] = "hit-pause";
+            SceneNode(p, "proof")["peak"] = true;
+        }).Plan;
+
+        Assert.True(Scene(plan, "proof").Duration > Scene(plan, "team").Duration + 1);
+    }
+
+    [Fact]
+    public void LongHoldGivesItsBeatMoreTime()
+    {
+        var normal = Apply(Beats()).Plan;
+        var held = After(p => SceneNode(p, "offer")["holds"] = new JsonObject { ["1"] = "long" }).Plan;
+
+        double Second(SceneDirection plan) => Scene(plan, "offer").Duration - Element(plan, "offer-label").Enter!.At;
+        Assert.True(Second(held) > Second(normal) + 0.05, $"{Second(held)} vs {Second(normal)}");
+    }
+
+    [Fact]
+    public void TimingTwiceGivesTheSameTimes()
+    {
+        var once = Apply(Beats()).Plan;
+        var twice = Tempo.Apply(once, Vocabularies.Default).Plan;
+
+        Assert.Equal(JsonSerializer.Serialize(once), JsonSerializer.Serialize(twice));
+    }
+
+    [Fact]
+    public void PlanInSecondsIsReadAsBeats()
+    {
+        var timed = Apply(Node("fixtures/scene-plans/leaf.json"));
+        var plan = timed.Plan;
+
+        Assert.Empty(timed.Errors);
+        Assert.Equal(15, SceneChecks.Scenes(plan, 15).Sum(s => s.Duration), 3);
+        Assert.Equal(30, SceneChecks.Scenes(plan, 30).Sum(s => s.Duration), 3);
+        Assert.Equal(1, Element(plan, "proof-guide").Enter!.Beat);
+        Assert.Equal(1, Element(plan, "proof-diagnosis").Exit!.Beat);
+        Assert.Equal(1, Element(plan, "offer-label").Enter!.Beat);
+        Assert.Equal(JsonSerializer.Serialize(plan), JsonSerializer.Serialize(Tempo.Apply(plan, Vocabularies.Default).Plan));
+    }
+
+    [Fact]
+    public void TempoProfilesKeepNeighbourScenesWithinTheRatio()
+    {
+        foreach (var variant in Vocabularies.Default.Axes["tempo"].Entries)
+        {
+            var weights = new[] { "first", "last", "peak" }.Select(k => variant.Params[k].Default.GetDouble()).ToList();
+            Assert.True(weights.Max() / weights.Min() <= Tempo.MaxRatio + 1e-9, variant.Id);
+        }
+    }
+
+    [Fact]
+    public async Task PlanInBeatsMatchesTheSchema()
+    {
+        var schema = await NJsonSchema.JsonSchema.FromJsonAsync(Schemas.Load("direction-scenes-v2").GetRawText());
+
+        Assert.Empty(schema.Validate(Beats().ToJsonString()));
+    }
+
+    [Fact]
+    public void EveryTimingErrorHasARule()
+    {
+        var source = File.ReadAllText(Repo.Path("src/Creoteca.Generation/Stages/Tempo.cs"));
+        var codes = System.Text.RegularExpressions.Regex.Matches(source, @"Fail\(""([a-z.]+)""").Select(m => m.Groups[1].Value).ToHashSet();
+
+        Assert.Equal(4, codes.Count);
+        foreach (var code in codes)
+            Assert.Single(SceneChecks.Rules, r => r.Code == code);
+    }
+}

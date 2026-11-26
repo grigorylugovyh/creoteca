@@ -211,7 +211,7 @@ public class SceneDirectionStageTests
 
     [Fact]
     public async Task SceneCheckErrorGoesBackToTheModel() =>
-        Assert.Contains("/scenes/0/duration", await FixAfter(p => p["scenes"]![0]!["duration"] = 4));
+        Assert.Contains("/scenes/0/steps/0/beat", await FixAfter(p => p["scenes"]![0]!["steps"]![0]!["beat"] = 2));
 
     [Fact]
     public async Task PosterWithoutTheLogoGoesBack() =>

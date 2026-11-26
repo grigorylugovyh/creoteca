@@ -72,7 +72,9 @@ public sealed class SceneDirectionStage(StageRunner runner, PromptRegistry promp
                 ["rules"] = HardRules.Text(Rules(target)),
                 ["schema"] = JsonSerializer.Serialize(Schemas.Load(prompt.SchemaOr("direction-scenes-v1"))),
                 ["textGuide"] = TextGuide.Text,
-                ["heroSide"] = $"{SceneCompiler.HeroSide * 100:0}% короткой стороны кадра в квадрате и {SceneCompiler.TallHeroSide * 100:0}% ширины в высоком кадре",
+                ["maxTexts"] = HardRules.MaxTextsOnScreen.ToString(),
+                ["maxWords"] = HardRules.MaxWordsOnScreen.ToString(),
+                ["heroSide"] =$"{SceneCompiler.HeroSide * 100:0}% короткой стороны кадра в квадрате и {SceneCompiler.TallHeroSide * 100:0}% ширины в высоком кадре",
                 ["axes"] = axes is null ? "не заданы: реши сам" : Directing.Describe(vocabularies, axes),
             },
             model,
@@ -93,10 +95,12 @@ public sealed class SceneDirectionStage(StageRunner runner, PromptRegistry promp
             var parsed = JsonReply.Parse<SceneDirection>(reply);
             if (parsed.Error is not null)
                 return new(null, [parsed.Error]);
-            var plan = parsed.Value!;
             var steps = script.Steps.Select(s => s.Id).ToList();
             var errors = new List<string>();
             var notes = new List<string>();
+            var timed = Tempo.Apply(parsed.Value! with { Tempo = axes?.GetValueOrDefault("tempo") ?? parsed.Value!.Tempo }, vocabularies);
+            var plan = timed.Plan;
+            errors.AddRange(timed.Errors);
             var scenes = plan.Scenes ?? [];
 
             DirectionStage.Style(plan.Metaphor, plan.Motif, plan.Motion, plan.Signature, plan.Palette, plan.Fonts, errors);
@@ -220,6 +224,7 @@ public sealed class SceneDirectionStage(StageRunner runner, PromptRegistry promp
 
     public static string ShotList(SceneDirection plan, VideoScript script)
     {
+        plan = Tempo.Apply(plan, Vocabularies.Default).Plan;
         var text = new StringBuilder($"{plan.Structure ?? "scenes"}: {plan.Signature}\n");
         text.AppendLine($"Версия 15 с: {string.Join(" → ", SceneChecks.Scenes(plan, (int)SceneChecks.ShortSeconds).Select(s => s.Id))}");
         text.AppendLine("Версия 30 с:");

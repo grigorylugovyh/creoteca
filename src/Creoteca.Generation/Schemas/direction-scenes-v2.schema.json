@@ -1,0 +1,421 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "metaphor",
+    "motif",
+    "mood",
+    "palette",
+    "fonts",
+    "motion",
+    "signature",
+    "structure",
+    "devices",
+    "graphics",
+    "scenes"
+  ],
+  "properties": {
+    "metaphor": {
+      "type": "string"
+    },
+    "motif": {
+      "type": "string"
+    },
+    "mood": {
+      "type": "string"
+    },
+    "palette": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "background",
+        "text",
+        "accent",
+        "extra"
+      ],
+      "properties": {
+        "background": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "accent": {
+          "type": "string"
+        },
+        "extra": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "fonts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "heading",
+        "body"
+      ],
+      "properties": {
+        "heading": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        },
+        "figure": {
+          "type": "string"
+        }
+      }
+    },
+    "motion": {
+      "type": "string"
+    },
+    "signature": {
+      "type": "string"
+    },
+    "structure": {
+      "enum": [
+        "scenes",
+        "one-scene"
+      ]
+    },
+    "devices": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "purpose",
+          "step"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "step": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "graphics": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "role",
+          "what",
+          "states"
+        ],
+        "properties": {
+          "role": {
+            "enum": [
+              "hero",
+              "support"
+            ]
+          },
+          "what": {
+            "type": "string"
+          },
+          "states": {
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "scenes": {
+      "type": "array",
+      "minItems": 2,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "role",
+          "steps",
+          "elements",
+          "layout"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "hook",
+              "body",
+              "poster"
+            ]
+          },
+          "only30": {
+            "type": "boolean"
+          },
+          "transitionIn": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "preset"
+            ],
+            "properties": {
+              "preset": {
+                "type": "string"
+              },
+              "ease": {
+                "type": "string"
+              },
+              "params": {
+                "type": "object"
+              },
+              "duration": {
+                "type": "number"
+              }
+            }
+          },
+          "effects": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "preset"
+              ],
+              "properties": {
+                "preset": {
+                  "type": "string"
+                },
+                "ease": {
+                  "type": "string"
+                },
+                "params": {
+                  "type": "object"
+                },
+                "beat": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "steps": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "stepId",
+                "beat",
+                "frame"
+              ],
+              "properties": {
+                "stepId": {
+                  "type": "string"
+                },
+                "frame": {
+                  "type": "string"
+                },
+                "beat": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "elements": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "what",
+                "purpose"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+                },
+                "what": {
+                  "type": "string"
+                },
+                "purpose": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "asset": {
+                  "type": "string"
+                },
+                "graphic": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string"
+                },
+                "states": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "beat",
+                      "state"
+                    ],
+                    "properties": {
+                      "beat": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "state": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                },
+                "role": {
+                  "enum": [
+                    "headline",
+                    "offer",
+                    "cta",
+                    "brand",
+                    "ticker",
+                    "kicker",
+                    "contact"
+                  ]
+                },
+                "font": {
+                  "enum": [
+                    "heading",
+                    "body",
+                    "figure"
+                  ]
+                },
+                "maxLines": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "layer": {
+                  "type": "integer"
+                },
+                "bleed": {
+                  "type": "boolean"
+                },
+                "attachTo": {
+                  "type": "string"
+                },
+                "enter": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "preset",
+                    "beat"
+                  ],
+                  "properties": {
+                    "preset": {
+                      "type": "string"
+                    },
+                    "ease": {
+                      "type": "string"
+                    },
+                    "params": {
+                      "type": "object"
+                    },
+                    "beat": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "duration": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "exit": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "preset",
+                    "beat"
+                  ],
+                  "properties": {
+                    "preset": {
+                      "type": "string"
+                    },
+                    "ease": {
+                      "type": "string"
+                    },
+                    "params": {
+                      "type": "object"
+                    },
+                    "beat": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "duration": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "effects": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "preset"
+                    ],
+                    "properties": {
+                      "preset": {
+                        "type": "string"
+                      },
+                      "ease": {
+                        "type": "string"
+                      },
+                      "params": {
+                        "type": "object"
+                      },
+                      "beat": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "layout": {
+            "type": "string"
+          },
+          "peak": {
+            "type": "boolean"
+          },
+          "holds": {
+            "type": "object",
+            "additionalProperties": {
+              "enum": [
+                "short",
+                "normal",
+                "long"
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}

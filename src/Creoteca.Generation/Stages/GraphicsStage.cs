@@ -22,6 +22,7 @@ public sealed partial class GraphicsStage(StageRunner runner, PromptRegistry pro
     public async Task<StageResult<SceneDirection>> RunAsync(SceneDirection plan, RenderTarget target, string assetRoot, IReadOnlyDictionary<string, string> assets, string model, string? sourceRunId = null, PromptTemplate? prompt = null, string? reasoningEffort = "low")
     {
         prompt ??= prompts.Latest("graphics", "default");
+        plan = Tempo.Apply(plan, Creoteca.Render.Dictionaries.Vocabularies.Default).Plan;
         var call = new StageCall(
             StageName,
             prompt,
@@ -87,9 +88,9 @@ public sealed partial class GraphicsStage(StageRunner runner, PromptRegistry pro
             foreach (var scene in plan.Scenes)
                 foreach (var e in scene.Elements.Where(e => e.Graphic == name))
                 {
-                    var changes = (e.States ?? []).Select(c => $"на {N(c.At)} с сцены → {c.State} за {N(c.Duration)} с");
+                    var changes = (e.States ?? []).Select(c => $"на такте {c.Beat ?? 0} ({N(c.At)} с сцены) → {c.State} за {N(c.Duration)} с");
                     var place = SlotRule(scene.Layout, e.Id);
-                    text.AppendLine($"- сцена {scene.Id} ({scene.Role}, {N(scene.Duration)} с), элемент {e.Id}: {e.What}; зачем — {e.Purpose}; начинает в состоянии {e.State ?? graphic.States.Keys.First()}"
+                    text.AppendLine($"- сцена {scene.Id} ({scene.Role}, {N(scene.Duration)} с, такты с {string.Join(", ", (scene.BeatTimes ?? [0]).Select(N))} с), элемент {e.Id}: {e.What}; зачем — {e.Purpose}; начинает в состоянии {e.State ?? graphic.States.Keys.First()}"
                         + (changes.Any() ? $"; {string.Join("; ", changes)}" : "")
                         + (place is null ? "" : $"; место в кадре: {place}")
                         + $"; кадр: {string.Join(" / ", scene.Steps.Select(s => s.Frame).Where(f => f is not null))}");

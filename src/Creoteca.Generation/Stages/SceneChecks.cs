@@ -6,13 +6,13 @@ using Creoteca.Render.Validation;
 
 namespace Creoteca.Generation.Stages;
 
-public sealed record PresetUse(string Preset, double At = 0, double? Duration = null, string? Ease = null, JsonElement? Params = null);
+public sealed record PresetUse(string Preset, double At = 0, double? Duration = null, string? Ease = null, JsonElement? Params = null, int? Beat = null);
 
-public sealed record StateChange(double At, string State, double Duration);
+public sealed record StateChange(double At, string State, double Duration, int? Beat = null);
 
 public sealed record GraphicSpec(string Role, string What, Dictionary<string, string> States, string? Svg = null, JsonElement? Values = null, string? Code = null);
 
-public sealed record SceneStep(string StepId, double Start, double End, string? Frame = null);
+public sealed record SceneStep(string StepId, double Start, double End, string? Frame = null, int? Beat = null);
 
 public sealed record SceneElement(
     string Id,
@@ -43,7 +43,10 @@ public sealed record DirectedScene(
     string Layout,
     bool? Only30 = null,
     PresetUse? TransitionIn = null,
-    List<PresetUse>? Effects = null);
+    List<PresetUse>? Effects = null,
+    Dictionary<string, string>? Holds = null,
+    bool? Peak = null,
+    List<double>? BeatTimes = null);
 
 public sealed record SceneDirection(
     string Metaphor,
@@ -56,7 +59,8 @@ public sealed record SceneDirection(
     List<DirectionDevice> Devices,
     Dictionary<string, GraphicSpec> Graphics,
     List<DirectedScene> Scenes,
-    string? Structure = null);
+    string? Structure = null,
+    string? Tempo = null);
 
 public static partial class SceneChecks
 {
@@ -68,17 +72,18 @@ public static partial class SceneChecks
     public static IReadOnlyList<HardRule> Rules =>
     [
         new("scenes.roles", "первая сцена — hook, последняя — poster, остальные — body; hook и poster по одной"),
-        new("scenes.hook", $"сцена hook длится от {N(DirectionStage.MinHookSeconds)} до {N(DirectionStage.MaxHookSeconds)} с"),
+        new("scenes.hook", $"сцена hook длится от {N(DirectionStage.MinHookSeconds)} до {N(DirectionStage.MaxHookSeconds)} с: её такты вместе со временем чтения её текста укладываются в {N(DirectionStage.MaxHookSeconds)} с"),
         new("scenes.only30", "only30 ставится только на сцену body целиком: hook и poster одинаковые в версиях 15 и 30 с"),
-        new("scenes.duration", $"сумма длительностей сцен без only30 — ровно {N(ShortSeconds)} с, всех сцен — ровно {N(LongSeconds)} с"),
-        new("scenes.steps", "шаги сцены идут подряд: первый start = 0, каждый следующий start = end прошлого, последний end = duration сцены; stepId — id шага сценария"),
+        new("scenes.duration", $"секунды считает код: такт длится, пока появляется и читается его текст (число слов / {N(TextGuide.WordsPerSecond)} в секунду, не меньше {N(TextGuide.MinSeconds)} с); сцены без only30 укладываются в {N(ShortSeconds)} с, сцены only30 — ещё в {N(LongSeconds - ShortSeconds)} с; немного больше текста код вместит, ускорив чтение не больше чем на {N((1 - Tempo.MaxSqueeze) * 100)} %, а если текста больше, сокращай слова или такты"),
+        new("scenes.steps", "шаги сцены идут подряд по тактам: первый шаг начинается на такте 0, каждый следующий — на более позднем такте; stepId — id шага сценария"),
         new("scenes.script", "каждый шаг сценария есть в какой-то сцене; шаг версии 15 с — в сцене без only30"),
         new("scenes.ids", "id элемента уникален во всём плане: элементы не переходят из сцены в сцену, в другой сцене — свой элемент со своим id"),
         new("scenes.element", "элемент — ровно одно из трёх: text, asset (фото с сайта) или graphic (графика из graphics)"),
-        new("scenes.time", "время элемента — от 0 до duration своей сцены; exit.at позже enter.at; смены состояний графики — по порядку и внутри сцены"),
+        new("scenes.time", "exit.beat позже enter.beat; смены состояний графики — по порядку тактов"),
         new("scenes.preset", "enter и exit — пресеты словаря входов, effects — словаря эффектов, transitionIn — словаря переходов, только тех, что работают между сценами; параметры — только описанные, в их диапазоне; у первой сцены transitionIn нет"),
         new("scenes.graphic", "graphic — ключ из graphics; state и states[].state — имена его состояний"),
         new("graphics.count", $"в graphics ровно одна графика role hero — главный предмет — и до {MaxSupportGraphics} role support"),
+        new("scenes.text", $"в hook и сценах body одновременно видно не больше {HardRules.MaxTextsOnScreen} надписей и не больше {HardRules.MaxWordsOnScreen} слов: фигура с подписью — уже две надписи, а цена с её условиями (role offer, с цифрами) — одна надпись, и её слова не считаются; мысль, которой не хватает места, ставь на следующий такт, а не третьей надписью; на poster кроме контактов, цены и её условий одна надпись (оффер или бренд), без пояснений; надзаголовок kicker не используется"),
         new("scenes.layer", "слои кадра (.canvas, .safe, шаги) только раскладывают элементы: фон, цвет, обводки, тени и фильтры пиши правилом [data-slot] у элемента; фон кадра — цвет палитры, фото bleed или графика"),
     ];
 
@@ -123,6 +128,7 @@ public static partial class SceneChecks
                 if (!rule.Groups[1].Value.Contains("[data-slot") && Painted().Match(rule.Groups[2].Value) is { Success: true } paint)
                     errors.Add(Fail("scenes.layer", $"{path}/layout: \"{rule.Groups[1].Value.Trim()}\" sets {paint.Groups[1].Value}, but the layers of the frame are not drawn in the video, only elements are; give the color, background or border to an element with a [data-slot] rule, a background of the frame is the palette color, a bleed photo or a graphic"));
             CheckSteps(scene, path, scriptSteps, shortSteps, errors);
+            CheckText(scene, path, errors);
             for (var k = 0; k < (scene.Elements ?? []).Count; k++)
                 CheckElement(scene, scene.Elements![k], $"{path}/elements/{k}", graphics, vocabularies, errors);
         }
@@ -171,6 +177,35 @@ public static partial class SceneChecks
                 errors.Add(Fail("scenes.script", $"{path}/steps/{j}/stepId: {step.StepId} is in the 15 s version, so its scene cannot be only30"));
         }
     }
+
+    static void CheckText(DirectedScene scene, string path, List<string> errors)
+    {
+        var elements = scene.Elements ?? [];
+        var texts = elements.Where(e => !string.IsNullOrWhiteSpace(e.Text)).ToList();
+        foreach (var e in texts.Where(e => e.Role == "kicker"))
+            errors.Add(Fail("scenes.text", $"{path}/elements/{elements.IndexOf(e)}/role: #{e.Id} is a kicker; a small label above the text is not used, make it the main text of its beat or drop it"));
+        if (scene.Role == "poster")
+        {
+            var said = texts.Where(e => e.Role != "contact").ToList();
+            if (said.Count(e => !Price(e)) > 1)
+                errors.Add(Fail("scenes.text", $"{path}: the poster shows {string.Join(", ", said.Select(e => $"#{e.Id} \"{e.Text}\""))} besides contacts; keep one text besides the price and its conditions (the offer or the brand), no explanations"));
+            return;
+        }
+        foreach (var e in texts)
+        {
+            var at = (e.Enter?.At ?? 0) + 0.01;
+            var shown = texts.Where(x => (x.Enter?.At ?? 0) <= at && at < (x.Exit?.At ?? double.MaxValue)).ToList();
+            var count = shown.Count(x => !Price(x)) + (shown.Any(Price) ? 1 : 0);
+            var words = shown.Where(x => !Price(x)).Sum(x => QualityRules.Words(x.Text));
+            if (count > HardRules.MaxTextsOnScreen || words > HardRules.MaxWordsOnScreen)
+            {
+                errors.Add(Fail("scenes.text", $"{path}: when #{e.Id} enters, {count} texts and {words} words are on screen ({string.Join(", ", shown.Select(x => $"#{x.Id}"))}); keep at most {HardRules.MaxTextsOnScreen} texts and {HardRules.MaxWordsOnScreen} words at once: let a text leave first or move a thought to the next beat"));
+                return;
+            }
+        }
+    }
+
+    static bool Price(SceneElement e) => e.Role == "offer" && e.Text!.Any(char.IsDigit);
 
     static void CheckElement(DirectedScene scene, SceneElement e, string path, Dictionary<string, GraphicSpec> graphics, Vocabularies vocabularies, List<string> errors)
     {

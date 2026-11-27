@@ -1,0 +1,108 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "concepts"
+  ],
+  "properties": {
+    "concepts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "title",
+          "approach",
+          "whyItWorks",
+          "format",
+          "hero",
+          "hooks",
+          "visuals"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "approach": {
+            "type": "string"
+          },
+          "whyItWorks": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string"
+          },
+          "hero": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "object",
+              "states"
+            ],
+            "properties": {
+              "object": {
+                "type": "string"
+              },
+              "states": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "hooks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "text",
+                "style",
+                "scene"
+              ],
+              "properties": {
+                "text": {
+                  "type": "string"
+                },
+                "style": {
+                  "type": "string",
+                  "enum": [
+                    "situation",
+                    "product"
+                  ]
+                },
+                "scene": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "visuals": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "n",
+                "visual"
+              ],
+              "properties": {
+                "n": {
+                  "type": "integer"
+                },
+                "visual": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

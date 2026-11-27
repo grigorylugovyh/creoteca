@@ -182,6 +182,24 @@ public class TempoTests
     }
 
     [Fact]
+    public void AVideoOnlyFor15SecondsNeedsNoOnly30Scenes()
+    {
+        var node = Beats();
+        var scenes = node["scenes"]!.AsArray();
+        foreach (var scene in scenes.Where(s => s!["only30"]?.GetValue<bool>() == true).ToList())
+            scenes.Remove(scene);
+        node["only15"] = true;
+
+        var timed = Apply(node);
+        var steps = timed.Plan.Scenes.SelectMany(s => s.Steps).Select(s => s.StepId).ToList();
+
+        Assert.Empty(timed.Errors);
+        Assert.Equal(15, timed.Plan.Scenes.Sum(s => s.Duration), 2);
+        Assert.DoesNotContain(SceneChecks.Check(timed.Plan, steps, steps.ToHashSet(), Vocabularies.Default), e => e.Contains("scenes.duration") || e.Contains("30 s"));
+        Assert.Equal([15], SceneChecks.Durations(timed.Plan));
+    }
+
+    [Fact]
     public void RisingTempoShortensBodyScenesTowardTheOffer()
     {
         var even = Apply(Beats()).Plan;

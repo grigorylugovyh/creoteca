@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Creoteca.Generation.Ingest;
@@ -8,7 +9,7 @@ namespace Creoteca.Generation.Stages;
 
 public sealed record BriefProduct(string Name, string Description);
 
-public sealed record BriefOffer(string Text, decimal? Price, string? Currency, string? Terms = null);
+public sealed record BriefOffer(string Text, decimal? Price, string? Currency, string? Terms = null, string? Line = null);
 
 public sealed record Avatar(string Who, string Situation, string MainPain, List<string> Hooks, string? HookStyle = null);
 
@@ -20,6 +21,8 @@ public sealed record BriefLead(string Benefit, string Proof, string Awareness);
 
 public sealed record BriefStrength(string Fact, int Level);
 
+public sealed record BriefArgument(string Line, string Source, string Kind, int Level, string? Id = null);
+
 public sealed record BriefContacts(string? Site, List<string> Phones, List<string> Emails, List<string> Socials)
 {
     [System.Text.Json.Serialization.JsonIgnore]
@@ -27,9 +30,15 @@ public sealed record BriefContacts(string? Site, List<string> Phones, List<strin
 
     public static BriefContacts From(SiteFacts facts) => new(
         Uri.TryCreate(facts.Url, UriKind.Absolute, out var url) && url.Scheme.StartsWith("http") ? (url.Host.StartsWith("www.") ? url.Host[4..] : url.Host) : null,
-        [.. facts.Contacts.Where(c => !c.Contains('@') && c.Count(char.IsDigit) >= 7)],
-        [.. facts.Contacts.Where(c => c.Contains('@'))],
+        [.. facts.Contacts.Select(Unlabeled).Where(c => Phone.IsMatch(c) && c.Count(char.IsDigit) >= 7)],
+        [.. facts.Contacts.Select(c => Email.Match(c)).Where(m => m.Success).Select(m => m.Value)],
         [.. facts.Socials ?? []]);
+
+    static readonly System.Text.RegularExpressions.Regex Phone = new(@"^\+?[0-9][0-9 ()\-‐–]*[0-9]$");
+
+    static readonly System.Text.RegularExpressions.Regex Email = new(@"[^\s@:]+@[^\s@]+\.[^\s@]+");
+
+    static string Unlabeled(string contact) => contact[(contact.IndexOf(':') + 1)..].Trim();
 }
 
 public sealed record Brief(
@@ -53,7 +62,8 @@ public sealed record Brief(
     List<BriefGap>? Missing = null,
     BriefLead? Lead = null,
     List<BriefStrength>? Strengths = null,
-    BriefContacts? Contacts = null)
+    BriefContacts? Contacts = null,
+    List<BriefArgument>? Arguments = null)
 {
     public bool IsV2 => Avatar is not null || Product is not null || CallToAction is not null;
 
@@ -68,7 +78,9 @@ public sealed record HeroObject(string Object, List<string> States);
 
 public sealed record HookScene(string Text, string Style, string Scene);
 
-public sealed record Concept(string Id, string Title, string Approach, string Hook, string Structure, string WhyItWorks, string? HookText = null, string? PainVisual = null, List<ConceptLine>? Lines = null, HeroObject? Hero = null, string? Format = null, List<HookScene>? Hooks = null);
+public sealed record Concept(string Id, string Title, string Approach, string Hook, string Structure, string WhyItWorks, string? HookText = null, string? PainVisual = null, List<ConceptLine>? Lines = null, HeroObject? Hero = null, string? Format = null, List<HookScene>? Hooks = null, List<SlotVisual>? Visuals = null);
+
+public sealed record SlotVisual(int N, string Visual);
 
 public sealed record ConceptSet(List<Concept> Concepts);
 
@@ -125,6 +137,9 @@ public sealed partial class BriefStage(StageRunner runner, PromptRegistry prompt
     public const string StageName = "Brief";
 
     public const int MaxButtonText = 25;
+    public const int MaxArgumentWords = 8;
+
+    static int Words(string text) => text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Count(w => w.Any(char.IsLetterOrDigit));
     const int MinUnderstoodHooks = 2;
     const int MaxSourceText = 12_000;
 
@@ -141,6 +156,8 @@ public sealed partial class BriefStage(StageRunner runner, PromptRegistry prompt
                 ["facts"] = factsText,
                 ["source"] = source.Length > MaxSourceText ? source[..MaxSourceText] : source,
                 ["segment"] = Segment(facts, segment) is { } chosen ? JsonSerializer.Serialize(chosen, PromptJson.Options) : "не выбран: выбери один сегмент сам",
+                ["kinds"] = string.Join("\n", AdFormats.Kinds.Select(k => $"  - {k.Key} — {k.Value}")),
+                ["maxWords"] = MaxArgumentWords.ToString(),
             },
             model,
             new { sourceRun = sourceRunId, facts },
@@ -151,7 +168,7 @@ public sealed partial class BriefStage(StageRunner runner, PromptRegistry prompt
         {
             var check = Check(reply, facts, factsText, source);
             if (check.Value is not null)
-                check = check with { Value = check.Value with { Contacts = BriefContacts.From(facts) } };
+                check = check with { Value = check.Value with { Contacts = BriefContacts.From(facts), Arguments = check.Value.Arguments?.Select((a, i) => a with { Id = $"arg-{i + 1}" }).ToList() } };
             if (check.Errors.Count > 0 || check.Value?.Lead is null)
                 return check;
             var failures = await new HookTest(runner, prompts).FailuresAsync(check.Value, model);
@@ -205,9 +222,10 @@ public sealed partial class BriefStage(StageRunner runner, PromptRegistry prompt
     }
 
     static List<(string Path, ScriptStep Step)> Claims(Brief brief) =>
-        [.. new[] { ("/mainOffer/text", "offer", brief.MainOffer?.Text) }
+        [.. new[] { ("/mainOffer/text", "offer", brief.MainOffer?.Text), ("/mainOffer/line", "offer-line", brief.MainOffer?.Line) }
             .Concat((brief.Avatar?.Hooks ?? []).Select((h, i) => ($"/avatar/hooks/{i}", $"hook-{i + 1}", (string?)h)))
             .Concat((brief.Benefits ?? []).Select((b, i) => ($"/benefits/{i}", $"benefit-{i + 1}", (string?)b)))
+            .Concat((brief.Arguments ?? []).Select((a, i) => ($"/arguments/{i}/line", $"argument-{i + 1}", (string?)a.Line)))
             .Where(x => !string.IsNullOrWhiteSpace(x.Item3))
             .Select(x => (x.Item1, new ScriptStep(x.Item2, "claim", x.Item3!, "", [], null, 0, "")))];
 
@@ -272,6 +290,34 @@ public sealed partial class BriefStage(StageRunner runner, PromptRegistry prompt
             if (!haystack.Contains(Verbatim.Normalize(strengths[i].Fact ?? "")))
                 errors.Add($"/strengths/{i}/fact: \"{strengths[i].Fact}\" is not in the site text or user materials word for word; copy the phrase exactly or remove it");
         }
+        var arguments = brief.Arguments ?? [];
+        if (brief.MainOffer?.Line is { } offerLine)
+        {
+            if (string.IsNullOrWhiteSpace(offerLine) || Words(offerLine) > MaxArgumentWords)
+                errors.Add($"/mainOffer/line: \"{offerLine}\" has {Words(offerLine)} words; the offer on screen is one short line of at most {MaxArgumentWords} words");
+            else if (arguments.Any(a => Verbatim.Normalize(a.Line ?? "") == Verbatim.Normalize(offerLine)))
+                errors.Add($"/mainOffer/line: \"{offerLine}\" repeats an argument; the offer says what to do or get now, the arguments prove it");
+            FactCheck.Check(offerLine, "/mainOffer/line", facts, errors);
+        }
+        var lines = new HashSet<string>();
+        for (var i = 0; i < arguments.Count; i++)
+        {
+            var a = arguments[i];
+            var path = $"/arguments/{i}";
+            if (string.IsNullOrWhiteSpace(a.Line))
+                errors.Add($"{path}/line: must not be empty");
+            else if (Words(a.Line) > MaxArgumentWords)
+                errors.Add($"{path}/line: \"{a.Line}\" has {Words(a.Line)} words; a screen line keeps one thought in at most {MaxArgumentWords} words");
+            else if (!lines.Add(Verbatim.Normalize(a.Line)))
+                errors.Add($"{path}/line: \"{a.Line}\" repeats another argument; one argument is one thought, merge them");
+            FactCheck.Check(a.Line, $"{path}/line", facts, errors);
+            if (string.IsNullOrWhiteSpace(a.Source) || !haystack.Contains(Verbatim.Normalize(a.Source)))
+                errors.Add($"{path}/source: \"{a.Source}\" is not in the site text or user materials word for word; copy the phrase the argument rests on exactly");
+            if (!AdFormats.Kinds.ContainsKey(a.Kind ?? ""))
+                errors.Add($"{path}/kind: \"{a.Kind}\" is not one of: {string.Join(", ", AdFormats.Kinds.Keys)}");
+            if (a.Level is < 1 or > 3)
+                errors.Add($"{path}/level: {a.Level} is not a level, use 1 (what the viewer gets), 2 (how fast or how little effort) or 3 (how reliable the company is)");
+        }
         return errors;
     }
 
@@ -329,6 +375,8 @@ public sealed class ConceptsStage(StageRunner runner, PromptRegistry prompts)
     public async Task<StageResult<ConceptSet>> RunAsync(SiteFacts facts, Brief brief, string sourceRunId, string model, PromptTemplate? prompt = null, string? judgeModel = null)
     {
         prompt ??= prompts.Latest("concepts", "default");
+        var timelines = brief.Arguments is { Count: > 0 } ? Timeline.BuildAll(brief, AdFormats.Default) : null;
+        var fitting = timelines?.Where(t => t.Fits15).ToList();
         var call = new StageCall(
             StageName,
             prompt,
@@ -336,7 +384,8 @@ public sealed class ConceptsStage(StageRunner runner, PromptRegistry prompts)
             {
                 ["brief"] = JsonSerializer.Serialize(brief, PromptJson.Options),
                 ["facts"] = FactCheck.FactsText(facts),
-                ["formats"] = prompts.Latest("shared", "formats").Body,
+                ["formats"] = fitting is null ? prompts.Latest("shared", "formats").Body : AdFormats.Catalog(AdFormats.Default, fitting.Select(t => t.Format)),
+                ["timelines"] = timelines is null ? "" : Timelines(timelines),
             },
             model,
             new { sourceRun = sourceRunId, brief, facts },
@@ -348,6 +397,8 @@ public sealed class ConceptsStage(StageRunner runner, PromptRegistry prompts)
         return await runner.RunAsync(call, async (_, reply) =>
         {
             var check = Check(reply, factsText, brief, formats);
+            if (check.Value is not null && fitting is not null)
+                check = check with { Errors = [.. check.Errors, .. TimelineErrors(check.Value.Concepts ?? [], fitting)] };
             if (check.Errors.Count > 0)
                 return check;
             var claims = Claims(check.Value!.Concepts);
@@ -366,6 +417,48 @@ public sealed class ConceptsStage(StageRunner runner, PromptRegistry prompts)
 
     public const int ShortSeconds = 15;
 
+    public static string Timelines(IReadOnlyList<FormatTimeline> timelines)
+    {
+        var text = new StringBuilder();
+        foreach (var t in timelines)
+        {
+            if (!t.Fits15)
+            {
+                text.AppendLine($"{t.Format}: не подходит — {t.Unfit ?? $"нет доводов для {string.Join(", ", t.Missing15.Select(m => $"«{m}»"))}"}");
+                continue;
+            }
+            text.AppendLine($"### {t.Format} — {(t.Fits30 ? "15 и 30 с" : $"только 15 с: нет доводов для {string.Join(", ", t.Missing30.Select(m => $"«{m}»"))}")}");
+            foreach (var (slot, n) in Timeline.Numbered(t).Select((s, i) => (s, i + 1)))
+                text.AppendLine(slot.Slot.Role switch
+                {
+                    "hook" => $"{n}. хук — сцена-хук, строку хука даёшь ты",
+                    "offer" => $"{n}. оффер «{slot.Line}» и бренд",
+                    _ => $"{n}. «{slot.Line}» — {slot.Slot.What}{(slot.Slot.Only30 ? " (только 30 с)" : "")}",
+                });
+        }
+        return text.ToString().TrimEnd();
+    }
+
+    static IEnumerable<string> TimelineErrors(List<Concept> concepts, List<FormatTimeline> fitting)
+    {
+        for (var i = 0; i < concepts.Count; i++)
+        {
+            var c = concepts[i];
+            var timeline = fitting.FirstOrDefault(t => t.Format == c.Format);
+            if (timeline is null)
+            {
+                yield return $"/concepts/{i}/format: \"{c.Format}\" does not fit this brief, use one of: {string.Join(", ", fitting.Select(t => t.Format))}";
+                continue;
+            }
+            if (fitting.Count >= Count && concepts.Take(i).Any(o => o.Format == c.Format))
+                yield return $"/concepts/{i}/format: \"{c.Format}\" is used by another idea; three ideas take three different formats";
+            var expected = Enumerable.Range(1, Timeline.Numbered(timeline).Count).ToList();
+            var given = (c.Visuals ?? []).Where(v => !string.IsNullOrWhiteSpace(v.Visual)).Select(v => v.N).Order().ToList();
+            if (!given.SequenceEqual(expected))
+                yield return $"/concepts/{i}/visuals: give one visual for every numbered line of the {c.Format} timeline, n from 1 to {expected.Count}; missing: {string.Join(", ", expected.Except(given))}{(given.Except(expected).Any() ? $", unknown: {string.Join(", ", given.Except(expected))}" : "")}";
+        }
+    }
+
     static StageCheck<ConceptSet> Check(string reply, string facts, Brief brief, IReadOnlyDictionary<string, string> formats)
     {
         var parsed = JsonReply.Parse<ConceptSet>(reply);
@@ -383,13 +476,13 @@ public sealed class ConceptsStage(StageRunner runner, PromptRegistry prompts)
             for (var j = 0; j < i; j++)
                 if (concepts[i].Id == concepts[j].Id)
                     errors.Add($"/concepts/{i}/id: repeats concept {j}");
-            if (string.IsNullOrWhiteSpace(concepts[i].Hook))
+            if (concepts[i].Visuals is null && string.IsNullOrWhiteSpace(concepts[i].Hook))
                 errors.Add($"/concepts/{i}/hook: must not be empty");
             if (concepts[i].Format is { } format && !formats.ContainsKey(format))
                 errors.Add($"/concepts/{i}/format: \"{format}\" is not in the format library, use one of: {string.Join(", ", formats.Keys)}");
             if (concepts[i].Hooks is { } hooks && hooks.Count != HookCount)
                 errors.Add($"/concepts/{i}/hooks: give {HookCount} hook scenes, got {hooks.Count}");
-            if (concepts[i].Lines is { Count: < 4 or > 9 } few)
+            if (concepts[i].Visuals is null && concepts[i].Lines is { Count: < 4 or > 9 } few)
                 errors.Add($"/concepts/{i}/lines: give 4–9 screen lines, got {few.Count}");
             else if (concepts[i].Lines is { } lines)
                 CheckLines(lines, $"/concepts/{i}", facts, brief, errors);
@@ -419,6 +512,31 @@ public sealed partial class ScriptStage(StageRunner runner, PromptRegistry promp
     public const string StageName = "Script";
     public const int MaxScreenText = 90;
     static readonly string[] Goals = ["hook", "benefit", "pain", "solution", "ease", "proof", "offer", "cta"];
+
+    public static (VideoScript Script, Concept Concept) FromTimeline(Brief brief, Concept concept, FormatTimeline timeline, int hook = 0)
+    {
+        var chosen = concept.Hooks is { Count: > 0 } hooks ? hooks[Math.Clamp(hook, 0, hooks.Count - 1)] : null;
+        var visuals = (concept.Visuals ?? []).ToDictionary(v => v.N, v => v.Visual);
+        var slots = Timeline.Numbered(timeline);
+        var steps = slots.Select((slot, i) =>
+        {
+            var n = i + 1;
+            var visual = visuals.GetValueOrDefault(n, "");
+            var (goal, text) = slot.Slot.Role switch
+            {
+                "hook" => ("hook", chosen?.Text ?? slot.Line!),
+                "offer" => ("offer", slot.Line!),
+                _ => (slot.Argument?.Kind switch { "result" => "benefit", "ease" => "ease", "how" => "solution", _ => "proof" }, slot.Line!),
+            };
+            if (slot.Slot.Role == "hook" && chosen is not null)
+                visual = $"{visual} Сцена-хук: {chosen.Scene}".Trim();
+            var seconds = slot.Slot.Role == "hook" ? DirectionStage.MinHookSeconds : QualityRules.BeatSeconds(QualityRules.Words(text));
+            return new ScriptStep($"step-{n}", goal, text, visual, [], null, seconds, "");
+        }).ToList();
+        var lines = steps.Select((s, i) => new ConceptLine(s.ScreenText, !slots[i].Slot.Only30)).ToList();
+        var script = new VideoScript(concept.Id, steps, concept.Approach, concept.Title, null, new ScriptOffer(brief.MainOffer?.Line ?? brief.MainOffer?.Text ?? "", brief.MainOffer?.Price), concept.WhyItWorks);
+        return (script, concept with { Lines = lines, HookText = chosen?.Text });
+    }
 
     public async Task<StageResult<VideoScript>> RunAsync(SiteFacts facts, Brief brief, Concept concept, int targetDuration, string sourceRunId, string model, PromptTemplate? prompt = null, string? wishes = null, string? judgeModel = null)
     {

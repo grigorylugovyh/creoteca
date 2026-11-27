@@ -102,6 +102,7 @@ public sealed partial class GraphicsStage(StageRunner runner, PromptRegistry pro
 
     public static async Task<List<string>> BreakageAsync(SceneDirection plan, RenderTarget target, string assetRoot, IReadOnlyDictionary<string, string> assets)
     {
+        target = target with { Duration = SceneChecks.Durations(plan).Max() };
         var compiled = await SceneCompiler.CompileAsync(plan, target, assetRoot, assets);
         await using var session = await PlayerSession.OpenCompositionAsync(compiled.Composition, assetRoot, target);
         var errors = await CompositionLinter.LintAsync(session, compiled.Composition);

@@ -4,6 +4,9 @@ namespace Creoteca.Generation.Tests;
 
 sealed class FakeChatClient(params string[] replies) : IChatClient
 {
+    public const string ProviderError = "!provider-error";
+    public const string Broken = "!broken";
+
     readonly Queue<string> replies = new(replies);
 
     public List<(List<ChatMessage> Messages, ChatOptions? Options)> Calls { get; } = [];
@@ -14,6 +17,10 @@ sealed class FakeChatClient(params string[] replies) : IChatClient
     {
         Calls.Add((messages.ToList(), options));
         var text = replies.Dequeue();
+        if (text == ProviderError)
+            throw new ArgumentOutOfRangeException("value", "error", "Unknown ChatFinishReason value.");
+        if (text == Broken)
+            throw new InvalidOperationException("broken");
         return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, text))
         {
             ModelId = options?.ModelId,

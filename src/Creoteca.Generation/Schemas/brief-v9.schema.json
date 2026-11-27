@@ -1,0 +1,232 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "product",
+    "mainOffer",
+    "avatar",
+    "callToAction",
+    "benefits",
+    "facts",
+    "missing",
+    "tone",
+    "avoid",
+    "lead",
+    "arguments"
+  ],
+  "properties": {
+    "product": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "description"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        }
+      }
+    },
+    "mainOffer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "text",
+        "price",
+        "currency",
+        "terms",
+        "line"
+      ],
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "price": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "currency": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "terms": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "line": {
+          "type": "string"
+        }
+      }
+    },
+    "avatar": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "who",
+        "situation",
+        "mainPain",
+        "hooks",
+        "hookStyle"
+      ],
+      "properties": {
+        "who": {
+          "type": "string"
+        },
+        "situation": {
+          "type": "string"
+        },
+        "mainPain": {
+          "type": "string"
+        },
+        "hooks": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "hookStyle": {
+          "type": "string",
+          "enum": [
+            "situation",
+            "product"
+          ]
+        }
+      }
+    },
+    "callToAction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action",
+        "buttonText",
+        "required"
+      ],
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "buttonText": {
+          "type": "string"
+        },
+        "required": {
+          "type": "boolean"
+        }
+      }
+    },
+    "benefits": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "facts": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "missing": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "gap",
+          "recommendation"
+        ],
+        "properties": {
+          "gap": {
+            "type": "string"
+          },
+          "recommendation": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "tone": {
+      "type": "string"
+    },
+    "avoid": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "lead": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "benefit",
+        "proof",
+        "awareness"
+      ],
+      "properties": {
+        "benefit": {
+          "type": "string"
+        },
+        "proof": {
+          "type": "string"
+        },
+        "awareness": {
+          "type": "string",
+          "enum": [
+            "aware",
+            "unaware"
+          ]
+        }
+      }
+    },
+    "arguments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "line",
+          "source",
+          "kind",
+          "level"
+        ],
+        "properties": {
+          "line": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "result",
+              "ease",
+              "trust",
+              "how",
+              "product",
+              "review",
+              "price"
+            ]
+          },
+          "level": {
+            "type": "integer",
+            "enum": [
+              1,
+              2,
+              3
+            ]
+          }
+        }
+      }
+    }
+  }
+}

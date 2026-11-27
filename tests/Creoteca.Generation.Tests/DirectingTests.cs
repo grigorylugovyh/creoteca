@@ -28,6 +28,15 @@ public class DirectingTests
     public void SeedsSpreadOverTheVariants() =>
         Assert.True(Enumerable.Range(0, 40).Select(seed => Directing.Choose(All, seed, [])["opening"]).Distinct().Count() > 1);
 
+    [Theory]
+    [InlineData("opening")]
+    [InlineData("finale")]
+    public void EveryOpeningAndFinaleKeepsTheHeroInTheFrame(string axis)
+    {
+        foreach (var variant in All.Axes[axis].Entries)
+            Assert.Contains("главный предмет", variant.What, StringComparison.OrdinalIgnoreCase);
+    }
+
     [Fact]
     public void FinaleAroundThePriceNeedsAPrice()
     {

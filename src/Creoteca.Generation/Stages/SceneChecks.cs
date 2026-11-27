@@ -61,7 +61,8 @@ public sealed record SceneDirection(
     List<DirectedScene> Scenes,
     string? Structure = null,
     string? Tempo = null,
-    string? Camera = null);
+    string? Camera = null,
+    bool? Only15 = null);
 
 public static partial class SceneChecks
 {
@@ -87,6 +88,8 @@ public static partial class SceneChecks
         new("scenes.text", $"в hook и сценах body одновременно видно не больше {HardRules.MaxTextsOnScreen} надписей и не больше {HardRules.MaxWordsOnScreen} слов: фигура с подписью — уже две надписи, а цена с её условиями (role offer, с цифрами) — одна надпись, и её слова не считаются; мысль, которой не хватает места, ставь на следующий такт, а не третьей надписью; на poster кроме контактов, цены и её условий одна надпись (оффер или бренд), без пояснений; надзаголовок kicker не используется"),
         new("scenes.layer", "слои кадра (.canvas, .safe, шаги) только раскладывают элементы: фон, цвет, обводки, тени и фильтры пиши правилом [data-slot] у элемента; фон кадра — цвет палитры, фото bleed или графика"),
     ];
+
+    public static IReadOnlyList<int> Durations(SceneDirection plan) => plan.Only15 == true ? [(int)ShortSeconds] : [(int)ShortSeconds, (int)LongSeconds];
 
     public static IEnumerable<DirectedScene> Scenes(SceneDirection plan, int duration) =>
         (plan.Scenes ?? []).Where(s => duration > ShortSeconds || s.Only30 != true);
@@ -140,9 +143,9 @@ public static partial class SceneChecks
                 if (!seen.Add(scenes[i].Elements![k].Id ?? ""))
                     errors.Add(Fail("scenes.ids", $"/scenes/{i}/elements/{k}/id: \"{scenes[i].Elements![k].Id}\" is already used; elements do not cross scenes, give this one its own id"));
 
-        foreach (var duration in new[] { ShortSeconds, LongSeconds })
+        foreach (var duration in Durations(plan))
         {
-            var sum = Scenes(plan, (int)duration).Sum(s => s.Duration);
+            var sum = Scenes(plan, duration).Sum(s => s.Duration);
             if (Math.Abs(sum - duration) > Tolerance)
                 errors.Add(Fail("scenes.duration", $"/scenes: the {N(duration)} s version {(duration == ShortSeconds ? "(scenes without only30) " : "(all scenes) ")}lasts {N(sum)} s; make it exactly {N(duration)} s"));
         }

@@ -45,6 +45,8 @@ public sealed class SceneDirectionStage(StageRunner runner, PromptRegistry promp
         var devices = Devices(vocabularies);
         var between = vocabularies.Transitions.Entries.Where(e => e.Script is not null).Select(e => e.Id).ToList();
         var logo = facts.Assets.FirstOrDefault(a => a.Id == facts.LogoAssetId);
+        var only15 = script.Steps.All(s => shortSteps.Contains(s.Id));
+        var longest = only15 ? SceneChecks.ShortSeconds : SceneChecks.LongSeconds;
         var call = new StageCall(
             StageName,
             prompt,
@@ -55,7 +57,10 @@ public sealed class SceneDirectionStage(StageRunner runner, PromptRegistry promp
                 ["script"] = JsonSerializer.Serialize(script, PromptJson.Options),
                 ["steps"] = string.Join("\n", script.Steps.Select(s => $"- {s.Id}: {s.ScreenText} — {(shortSteps.Contains(s.Id) ? "входит в 15 с" : "только в 30 с")}")),
                 ["palette"] = $"фон {facts.Colors.Background}, текст {facts.Colors.Text}, акцент {facts.Colors.Accent}",
-                ["timing"] = DirectionStage.Timing(script, SceneChecks.LongSeconds),
+                ["timing"] = DirectionStage.Timing(script, longest),
+                ["versions"] = only15
+                    ? $"Ролик только на {N(SceneChecks.ShortSeconds)} с: на сайте нет доводов для версии на {N(SceneChecks.LongSeconds)} с. Сцен only30 нет, все сцены вместе — ровно {N(SceneChecks.ShortSeconds)} с."
+                    : $"Один план даёт две версии: {N(SceneChecks.ShortSeconds)} с — сцены без only30, {N(SceneChecks.LongSeconds)} с — все сцены. Шаги «только в 30 с» стоят в сценах body с only30.",
                 ["fonts"] = string.Join(", ", DirectionStage.Fonts),
                 ["devices"] = devices.Catalog(),
                 ["maxDevices"] = DirectionStage.MaxDevices.ToString(),
@@ -101,7 +106,7 @@ public sealed class SceneDirectionStage(StageRunner runner, PromptRegistry promp
             var steps = script.Steps.Select(s => s.Id).ToList();
             var errors = new List<string>();
             var notes = new List<string>();
-            var timed = Tempo.Apply(parsed.Value! with { Tempo = axes?.GetValueOrDefault("tempo") ?? parsed.Value!.Tempo, Camera = axes?.GetValueOrDefault("camera") ?? parsed.Value!.Camera }, vocabularies);
+            var timed = Tempo.Apply(parsed.Value! with { Tempo = axes?.GetValueOrDefault("tempo") ?? parsed.Value!.Tempo, Camera = axes?.GetValueOrDefault("camera") ?? parsed.Value!.Camera, Only15 = only15 ? true : null }, vocabularies);
             var plan = timed.Plan;
             errors.AddRange(timed.Errors);
             var scenes = plan.Scenes ?? [];
@@ -153,7 +158,7 @@ public sealed class SceneDirectionStage(StageRunner runner, PromptRegistry promp
                 plan = plan with { Scenes = [.. plan.Scenes.Select(s => s with { Elements = [.. s.Elements.Select(e => e.Asset == logo.Id ? e with { MaxWidth = DirectionStage.MaxLogoScale * logo.Width } : e)] })] };
             var project = Path.Combine(directory, Project);
             var assets = CopyAssets(plan, project);
-            foreach (var format in DirectionStage.Formats(target).Select(f => f with { Duration = (int)SceneChecks.LongSeconds }))
+            foreach (var format in DirectionStage.Formats(target).Select(f => f with { Duration = (int)longest }))
             {
                 var compiled = await SceneCompiler.CompileAsync(plan, format, project, assets, vocabularies);
                 errors.AddRange(compiled.Errors.Concat(LogoErrors(plan, compiled.Elements)).Select(e => $"[{format.Format}] {e}"));
@@ -250,7 +255,7 @@ public sealed class SceneDirectionStage(StageRunner runner, PromptRegistry promp
         plan = Tempo.Apply(plan, Vocabularies.Default).Plan;
         var text = new StringBuilder($"{plan.Structure ?? "scenes"}: {plan.Signature}\n");
         text.AppendLine($"Версия 15 с: {string.Join(" → ", SceneChecks.Scenes(plan, (int)SceneChecks.ShortSeconds).Select(s => s.Id))}");
-        text.AppendLine("Версия 30 с:");
+        text.AppendLine(plan.Only15 == true ? "Версии 30 с нет: на сайте нет доводов сверх 15 с. Сцены:" : "Версия 30 с:");
         var start = 0.0;
         foreach (var scene in plan.Scenes)
         {

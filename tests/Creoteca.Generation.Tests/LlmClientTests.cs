@@ -33,6 +33,30 @@ public class LlmClientTests
     }
 
     [Fact]
+    public async Task ProviderErrorIsRetriedAndOtherErrorsAreNot()
+    {
+        var chat = new FakeChatClient(FakeChatClient.ProviderError, FakeChatClient.ProviderError, "Лист зеленеет", FakeChatClient.Broken);
+        var client = new LlmClient(chat, Catalog) { RetryDelay = TimeSpan.Zero };
+
+        var reply = await client.CompleteAsync([new ChatMessage(ChatRole.User, "?")], "anthropic/claude-sonnet-5.5", null, 0);
+
+        Assert.Equal("Лист зеленеет", reply.Text);
+        Assert.Equal(3, chat.Calls.Count);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => client.CompleteAsync([new ChatMessage(ChatRole.User, "?")], "anthropic/claude-sonnet-5.5", null, 0));
+        Assert.Equal(4, chat.Calls.Count);
+    }
+
+    [Fact]
+    public async Task ProviderErrorThatRepeatsIsReported()
+    {
+        var chat = new FakeChatClient(Enumerable.Repeat(FakeChatClient.ProviderError, LlmClient.Attempts).ToArray());
+        var client = new LlmClient(chat, Catalog) { RetryDelay = TimeSpan.Zero };
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.CompleteAsync([new ChatMessage(ChatRole.User, "?")], "anthropic/claude-sonnet-5.5", null, 0));
+        Assert.Equal(LlmClient.Attempts, chat.Calls.Count);
+    }
+
+    [Fact]
     public async Task ReplyIsStreamedAndCostComesFromTheLastChunk()
     {
         var reply = await new LlmClient(new StreamOnlyChat(), Catalog).CompleteAsync([new ChatMessage(ChatRole.User, "?")], "anthropic/claude-sonnet-5.5", null, 0);

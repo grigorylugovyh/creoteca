@@ -53,6 +53,8 @@ public static partial class SceneCompiler
     public static async Task<CompiledScenes> CompileAsync(SceneDirection plan, RenderTarget target, string assetRoot, IReadOnlyDictionary<string, string> assets, Vocabularies? vocabularies = null)
     {
         vocabularies ??= Vocabularies.Default;
+        if (plan.Only15 == true && target.Duration > SceneChecks.ShortSeconds)
+            throw new InvalidOperationException($"the video is made for {SceneChecks.ShortSeconds} s only: the site gives nothing for a {target.Duration} s version");
         var timed = Tempo.Apply(plan, vocabularies);
         plan = timed.Plan;
         var notes = timed.Notes.ToList();

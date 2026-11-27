@@ -1,0 +1,86 @@
+{
+  "name": "Три причины",
+  "what": "три причины выбрать продукт, по одной на сцену, от сильной к слабой",
+  "when": "у продукта несколько сильных фактов одного веса: цена, срок, гарантия, ассортимент",
+  "whenNot": "у продукта одна главная выгода — тогда три причины размывают её",
+  "hookScene": "продукт и обещание «3 причины», первая цифра уже видна",
+  "hero": "продукт, рядом с которым появляются метки причин",
+  "photo": "продукт с сайта в каждой сцене, разный ракурс или фрагмент",
+  "slots": [
+    {
+      "role": "hook"
+    },
+    {
+      "role": "body",
+      "what": "причина 1",
+      "takes": [
+        "result",
+        "ease",
+        "trust",
+        "review",
+        "price",
+        "product"
+      ]
+    },
+    {
+      "role": "body",
+      "what": "пример к причине 1",
+      "takes": [
+        "result",
+        "review",
+        "product",
+        "how"
+      ],
+      "only30": true
+    },
+    {
+      "role": "body",
+      "what": "причина 2",
+      "takes": [
+        "result",
+        "ease",
+        "trust",
+        "review",
+        "price",
+        "product"
+      ]
+    },
+    {
+      "role": "body",
+      "what": "пример к причине 2",
+      "takes": [
+        "result",
+        "review",
+        "product",
+        "how"
+      ],
+      "only30": true
+    },
+    {
+      "role": "body",
+      "what": "причина 3",
+      "takes": [
+        "result",
+        "ease",
+        "trust",
+        "review",
+        "price",
+        "product"
+      ]
+    },
+    {
+      "role": "body",
+      "what": "пример к причине 3",
+      "takes": [
+        "result",
+        "review",
+        "product",
+        "how"
+      ],
+      "only30": true
+    },
+    {
+      "role": "offer"
+    }
+  ]
+}

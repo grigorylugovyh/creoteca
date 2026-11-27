@@ -102,6 +102,8 @@ public class SceneDirectionStageTests
         Assert.Contains("crossfade", prompt);
         Assert.DoesNotContain("speed-streak", prompt);
         Assert.DoesNotContain("numberCountUp", prompt);
+        Assert.Contains("Главный предмет в итоговом состоянии", prompt);
+        Assert.Contains("предмет в кадре с первого кадра", prompt);
         Assert.Contains("главный предмет — от 45% короткой стороны кадра в квадрате и 60% ширины в высоком кадре", prompt);
         Assert.DoesNotContain("{{", prompt);
     }
@@ -122,7 +124,7 @@ public class SceneDirectionStageTests
     [Fact]
     public async Task NoTextCountsUpThroughNumbersThatAreNotOnTheSite()
     {
-        var chat = new FakeChatClient(Changed(p => Element(p, "team-report")["enter"] = JsonNode.Parse("""{ "preset": "numberCountUp", "beat": 0 }""")));
+        var chat = new FakeChatClient(Changed(p => Element(p, "team-report")["enter"] = JsonNode.Parse("""{ "preset": "numberCountUp", "at": 4.1 }""")));
         var (stage, runs) = Create(chat);
 
         var result = await Run(stage);

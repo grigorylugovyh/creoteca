@@ -28,6 +28,8 @@ return args.FirstOrDefault() switch
     "graphics" when args.Length >= 2 => await Graphics(config, args[1], Option(args, "--model"), Option(args, "--reasoning") ?? "low", Option(args, "--platform") ?? "vk"),
     "sheet" when args.Length >= 2 => await Sheet(args[1], Option(args, "--platform") ?? "vk", Option(args, "--format"), Option(args, "--strip"), Option(args, "--crop")),
     "models" => await Models(config),
+    "timeline" when args.Length >= 2 => TimelineCommand(args[1]),
+    "script" when args.Length >= 2 && CodeScript(args[1], Option(args, "--concept")) is { } concept => ScriptFromTimeline(args[1], concept, int.Parse(Option(args, "--hook") ?? "1") - 1),
     "plan" when args.Length >= 2 => await Plan(args[1], Option(args, "--platform"), Option(args, "--format")),
     "lint-corpus" => await LintCorpusCommand(Option(args, "--since")),
     "attempts" => Attempts(Option(args, "--since")),
@@ -41,6 +43,36 @@ static string Scores(string name, string runId, ArtReview? review) =>
     review is null
         ? $"{name} {runId}: failed"
         : $"{name} {runId}: {review.Overall:0.0} (harmony {review.Harmony.Score}, flow {review.Flow.Score}, devices {review.Devices.Score}, composition {review.Composition.Score}, readability {review.Readability.Score}, density {review.Density?.Score}, distinctness {review.Distinctness?.Score}, tone {review.Tone?.Score}, signature {review.Signature?.Status})" + string.Concat(review.Fixes.Select(f => $"\n  {f.Target}: {f.Problem} → {f.Fix}"));
+
+static Concept? CodeScript(string conceptsRun, string? conceptArg)
+{
+    var runs = new RunStore(Path.Combine(WorkspaceRoot(), "runs"));
+    var concept = runs.LoadOutput<ConceptSet>(conceptsRun).Concepts[int.Parse(conceptArg ?? "1") - 1];
+    return concept.Visuals is null ? null : concept;
+}
+
+static int ScriptFromTimeline(string conceptsRun, Concept concept, int hook)
+{
+    var runs = new RunStore(Path.Combine(WorkspaceRoot(), "runs"));
+    var brief = runs.LoadInput<Brief>(conceptsRun, "brief");
+    var timeline = Timeline.Build(brief, AdFormats.Default.Single(f => f.Id == concept.Format));
+    var (script, lined) = ScriptStage.FromTimeline(brief, concept, timeline, hook);
+    var duration = timeline.Fits30 ? 2 * AdFormats.ShortSeconds : AdFormats.ShortSeconds;
+    var run = runs.Start(ScriptStage.StageName, "timeline", 0, "code", 0, new { sourceRun = conceptsRun, facts = runs.LoadInput<SiteFacts>(conceptsRun, "facts"), brief, concept = lined, targetDuration = duration, hook });
+    run.Complete(true, script);
+    Console.WriteLine($"run {run.Record.RunId}: ok, без модели, {concept.Format}, {(timeline.Fits30 ? "15 и 30 с" : $"только 15 с — нет доводов для {string.Join(", ", timeline.Missing30.Select(m => $"«{m}»"))}")}");
+    foreach (var (step, line) in script.Steps.Zip(lined.Lines!))
+        Console.WriteLine($"  {step.Id} {step.Goal}{(line.Short ? "" : " (только 30 с)")}: {step.ScreenText} — {step.VisualIdea}");
+    return 0;
+}
+
+static int TimelineCommand(string briefRun)
+{
+    var runs = new RunStore(Path.Combine(WorkspaceRoot(), "runs"));
+    var brief = runs.LoadOutput<Brief>(briefRun);
+    Console.WriteLine(Timeline.Report(brief, Timeline.BuildAll(brief, AdFormats.Default)));
+    return 0;
+}
 
 static int Attempts(string? since)
 {
@@ -165,6 +197,12 @@ static async Task<int> Creative(IConfiguration config, string[] args, string sta
         {
             var facts = runs.LoadInput<SiteFacts>(sourceRun, "facts");
             var r = await new ConceptsStage(runner, prompts).RunAsync(facts, runs.LoadOutput<Brief>(sourceRun), sourceRun, model ?? stageModels[ConceptsStage.StageName], judgeModel: stageModels.GetValueOrDefault(ClaimCheck.StageName));
+            var brief = runs.LoadOutput<Brief>(sourceRun);
+            if (brief.Arguments is { Count: > 0 })
+                Console.WriteLine(Timeline.Report(brief, Timeline.BuildAll(brief, AdFormats.Default)));
+            foreach (var (c, i) in (r.Value?.Concepts ?? []).Select((c, i) => (c, i)))
+                if (brief.Arguments is { Count: > 0 } && AdFormats.Default.FirstOrDefault(f => f.Id == c.Format) is { } format && Timeline.Build(brief, format) is var t)
+                    Console.WriteLine($"concept {i + 1} «{c.Title}», {c.Format}: {(t.Fits30 ? "15 и 30 с" : $"только 15 с — нет доводов для {string.Join(", ", t.Missing30.Select(m => $"«{m}»"))}")}");
             result = (r.Success, r.RunId, r.Cost, r.Errors, r.Value);
             break;
         }
@@ -356,15 +394,16 @@ static int Usage()
     Console.Error.WriteLine("  creoteca render <document.json> <output-dir> [music-dir]");
     Console.Error.WriteLine("  creoteca render <composition.json> <output-dir> [platform]");
     Console.Error.WriteLine("  creoteca render <scenes.json> <output-dir> [platform] [--format 1x1] [--duration 15]");
-    Console.Error.WriteLine("  creoteca scenes <script-run> [--platform vk] [--wishes text] [--model id] [--reasoning none|low|high|default] [--plan scene-direction-run] [--seed n] [--review] [--render]");
+    Console.Error.WriteLine("  creoteca scenes <script-run> [--platform vk] [--wishes text] [--model id] [--reasoning none|low|high|default] [--plan scene-direction-run] [--seed n] [--like scene-direction-run] [--review] [--render]");
     Console.Error.WriteLine("  creoteca blind <out-dir> <sheet.png>... [--seed n]");
     Console.Error.WriteLine("  creoteca graphics <scenes.json> [--model id] [--reasoning none|low|high|default] [--platform vk]");
     Console.Error.WriteLine("  creoteca sheet <composition.json> [--platform vk] [--format 9x16] [--strip 2:3] [--crop x,y,w,h]");
     Console.Error.WriteLine("  creoteca models");
     Console.Error.WriteLine("  creoteca ingest <url | snapshot-dir> [--materials file] [--model id]");
     Console.Error.WriteLine("  creoteca brief <ingest-run> [--segment segment-N] [--model id]");
+    Console.Error.WriteLine("  creoteca timeline <brief-run>");
     Console.Error.WriteLine("  creoteca concepts <brief-run> [--model id]");
-    Console.Error.WriteLine("  creoteca script <concepts-run> [--concept 1..3] [--duration 15] [--wishes text] [--model id]");
+    Console.Error.WriteLine("  creoteca script <concepts-run> [--concept 1..3] [--hook 1..3] [--duration 15] [--wishes text] [--model id]");
     Console.Error.WriteLine("  creoteca scene-plan <script-run> [--platforms yandex-direct,vk] [--formats 1x1,9x16] [--duration 15,30] [--model id]");
     Console.Error.WriteLine("  creoteca review <script-run> [--model id]");
     Console.Error.WriteLine("  creoteca illustrate <scene-plan-run> [--model id]");
@@ -452,8 +491,9 @@ static async Task<int> Scenes(IConfiguration config, string[] args, string scrip
     }
     else
     {
-        var seed = int.Parse(Option(args, "--seed") ?? Random.Shared.Next().ToString());
-        var axes = Directing.Choose(Creoteca.Render.Dictionaries.Vocabularies.Default, seed, Directing.Recent(runs), runs.LoadInput<Brief>(scriptRun, "brief").MainOffer?.Price is null ? null : new HashSet<string> { Directing.Price });
+        var like = Option(args, "--like");
+        var seed = like is not null ? runs.LoadInput<int>(like, "seed") : int.Parse(Option(args, "--seed") ?? Random.Shared.Next().ToString());
+        var axes = like is not null ? runs.LoadInput<Dictionary<string, string>>(like, "axes") : Directing.Choose(Creoteca.Render.Dictionaries.Vocabularies.Default, seed, Directing.Recent(runs), runs.LoadInput<Brief>(scriptRun, "brief").MainOffer?.Price is null ? null : new HashSet<string> { Directing.Price });
         Console.WriteLine($"seed {seed}: {string.Join(", ", axes.Select(a => $"{a.Key} {a.Value}"))}");
         var direction = await new SceneDirectionStage(runner, prompts).RunAsync(
             facts, runs.LoadInput<Brief>(scriptRun, "brief"), script, SceneDirectionStage.ShortSteps(concept, script), target, scriptRun,
@@ -469,6 +509,7 @@ static async Task<int> Scenes(IConfiguration config, string[] args, string scrip
     }
     var project = Path.Combine(runs.Root, planRun, SceneDirectionStage.Project);
     Console.WriteLine(SceneDirectionStage.ShotList(planned.Plan, script));
+    target = target with { Duration = SceneChecks.Durations(planned.Plan).Max() };
 
     var graphics = await new GraphicsStage(runner, prompts).RunAsync(planned.Plan, target, project, planned.Assets, stageModels[GraphicsStage.StageName], planRun);
     cost += graphics.Cost;
@@ -501,9 +542,11 @@ static async Task<int> Scenes(IConfiguration config, string[] args, string scrip
     }
 
     var scenesPath = Path.Combine(project, SceneProject.FileName);
+    if (args.Contains("--render") && scenes.Plan.Only15 == true)
+        Console.WriteLine($"{SceneChecks.LongSeconds} с: не собран, на сайте нет доводов сверх {SceneChecks.ShortSeconds} с");
     if (args.Contains("--render"))
         foreach (var format in DirectionStage.Formats(target))
-            foreach (var duration in new[] { 15, 30 })
+            foreach (var duration in SceneChecks.Durations(scenes.Plan))
                 if (await RenderScenes(scenesPath, Path.Combine(project, "out"), platform, format.Format, duration) != 0)
                     return 3;
     Console.WriteLine($"saved {scenesPath}, cost {cost}");
@@ -539,6 +582,11 @@ static async Task<int> RenderScenes(string projectArg, string outputArg, string 
     var path = Path.GetFullPath(projectArg);
     var project = Path.GetDirectoryName(path)!;
     var scenes = SceneProject.Load(path);
+    if (!SceneChecks.Durations(scenes.Plan).Contains(duration))
+    {
+        Console.Error.WriteLine($"{duration} с: не собран, ролик только на {SceneChecks.Durations(scenes.Plan).Max()} с — на сайте нет доводов для более длинной версии");
+        return 5;
+    }
     var target = RenderTargets.Resolve(new Creoteca.Render.Model.Targets([platform], [format], [duration]), PlatformProfiles.Default).Targets.Single();
     var compiled = await SceneCompiler.CompileAsync(scenes.Plan, target, project, scenes.Assets);
     foreach (var error in compiled.Errors)

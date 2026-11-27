@@ -76,6 +76,17 @@ public class CreativeStagesTests
     static Concept ParsedConcept => JsonReply.Parse<ConceptSet>(Concepts(3)).Value!.Concepts[1];
 
     [Fact]
+    public void AnAddressIsNotAPhoneAndLabelsAreDropped()
+    {
+        var facts = Facts with { Contacts = ["Адрес: 129 626, г. Москва, проспект Мира, д. 102, стр. 31, помещение 5Н/3", "Email: hr@hd-school.ru", "Телефон: 8 (800) 500-01-96", "TELEGRAM"] };
+
+        var contacts = BriefContacts.From(facts);
+
+        Assert.Equal(["8 (800) 500-01-96"], contacts.Phones);
+        Assert.Equal(["hr@hd-school.ru"], contacts.Emails);
+    }
+
+    [Fact]
     public async Task BriefIsBuiltFromFacts()
     {
         var chat = new FakeChatClient(ValidBrief);
@@ -262,6 +273,58 @@ public class CreativeStagesTests
     static string RankedBrief(string proof, string firstFact = "Растения, которые не нужно спасать") => BriefV2.Replace("\"tone\":",
         "\"lead\": { \"benefit\": \"Растение приживётся, или заменим\", \"proof\": \"" + proof + "\", \"awareness\": \"aware\" }, " +
         "\"strengths\": [ { \"fact\": \"Гарантия 30 дней\", \"level\": 3 }, { \"fact\": \"" + firstFact + "\", \"level\": 1 } ], \"tone\":");
+
+    static string ArguedBrief(string arguments) => BriefV2.Replace("\"tone\":", "\"arguments\": " + arguments + ", \"tone\":");
+
+    const string GoodArguments = """
+        [ { "line": "Доставка за 2 часа", "source": "Доставка за 2 часа", "kind": "ease", "level": 2 },
+          { "line": "Гарантия 30 дней", "source": "Гарантия 30 дней", "kind": "trust", "level": 3 },
+          { "line": "Подберём растение под подоконник", "source": "Подбор растения под подоконник", "kind": "result", "level": 1 } ]
+        """;
+
+    [Fact]
+    public async Task BriefArgumentsAreOneThoughtEachShortBackedAndNumbered()
+    {
+        var broken = ArguedBrief("""
+            [ { "line": "Гарантия 30 дней", "source": "Гарантия 30 дней", "kind": "trust", "level": 3 },
+              { "line": "Доставим любое растение к вам домой всего за 2 часа", "source": "Доставка за 2 часа", "kind": "ease", "level": 2 },
+              { "line": "Привезём за час", "source": "Привезём за час", "kind": "magic", "level": 2 },
+              { "line": "Гарантия 30 дней!", "source": "Гарантия 30 дней", "kind": "trust", "level": 4 } ]
+            """);
+        var chat = new FakeChatClient(broken, ArguedBrief(GoodArguments));
+
+        var result = await new BriefStage(Runner(chat), Prompts).RunAsync(Facts, "run-ingest", Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Contains("how — как это работает", chat.Calls[0].Messages[0].Text);
+        var fix = chat.Calls[1].Messages[2].Text!;
+        Assert.Contains("/arguments/1/line", fix);
+        Assert.Contains("/arguments/2/source", fix);
+        Assert.Contains("/arguments/2/kind", fix);
+        Assert.Contains("/arguments/3/line", fix);
+        Assert.Contains("/arguments/3/level", fix);
+        Assert.DoesNotContain("/arguments/0", fix);
+        Assert.Equal(["arg-1", "arg-2", "arg-3"], result.Value!.Arguments!.Select(a => a.Id));
+    }
+
+    [Fact]
+    public async Task OfferHasAShortScreenLineThatRepeatsNoArgument()
+    {
+        var offer = "\"mainOffer\": { \"text\": \"Подберём растение под ваш подоконник с гарантией 30 дней\", \"price\": null, \"currency\": null";
+        var broken = ArguedBrief(GoodArguments).Replace(offer, offer + ", \"line\": \"Гарантия 30 дней\"");
+        var tooLong = ArguedBrief(GoodArguments).Replace(offer, offer + ", \"line\": \"Подберём растение под ваш подоконник с гарантией на целых 30 дней\"");
+        var good = ArguedBrief(GoodArguments).Replace(offer, offer + ", \"line\": \"Подбор растения под подоконник\"");
+        var chat = new FakeChatClient(broken, tooLong, good);
+
+        var result = await new BriefStage(Runner(chat), Prompts).RunAsync(Facts, "run-ingest", Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Contains("/mainOffer/line", chat.Calls[1].Messages[2].Text);
+        Assert.Contains("repeats", chat.Calls[1].Messages[2].Text);
+        Assert.Contains("/mainOffer/line", chat.Calls[2].Messages[4].Text);
+        Assert.Equal("Подбор растения под подоконник", result.Value!.MainOffer!.Line);
+        Assert.Equal("Подбор растения под подоконник", Timeline.Build(result.Value, AdFormats.Default[0]).Slots[^1].Line);
+    }
 
     [Fact]
     public async Task RankedFactsAreVerbatimAndLevelled()
@@ -555,6 +618,72 @@ public class CreativeStagesTests
         Assert.Equal(fits, chat.Calls.Count == 1);
         if (!fits)
             Assert.Contains("Доставка за 2 часа", chat.Calls[1].Messages[2].Text);
+    }
+
+    const string ShortLines = """[{"text":"Растения погибают?","short":true},{"text":"Подберём растение под ваш подоконник","short":true},{"text":"Гарантия 30 дней","short":true},{"text":"Подобрать растение","short":true}]""";
+
+    static Brief TimelineBrief => ParsedBriefV2 with
+    {
+        MainOffer = new("Подберём растение под ваш подоконник", null, null, Line: "Подбор растения под подоконник"),
+        Avatar = ParsedBriefV2.Avatar! with { HookStyle = "product" },
+        Arguments = [.. new (string Line, string Kind, int Level)[]
+        {
+            ("Растение приживётся за 2 недели", "result", 1), ("Подбор под ваш свет", "result", 1), ("Растения без ухода", "result", 1),
+            ("Доставка за 2 часа", "ease", 2), ("Пересадка за 30 минут", "ease", 2), ("Гарантия 30 дней", "trust", 3), ("500 клиентов", "trust", 3),
+            ("Смотрим свет и полив", "how", 2), ("Подбираем горшок", "how", 2), ("50 видов растений", "product", 2), ("Горшок в комплекте", "product", 2),
+        }.Select((a, i) => new BriefArgument(a.Line, a.Line, a.Kind, a.Level, $"arg-{i + 1}"))],
+    };
+
+    static string TimelineConcepts(params (string Format, int Drop)[] ideas) => "{\"concepts\":[" + string.Join(",", ideas.Select((idea, i) =>
+    {
+        var format = AdFormats.Default.Single(f => f.Id == idea.Format);
+        var timeline = Timeline.Build(TimelineBrief, format);
+        var count = timeline.Unfit is null ? Timeline.Numbered(timeline).Count : 3;
+        var visuals = string.Join(",", Enumerable.Range(1, count - idea.Drop).Select(n => $$"""{"n":{{n}},"visual":"кадр {{n}}"}"""));
+        return $$"""{"id":"concept-{{i + 1}}","title":"Идея {{i + 1}}","approach":"Подход","whyItWorks":"Потому что","format":"{{idea.Format}}","hero":{"object":"лист фикуса","states":["жёлтый","зелёный"]},"hooks":[{"text":"Гарантия 30 дней","style":"product","scene":"лист зеленеет"},{"text":"Доставка за 2 часа","style":"product","scene":"горшок въезжает"},{"text":"Подбор растения под подоконник","style":"product","scene":"подоконник светлеет"}],"visuals":[{{visuals}}]}""";
+    })) + "]}";
+
+    [Fact]
+    public void ScriptIsBuiltByCodeFromTheTimelineAndTheIdea()
+    {
+        var concept = JsonReply.Parse<ConceptSet>(TimelineConcepts(("three-reasons", 0))).Value!.Concepts[0];
+        var timeline = Timeline.Build(TimelineBrief, AdFormats.Default.Single(f => f.Id == "three-reasons"));
+
+        var (script, lined) = ScriptStage.FromTimeline(TimelineBrief, concept, timeline, hook: 2);
+
+        var slots = Timeline.Numbered(timeline);
+        Assert.Equal(slots.Count, script.Steps.Count);
+        Assert.Equal("Подбор растения под подоконник", script.Steps[0].ScreenText);
+        Assert.Equal("hook", script.Steps[0].Goal);
+        Assert.Contains("кадр 1", script.Steps[0].VisualIdea);
+        Assert.Contains("подоконник светлеет", script.Steps[0].VisualIdea);
+        Assert.Equal(slots[1].Line, script.Steps[1].ScreenText);
+        Assert.Equal("кадр 2", script.Steps[1].VisualIdea);
+        Assert.Equal("Подбор растения под подоконник", script.Steps[^1].ScreenText);
+        Assert.Equal("offer", script.Steps[^1].Goal);
+        Assert.Equal(slots.Where(s => !s.Slot.Only30).Count(), lined.Lines!.Count(l => l.Short));
+        Assert.Equal(slots.Select((s, i) => (s, i)).Where(x => !x.s.Slot.Only30).Select(x => script.Steps[x.i].Id).ToHashSet(), SceneDirectionStage.ShortSteps(lined, script));
+    }
+
+    [Fact]
+    public async Task ConceptsBuildIdeasOverTheTimelinesOfFormatsThatFit()
+    {
+        var chat = new FakeChatClient(
+            TimelineConcepts(("price-reveal", 0), ("three-reasons", 1), ("demo", 0)),
+            TimelineConcepts(("before-after", 0), ("three-reasons", 0), ("demo", 0)));
+
+        var result = await new ConceptsStage(Runner(chat), Prompts).RunAsync(Facts, TimelineBrief, "run-brief", Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        var prompt = chat.Calls[0].Messages[0].Text!;
+        Assert.Contains("### three-reasons", prompt);
+        Assert.Contains("price-reveal: не подходит — у оффера нет цены", prompt);
+        Assert.Contains("2. «", prompt);
+        var fix = chat.Calls[1].Messages[2].Text!;
+        Assert.Contains("/concepts/0/format", fix);
+        Assert.Contains("/concepts/1/visuals", fix);
+        Assert.DoesNotContain("/concepts/2", fix);
+        Assert.Equal("before-after", result.Value!.Concepts[0].Format);
     }
 
     [Fact]

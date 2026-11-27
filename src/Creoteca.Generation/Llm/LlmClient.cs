@@ -12,6 +12,10 @@ public sealed class LlmClient(IChatClient chat, ModelCatalog catalog)
 {
     public ModelCatalog Catalog { get; } = catalog;
 
+    public const int Attempts = 3;
+
+    public TimeSpan RetryDelay { get; init; } = TimeSpan.FromSeconds(10);
+
     public async Task<LlmReply> CompleteAsync(IList<ChatMessage> messages, string model, JsonElement? schema, double temperature, bool jsonMode = false, int? maxOutputTokens = null, string? reasoningEffort = null)
     {
         var options = new ChatOptions
@@ -23,10 +27,23 @@ public sealed class LlmClient(IChatClient chat, ModelCatalog catalog)
             ResponseFormat = schema is { } s ? ChatResponseFormat.ForJsonSchema(s, "response") : jsonMode ? ChatResponseFormat.Json : null,
         };
 
-        var stopwatch = Stopwatch.StartNew();
+        var stopwatch = new Stopwatch();
         var updates = new List<ChatResponseUpdate>();
-        await foreach (var update in chat.GetStreamingResponseAsync(messages, options))
-            updates.Add(update);
+        for (var attempt = 1; ; attempt++)
+        {
+            stopwatch.Restart();
+            updates.Clear();
+            try
+            {
+                await foreach (var update in chat.GetStreamingResponseAsync(messages, options))
+                    updates.Add(update);
+                break;
+            }
+            catch (Exception e) when (attempt < Attempts && Transient(e))
+            {
+                await Task.Delay(RetryDelay * attempt);
+            }
+        }
         stopwatch.Stop();
         var response = updates.ToChatResponse();
 
@@ -42,6 +59,14 @@ public sealed class LlmClient(IChatClient chat, ModelCatalog catalog)
             providerCost is null ? "computed" : "provider",
             response.FinishReason == ChatFinishReason.Length);
     }
+
+    static bool Transient(Exception e) => e switch
+    {
+        ArgumentOutOfRangeException a => a.Message.Contains("ChatFinishReason"),
+        System.ClientModel.ClientResultException r => r.Status is 0 or 408 or 429 or >= 500,
+        HttpRequestException or IOException => true,
+        _ => false,
+    };
 
     static decimal? ProviderCost(object? raw)
     {

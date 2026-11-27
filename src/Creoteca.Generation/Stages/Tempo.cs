@@ -186,7 +186,10 @@ public static class Tempo
         var shortScenes = Enumerable.Range(0, scenes.Count).Where(i => scenes[i].Role != "hook" && scenes[i].Only30 != true).ToList();
         var longScenes = Enumerable.Range(0, scenes.Count).Where(i => scenes[i].Only30 == true).ToList();
         Fill(shortScenes, SceneChecks.ShortSeconds - hooks, $"the {N(SceneChecks.ShortSeconds)} s version");
-        if (longScenes.Count == 0)
+        if (plan.Only15 == true)
+            foreach (var i in longScenes)
+                errors.Add(Fail("scenes.only30", $"/scenes/{i}/only30: the video is made for 15 s only, there is no 30 s version; remove the scene or its only30"));
+        else if (longScenes.Count == 0)
             errors.Add(Fail("scenes.duration", $"/scenes: no body scene is only30, so the {N(SceneChecks.LongSeconds)} s version would repeat the {N(SceneChecks.ShortSeconds)} s one; mark the body scenes that make up the other {N(SceneChecks.LongSeconds - SceneChecks.ShortSeconds)} s with only30"));
         else
             Fill(longScenes, SceneChecks.LongSeconds - SceneChecks.ShortSeconds, $"the only30 scenes of the {N(SceneChecks.LongSeconds)} s version");
@@ -290,7 +293,7 @@ public static class Tempo
     static IEnumerable<string> Ratios(SceneDirection plan)
     {
         var said = new HashSet<string>();
-        foreach (var version in new[] { (int)SceneChecks.ShortSeconds, (int)SceneChecks.LongSeconds })
+        foreach (var version in SceneChecks.Durations(plan))
         {
             var scenes = SceneChecks.Scenes(plan, version).ToList();
             for (var i = 1; i < scenes.Count; i++)

@@ -453,7 +453,7 @@ static async Task<int> Scenes(IConfiguration config, string[] args, string scrip
     else
     {
         var seed = int.Parse(Option(args, "--seed") ?? Random.Shared.Next().ToString());
-        var axes = Directing.Choose(Creoteca.Render.Dictionaries.Vocabularies.Default, seed, Directing.Recent(runs));
+        var axes = Directing.Choose(Creoteca.Render.Dictionaries.Vocabularies.Default, seed, Directing.Recent(runs), runs.LoadInput<Brief>(scriptRun, "brief").MainOffer?.Price is null ? null : new HashSet<string> { Directing.Price });
         Console.WriteLine($"seed {seed}: {string.Join(", ", axes.Select(a => $"{a.Key} {a.Value}"))}");
         var direction = await new SceneDirectionStage(runner, prompts).RunAsync(
             facts, runs.LoadInput<Brief>(scriptRun, "brief"), script, SceneDirectionStage.ShortSteps(concept, script), target, scriptRun,

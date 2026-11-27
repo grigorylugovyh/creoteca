@@ -29,7 +29,7 @@ public class SceneDirectionStageTests
         Repo.Path("fixtures/scenes"),
         Figures: [new SiteFigure("от 1 000 ₽", "price", "Онлайн-консультация", "Онлайн-консультация от 1 000 ₽", false)]);
 
-    static readonly Brief Brief = new(ProductName: "Третий день", Contacts: BriefContacts.From(Facts) with { Emails = ["hello@3-day.ru"] });
+    static readonly Brief Brief = new(ProductName: "Третий день", Contacts: BriefContacts.From(Facts) with { Emails = ["hello@3-day.ru"] }, MainOffer: new("Онлайн-консультация от 1 000 ₽", 1000, "RUB"));
 
     static readonly VideoScript Script = new("concept-1",
     [
@@ -130,6 +130,34 @@ public class SceneDirectionStageTests
         var report = result.Value!.Plan.Scenes.SelectMany(s => s.Elements).Single(e => e.Id == "team-report");
         Assert.Equal("fade", report.Enter!.Preset);
         Assert.Contains(result.Warnings!, w => w.Contains("#team-report") && w.Contains("numberCountUp"));
+    }
+
+    [Fact]
+    public async Task DirectorGetsTheFinaleDecidedByTheOffer()
+    {
+        var chat = new FakeChatClient(Reply);
+        var (stage, _) = Create(chat);
+
+        await Run(stage);
+
+        var prompt = chat.Calls[0].Messages[0].Text!;
+        Assert.Contains("Финал: оффер «Онлайн-консультация от 1 000 ₽», цена «от 1 000 ₽».", prompt);
+        Assert.Contains("- от 1 000 ₽ — Онлайн-консультация; звучит в шаге s7", prompt);
+    }
+
+    [Fact]
+    public async Task OfferWithoutAPriceGetsAFinaleWithoutSums()
+    {
+        var chat = new FakeChatClient(Reply, Reply, Reply);
+        var (stage, _) = Create(chat);
+        var brief = Brief with { MainOffer = new("Бесплатная консультация по уходу за растениями", null, null) };
+        var facts = Facts with { Figures = [new SiteFigure("41 543 ₽", "amount", "Средний размер компенсации", "Средний размер компенсации — 41 543 ₽", false)] };
+
+        await stage.RunAsync(facts, brief, Script, Short, Target, "run-script", Model);
+
+        var prompt = chat.Calls[0].Messages[0].Text!;
+        Assert.Contains("Финал: оффер «Онлайн-консультация от 1 000 ₽». У оффера нет цены: в финале нет сумм и процентов, главная надпись финала — оффер.", prompt);
+        Assert.Contains("- 41 543 ₽ — Средний размер компенсации; в сценарии не звучит", prompt);
     }
 
     static readonly Dictionary<string, string> Axes = new()

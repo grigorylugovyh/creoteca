@@ -66,7 +66,8 @@ public sealed class SceneDirectionStage(StageRunner runner, PromptRegistry promp
                 ["assets"] = JsonSerializer.Serialize(facts.Assets.Where(x => x.Role != "logo" && x.Kind == "image").Select(x => new { x.Id, x.Description, x.Alt, x.Width, x.Height, x.Risk }), PromptJson.Options),
                 ["logo"] = logo is null ? "нет" : $"{logo.Id}, {logo.Width}×{logo.Height} px{(logo.Description is { } d ? $": {d}" : "")}; рамка не шире {DirectionStage.MaxLogoScale * (logo.Width ?? 0)} px, иначе логотип будет мыльным",
                 ["contacts"] = DirectionStage.Contacts(brief) is { Count: > 0 } contacts ? string.Join("\n", contacts.Select(c => $"- {c}")) : "нет",
-                ["figures"] = facts.Figures is { Count: > 0 } figures ? string.Join("\n", figures.Select(f => $"- {f.Shown} — {f.Caption}{(f.InferredUnit ? " (единица выведена из контекста страницы)" : "")}")) : "нет",
+                ["figures"] = facts.Figures is { Count: > 0 } figures ? string.Join("\n", figures.Select(f => $"- {f.Shown} — {f.Caption}{(f.InferredUnit ? " (единица выведена из контекста страницы)" : "")}; {Heard(f, script)}")) : "нет",
+                ["finale"] = Finale(brief, script, facts),
                 ["numbers"] = string.Join("\n", DirectionStage.Numbers(brief, script).Select(n => $"- {n}")),
                 ["hero"] = hero is null ? "не задан: выбери сам один предмет, который несёт сюжет" : $"{hero.Object}: {string.Join(" → ", hero.States)}",
                 ["adFormat"] = adFormat is null ? "не задан" : DeviceCatalog.Sections(prompts.Latest("shared", "formats").Body, [adFormat]),
@@ -193,6 +194,23 @@ public sealed class SceneDirectionStage(StageRunner runner, PromptRegistry promp
             foreach (var e in placed.Where(p => ids.Contains(p.Id) && p.Box is { } box && box.W > DirectionStage.MaxLogoScale * logo.Width + 1))
                 yield return Fail("plan.logo", $"#{e.Id}: logo {logo.Id} is {logo.Width} px wide, a {Math.Round(e.Box!.W)} px slot blurs it; keep its width at most {DirectionStage.MaxLogoScale * logo.Width} px in this format");
         }
+    }
+
+    static string Heard(SiteFigure figure, VideoScript script) =>
+        script.Steps.FirstOrDefault(s => Verbatim.Normalize(s.ScreenText ?? "").Contains(Verbatim.Normalize(figure.Shown))) is { } step
+            ? $"звучит в шаге {step.Id}"
+            : "в сценарии не звучит";
+
+    static string Finale(Brief brief, VideoScript script, SiteFacts facts)
+    {
+        if (brief.MainOffer is not { } offer)
+            return "Финал: у ролика нет оффера, главная надпись финала — бренд; в финале нет сумм и процентов.";
+        var line = script.Steps.FirstOrDefault(s => s.Goal == "offer")?.ScreenText ?? offer.Text;
+        if (offer.Price is not { } price)
+            return $"Финал: оффер «{line}». У оффера нет цены: в финале нет сумм и процентов, главная надпись финала — оффер.";
+        var digits = price.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+        var shown = (facts.Figures ?? []).FirstOrDefault(f => new string([.. f.Shown.Where(char.IsDigit)]) == digits)?.Shown ?? $"{digits} ₽";
+        return $"Финал: оффер «{line}», цена «{shown}»{(offer.Terms is { Length: > 0 } terms ? $", условия «{terms}»" : "")}.";
     }
 
     static SceneElement Uncounted(SceneElement e, List<string> notes)

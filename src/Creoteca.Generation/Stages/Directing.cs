@@ -9,8 +9,9 @@ public static class Directing
 {
     public const string Accent = "accent";
     public const int RecentVideos = 2;
+    public const string Price = "price";
 
-    public static Dictionary<string, string> Choose(Vocabularies vocabularies, int seed, IReadOnlyList<IReadOnlyDictionary<string, string>> recent)
+    public static Dictionary<string, string> Choose(Vocabularies vocabularies, int seed, IReadOnlyList<IReadOnlyDictionary<string, string>> recent, IReadOnlySet<string>? known = null)
     {
         var random = new Random(seed);
         var choice = new Dictionary<string, string>();
@@ -19,7 +20,7 @@ public static class Directing
         foreach (var (axis, ids) in options)
         {
             var used = recent.Select(r => r.GetValueOrDefault(axis)).OfType<string>().ToHashSet();
-            var allowed = ids.Where(id => !Conflicts(vocabularies, axis, id, choice)).ToList();
+            var allowed = ids.Where(id => !Conflicts(vocabularies, axis, id, choice) && Fits(vocabularies, axis, id, known)).ToList();
             if (allowed.Count == 0)
                 allowed = ids;
             var fresh = allowed.Where(id => !used.Contains(id)).ToList();
@@ -28,6 +29,9 @@ public static class Directing
         }
         return choice;
     }
+
+    static bool Fits(Vocabularies vocabularies, string axis, string id, IReadOnlySet<string>? known) =>
+        !vocabularies.Axes.TryGetValue(axis, out var variants) || (variants.Find(id)?.Requires ?? []).All(r => known?.Contains(r) == true);
 
     static bool Conflicts(Vocabularies vocabularies, string axis, string id, IReadOnlyDictionary<string, string> chosen)
     {

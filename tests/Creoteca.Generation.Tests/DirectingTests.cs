@@ -29,6 +29,16 @@ public class DirectingTests
         Assert.True(Enumerable.Range(0, 40).Select(seed => Directing.Choose(All, seed, [])["opening"]).Distinct().Count() > 1);
 
     [Fact]
+    public void FinaleAroundThePriceNeedsAPrice()
+    {
+        var withoutPrice = Enumerable.Range(0, 60).Select(seed => Directing.Choose(All, seed, [])["finale"]).ToHashSet();
+        var withPrice = Enumerable.Range(0, 60).Select(seed => Directing.Choose(All, seed, [], new HashSet<string> { Directing.Price })["finale"]).ToHashSet();
+
+        Assert.DoesNotContain("price-center", withoutPrice);
+        Assert.Contains("price-center", withPrice);
+    }
+
+    [Fact]
     public void VariantsOfTheLastVideosAreLeftOut()
     {
         var recent = new List<IReadOnlyDictionary<string, string>> { Directing.Choose(All, 1, []), Directing.Choose(All, 2, []) };

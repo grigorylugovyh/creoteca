@@ -101,6 +101,7 @@ public class SceneDirectionStageTests
         Assert.Contains("slideUp", prompt);
         Assert.Contains("crossfade", prompt);
         Assert.DoesNotContain("speed-streak", prompt);
+        Assert.DoesNotContain("numberCountUp", prompt);
         Assert.Contains("главный предмет — от 45% короткой стороны кадра в квадрате и 60% ширины в высоком кадре", prompt);
         Assert.DoesNotContain("{{", prompt);
     }
@@ -116,6 +117,19 @@ public class SceneDirectionStageTests
         var price = result.Value!.Plan.Scenes.SelectMany(s => s.Elements).Single(e => e.Id == "offer-price");
         Assert.Equal("fade", price.Enter!.Preset);
         Assert.Contains(result.Warnings!, w => w.Contains("#offer-price") && w.Contains("numberCountUp"));
+    }
+
+    [Fact]
+    public async Task NoTextCountsUpThroughNumbersThatAreNotOnTheSite()
+    {
+        var chat = new FakeChatClient(Changed(p => Element(p, "team-report")["enter"] = JsonNode.Parse("""{ "preset": "numberCountUp", "beat": 0 }""")));
+        var (stage, runs) = Create(chat);
+
+        var result = await Run(stage);
+
+        var report = result.Value!.Plan.Scenes.SelectMany(s => s.Elements).Single(e => e.Id == "team-report");
+        Assert.Equal("fade", report.Enter!.Preset);
+        Assert.Contains(result.Warnings!, w => w.Contains("#team-report") && w.Contains("numberCountUp"));
     }
 
     static readonly Dictionary<string, string> Axes = new()

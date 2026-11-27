@@ -181,6 +181,20 @@ public class SceneCompilerTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task GraphicInTheWholeFrameCoversATallFrame()
+    {
+        var plan = Plan();
+        plan = plan with { Scenes = [.. plan.Scenes.Select(s => s with { Elements = [.. s.Elements.Select(e => e.Id == "promise-leaf" ? e with { Bleed = true } : e)] })] };
+        var compiled = await SceneCompiler.CompileAsync(plan, Target("9x16", 15), AssetRoot, Assets);
+        await using var session = await Open(compiled, "9x16", 15);
+
+        var fits = await session.EvaluateAsync<string>("() => [...document.querySelectorAll('[data-id] svg')].map(s => s.closest('[data-id]').dataset.id + ':' + s.preserveAspectRatio.baseVal.meetOrSlice).join(' ')");
+
+        Assert.Contains("promise-leaf:2", fits);
+        Assert.Contains("hook-leaf:1", fits);
+    }
+
+    [Fact]
     public async Task EachInstanceOfAGraphicHasItsOwnIds()
     {
         var plan = Plan();
@@ -287,6 +301,22 @@ public class SceneCompilerTests(ITestOutputHelper output)
 
         Assert.True(compiled.Errors.Any(e => e.StartsWith("/scenes/0") && e.Contains("#hook-text") && e.Contains("#hook-leaf")), string.Join(" ; ", compiled.Elements.Where(e => e.Id.StartsWith("hook")).Select(e => $"{e.Id} {e.Box} enter {e.Enter.At} exit {e.Exit?.At} changes {e.Changes?.Count}")));
         Assert.DoesNotContain((await Compile("1x1", 15)).Errors, e => e.Contains("lies on"));
+    }
+
+    [Theory]
+    [InlineData("background: #F3F0E6;", 2, false)]
+    [InlineData("background: rgba(243, 240, 230, 0.5);", 2, true)]
+    [InlineData("background: #F3F0E6;", 0, true)]
+    public async Task TextOnAPlateAboveAGraphicStaysReadable(string plate, int layer, bool error)
+    {
+        var plan = Plan();
+        var hook = plan.Scenes[0];
+        hook = hook with { Layout = hook.Layout + $$""" .canvas { display: flex; align-items: center; justify-content: center; } [data-slot="hook-leaf"] { width: 90cqw; } [data-slot="hook-text"] { {{plate}} }""", Elements = [.. hook.Elements.Select(e => e.Id == "hook-text" ? e with { Layer = layer } : e)] };
+        plan = plan with { Scenes = [hook, .. plan.Scenes.Skip(1)] };
+
+        var compiled = await SceneCompiler.CompileAsync(plan, Target("1x1", 15), AssetRoot, Assets);
+
+        Assert.Equal(error, compiled.Errors.Any(e => e.Contains("#hook-text lies on graphic #hook-leaf")));
     }
 
     [Fact]

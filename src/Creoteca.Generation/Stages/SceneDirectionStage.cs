@@ -15,13 +15,14 @@ public sealed class SceneDirectionStage(StageRunner runner, PromptRegistry promp
     public const string ModelKey = DirectionStage.StageName;
     public const string Project = "project";
     static readonly string[] CodeOnly = ["tape", "timer", "speed-streak"];
+    const string CountUp = "numberCountUp";
     static readonly string[] Shared = ["plan.fields", "plan.palette", "plan.fonts", "plan.devices", "plan.clickbait", "plan.finale", "plan.logo", "plan.figure", "plan.layout"];
 
     public static IReadOnlyList<HardRule> Rules(RenderTarget target) =>
     [
         .. DirectionStage.Rules(target, (int)SceneChecks.LongSeconds).Where(r => Shared.Contains(r.Code) || r.Code.StartsWith("layout.") || !r.Code.StartsWith("plan.")),
         new("scenes.asset", "asset — id фото или логотипа сайта из списка; финал — сцена poster: логотип и контакты стоят в ней"),
-        new("scenes.over", "надпись не лежит на графике, которую рисует иллюстратор: перекрытие больше 10 % площади надписи, пока обе видны, — ошибка; разводи их вёрсткой, а на графику ставь только метку с attachTo и плашкой; на фото надпись лежать может"),
+        new("scenes.over", "надпись не лежит на графике, которую рисует иллюстратор: перекрытие больше 10 % площади надписи, пока обе видны, — ошибка; разводи их вёрсткой или ставь надпись на непрозрачную плашку слоем выше графики; метка с attachTo на своей графике и надпись на фото лежать могут"),
         new("scenes.axes", "structure — ровно та структура, что выбрана в решениях режиссуры; акцентный приём из решений есть в devices"),
         .. SceneChecks.Rules,
     ];
@@ -58,7 +59,7 @@ public sealed class SceneDirectionStage(StageRunner runner, PromptRegistry promp
                 ["fonts"] = string.Join(", ", DirectionStage.Fonts),
                 ["devices"] = devices.Catalog(),
                 ["maxDevices"] = DirectionStage.MaxDevices.ToString(),
-                ["enter"] = vocabularies.Enter.Catalog(),
+                ["enter"] = vocabularies.Enter.Catalog(vocabularies.Enter.Ids.Where(id => id != CountUp)),
                 ["effects"] = vocabularies.Effects.Catalog(),
                 ["transitions"] = vocabularies.Transitions.Catalog(between),
                 ["wishes"] = string.IsNullOrWhiteSpace(wishes) ? "нет" : wishes,
@@ -142,9 +143,10 @@ public sealed class SceneDirectionStage(StageRunner runner, PromptRegistry promp
                 plan = plan with
                 {
                     Fonts = plan.Fonts with { Figure = plan.Fonts.Figure ?? DirectionStage.DefaultFigureFont },
-                    Scenes = [.. scenes.Select(s => s with { Elements = [.. s.Elements.Select(e => e.Text is { } t && shown.Contains(Verbatim.Normalize(t)) ? Figure(e, notes) : e)] })],
+                    Scenes = [.. scenes.Select(s => s with { Elements = [.. s.Elements.Select(e => e.Text is { } t && shown.Contains(Verbatim.Normalize(t)) ? e with { Font = "figure" } : e)] })],
                 };
             }
+            plan = plan with { Scenes = [.. plan.Scenes.Select(s => s with { Elements = [.. s.Elements.Select(e => Uncounted(e, notes))] })] };
 
             if (logo is { Width: > 0 })
                 plan = plan with { Scenes = [.. plan.Scenes.Select(s => s with { Elements = [.. s.Elements.Select(e => e.Asset == logo.Id ? e with { MaxWidth = DirectionStage.MaxLogoScale * logo.Width } : e)] })] };
@@ -193,12 +195,12 @@ public sealed class SceneDirectionStage(StageRunner runner, PromptRegistry promp
         }
     }
 
-    static SceneElement Figure(SceneElement e, List<string> notes)
+    static SceneElement Uncounted(SceneElement e, List<string> notes)
     {
-        if (e.Enter is not { Preset: "numberCountUp" } enter)
-            return e with { Font = "figure" };
-        notes.Add($"#{e.Id}: fades in instead of numberCountUp, which would show numbers that are not on the site");
-        return e with { Font = "figure", Enter = enter with { Preset = "fade", Params = null } };
+        if (e.Enter is not { Preset: CountUp } enter)
+            return e;
+        notes.Add($"#{e.Id}: fades in instead of {CountUp}, which would show numbers that are not on the site");
+        return e with { Enter = enter with { Preset = "fade", Params = null } };
     }
 
     static PlanElement Flat(SceneElement e) => new(

@@ -65,6 +65,7 @@ public static partial class SceneCompiler
         var laidOut = new List<PlanElement>();
         var starts = new List<double>();
         var start = 0.0;
+        var overs = new List<(string Path, string Text, bool Above, string Message)>();
         var windows = Windows(scenes, vocabularies);
         var camera = vocabularies.Axes["camera"].Find(plan.Camera) ?? vocabularies.Axes["camera"].Find(Camera.Default)!;
         foreach (var (scene, i) in scenes.Select((s, i) => (s, i)))
@@ -76,7 +77,7 @@ public static partial class SceneCompiler
             var (placed, layoutErrors, _) = await AdaptivePlan.PlaceAsync(session, direction, sceneTarget, Canvas(plan, scene, target));
             var elements = PlanGeometry.Repair(placed.Elements!, sceneTarget, notes);
             errors.AddRange(layoutErrors.Concat(PlanGeometry.Check(elements, sceneTarget, sceneTarget.Duration)).Select(e => $"{path}: {e}"));
-            errors.AddRange(OnGraphics(scene, elements, sceneTarget).Select(e => $"{path}: {e}"));
+            overs.AddRange(OnGraphics(scene, elements, sceneTarget).Select(o => (path, o.Text, o.Above, o.Message)));
             laidOut.AddRange(elements);
             var final = direction with { Elements = elements };
 
@@ -91,7 +92,20 @@ public static partial class SceneCompiler
         Visibility(js, scenes, starts, vocabularies);
         js.Append("});\n");
         var composition = await Legibility.RepairAsync(new Composition(target.Format, target.Duration, html.ToString(), css.ToString(), js.ToString()), target, assetRoot, plan.Palette, notes);
+        var plated = await PlatedAsync(composition, target, assetRoot, [.. overs.Where(o => o.Above).Select(o => o.Text).Distinct()]);
+        errors.AddRange(overs.Where(o => !(o.Above && plated.Contains(o.Text))).Select(o => $"{o.Path}: {o.Message}"));
         return new(composition, errors, notes, laidOut);
+    }
+
+    public const double OpaquePlate = 0.9;
+
+    static async Task<HashSet<string>> PlatedAsync(Composition composition, RenderTarget target, string assetRoot, string[] texts)
+    {
+        if (texts.Length == 0)
+            return [];
+        await using var session = await PlayerSession.OpenCompositionAsync(composition, assetRoot, target);
+        var alphas = await session.EvaluateAsync<double[]>("ids => ids.map(id => { const c = getComputedStyle(document.querySelector(`[data-id=\"${id}\"] > .el`)).backgroundColor.match(/[0-9.]+/g); return c ? (c.length < 4 ? 1 : +c[3]) : 0; })", texts);
+        return [.. texts.Where((t, k) => alphas[k] >= OpaquePlate)];
     }
 
     public static double[] Times(SceneDirection plan, RenderTarget target, Vocabularies? vocabularies = null)
@@ -151,9 +165,15 @@ public static partial class SceneCompiler
         var role = e.Role is { } r ? $" data-role=\"{Encode(r)}\"" : "";
         var content = e.Text is { } text ? Encode(Unbroken(text))
             : e.Asset is { } asset ? $"<img src=\"{Encode(assets.TryGetValue(asset, out var file) ? file : $"assets/{asset}")}\" alt=\"\">"
-            : e.Graphic is { } name && plan.Graphics.TryGetValue(name, out var graphic) ? Scoped(graphic.Svg ?? "", e.Id)
+            : e.Graphic is { } name && plan.Graphics.TryGetValue(name, out var graphic) ? Covering(Scoped(graphic.Svg ?? "", e.Id), e.Bleed == true)
             : "";
         return $"<div data-id=\"{Encode(e.Id)}\"{role}><div class=\"el\">{content}</div></div>";
+    }
+
+    static string Covering(string svg, bool bleed)
+    {
+        var at = svg.IndexOf("<svg", StringComparison.Ordinal);
+        return bleed && at >= 0 ? svg.Insert(at + 4, " preserveAspectRatio=\"xMidYMid slice\"") : svg;
     }
 
     static string Scoped(string svg, string prefix)
@@ -164,13 +184,13 @@ public static partial class SceneCompiler
 
     public const double GraphicShare = 0.1;
 
-    static IEnumerable<string> OnGraphics(DirectedScene scene, List<PlanElement> elements, RenderTarget target)
+    static IEnumerable<(string Text, bool Above, string Message)> OnGraphics(DirectedScene scene, List<PlanElement> elements, RenderTarget target)
     {
         foreach (var text in scene.Elements.Where(e => e.Text is not null))
             foreach (var graphic in scene.Elements.Where(g => g.Graphic is not null && g.Bleed != true && g.AttachTo != text.Id && text.AttachTo != g.Id))
                 if (PlanGeometry.Covered(elements.First(p => p.Id == text.Id), elements.First(p => p.Id == graphic.Id), target.Duration, GraphicShare) is { } at)
                 {
-                    yield return $"#{text.Id} lies on graphic #{graphic.Id} from {N(at)} s; the illustrator draws the graphic after the plan, so text on it may be unreadable: move them apart in the layout, or make the text a label with attachTo #{graphic.Id} on a plate";
+                    yield return (text.Id, text.Layer > graphic.Layer, $"#{text.Id} lies on graphic #{graphic.Id} from {N(at)} s; the illustrator draws the graphic after the plan, so text on it may be unreadable: move them apart in the layout, put the text on an opaque plate in a layer above the graphic, or make it a label with attachTo #{graphic.Id}");
                     break;
                 }
     }

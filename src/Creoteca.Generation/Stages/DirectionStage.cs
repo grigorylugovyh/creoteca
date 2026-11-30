@@ -451,14 +451,14 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
         return errors;
     }
 
-    internal static List<string> FigureErrors(IReadOnlyList<PlanElement> elements, IReadOnlyList<SiteFigure> figures)
+    public static List<string> FigureErrors(IReadOnlyList<PlanElement> elements, IReadOnlyList<SiteFigure> figures)
     {
         var errors = new List<string>();
         if (figures.Count == 0)
             return errors;
         for (var k = 0; k < elements.Count; k++)
         {
-            if (elements[k].Text is not { } text || elements[k].Role == "contact")
+            if (elements[k].Text is not { } text || elements[k].Role == "contact" || PhoneLike().IsMatch(text))
                 continue;
             var numbers = Verbatim.Numbers(text);
             var figure = figures.FirstOrDefault(f => Verbatim.Numbers(f.Text) is { Count: > 0 } own && own.All(numbers.Contains));
@@ -526,8 +526,11 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
 
     static double Needed(int words) => QualityRules.BeatSeconds(words);
 
-    [GeneratedRegex(@"(?i)(?<!\b(?:без|не|нет|ни)(?:\s+как)?\s+(?:\w+,?\s+(?:(?:и|или|ни)\s+)?){0,2})(кнопк\w*|курсор\w*|стрелк\w*|стрелочк\w*)")]
+    [GeneratedRegex(@"(?i)(?<!\b(?:без|не|нет|ни|никаких|никакой|никакого)(?:\s+как)?\s+(?:\w+,?\s+(?:(?:и|или|ни)\s+)?){0,4})(кнопк\w*|курсор\w*|стрелк\w*|стрелочк\w*)")]
     private static partial Regex Interface();
+
+    [GeneratedRegex(@"^\s*\+?[\d\s()\-‐‑–]{7,}\s*$")]
+    private static partial Regex PhoneLike();
 
     [GeneratedRegex(@"(?i)(уточнить|уточните|согласовать|согласуйте|не допуска\w*|до получения|перед производством|перед публикацией)")]
     private static partial Regex Condition();

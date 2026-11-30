@@ -70,6 +70,12 @@ public sealed record Brief(
     public string? ButtonText => CallToAction?.ButtonText ?? Cta;
 
     public string? RequiredCallToAction => CallToAction is { Required: true, ButtonText: { Length: > 0 } text } ? text : null;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public decimal? OfferPrice => MainOffer is { Price: { } price } offer && (offer.Line is null || Shows(offer.Line, price)) ? price : null;
+
+    public static bool Shows(string line, decimal price) =>
+        Verbatim.Numbers(line).Contains(price.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
 }
 
 public sealed record ConceptLine(string Text, bool Short);
@@ -247,7 +253,7 @@ public sealed partial class BriefStage(StageRunner runner, PromptRegistry prompt
         var haystack = Verbatim.Normalize($"{source}\n{facts}");
         if (brief.MainOffer is { Price: { } offered } offer && string.IsNullOrWhiteSpace(offer.Terms) && PriceConditions(site, offered) is { Count: > 0 } conditions)
             errors.Add($"/mainOffer/terms: the price {offered.ToString(System.Globalization.CultureInfo.InvariantCulture)} comes with conditions on the site: \"{string.Join("\" | \"", conditions)}\"; copy the conditions into terms word for word: a price shown without its conditions misleads the viewer, and the platform rejects the ad");
-        if (brief.MainOffer?.Terms is { Length: > 0 } terms && !haystack.Contains(Verbatim.Normalize(terms)))
+        if (brief.MainOffer?.Terms is { Length: > 0 } terms && !Verbatim.Found(haystack, terms))
             errors.Add($"/mainOffer/terms: \"{terms}\" is not in the site text or user materials word for word; copy the conditions exactly");
         Required(brief.Avatar?.Who, "/avatar/who");
         var product = brief.Avatar?.HookStyle == "product";
@@ -268,7 +274,7 @@ public sealed partial class BriefStage(StageRunner runner, PromptRegistry prompt
             FactCheck.Check(brief.Benefits![i], $"/benefits/{i}", facts, errors);
 
         for (var i = 0; i < (brief.Facts?.Count ?? 0); i++)
-            if (!haystack.Contains(Verbatim.Normalize(brief.Facts![i])))
+            if (!Verbatim.Found(haystack, brief.Facts![i]))
                 errors.Add($"/facts/{i}: \"{brief.Facts[i]}\" is not in the site text or user materials word for word; copy the phrase exactly or remove it");
         for (var i = 0; i < (brief.Missing?.Count ?? 0); i++)
             if (string.IsNullOrWhiteSpace(brief.Missing![i].Gap) || string.IsNullOrWhiteSpace(brief.Missing[i].Recommendation))
@@ -277,7 +283,7 @@ public sealed partial class BriefStage(StageRunner runner, PromptRegistry prompt
         {
             if (string.IsNullOrWhiteSpace(lead.Benefit))
                 errors.Add("/lead/benefit: name what the viewer gets");
-            if (string.IsNullOrWhiteSpace(lead.Proof) || !haystack.Contains(Verbatim.Normalize(lead.Proof)))
+            if (string.IsNullOrWhiteSpace(lead.Proof) || !Verbatim.Found(haystack, lead.Proof))
                 errors.Add($"/lead/proof: \"{lead.Proof}\" must be the strongest fact copied word for word from the site text or user materials");
             if (lead.Awareness is not ("aware" or "unaware"))
                 errors.Add($"/lead/awareness: \"{lead.Awareness}\" must be \"aware\" or \"unaware\"");
@@ -287,7 +293,7 @@ public sealed partial class BriefStage(StageRunner runner, PromptRegistry prompt
         {
             if (strengths[i].Level is < 1 or > 3)
                 errors.Add($"/strengths/{i}/level: {strengths[i].Level} is not a level, use 1 (what the viewer gets), 2 (how fast or how little effort) or 3 (how reliable the company is)");
-            if (!haystack.Contains(Verbatim.Normalize(strengths[i].Fact ?? "")))
+            if (!Verbatim.Found(haystack, strengths[i].Fact ?? ""))
                 errors.Add($"/strengths/{i}/fact: \"{strengths[i].Fact}\" is not in the site text or user materials word for word; copy the phrase exactly or remove it");
         }
         var arguments = brief.Arguments ?? [];
@@ -311,7 +317,7 @@ public sealed partial class BriefStage(StageRunner runner, PromptRegistry prompt
             else if (!lines.Add(Verbatim.Normalize(a.Line)))
                 errors.Add($"{path}/line: \"{a.Line}\" repeats another argument; one argument is one thought, merge them");
             FactCheck.Check(a.Line, $"{path}/line", facts, errors);
-            if (string.IsNullOrWhiteSpace(a.Source) || !haystack.Contains(Verbatim.Normalize(a.Source)))
+            if (string.IsNullOrWhiteSpace(a.Source) || !Verbatim.Found(haystack, a.Source))
                 errors.Add($"{path}/source: \"{a.Source}\" is not in the site text or user materials word for word; copy the phrase the argument rests on exactly");
             if (!AdFormats.Kinds.ContainsKey(a.Kind ?? ""))
                 errors.Add($"{path}/kind: \"{a.Kind}\" is not one of: {string.Join(", ", AdFormats.Kinds.Keys)}");
@@ -351,9 +357,13 @@ public static partial class Verbatim
 
     public static string Squeeze(string text) => text.Replace(" ", "").Replace(" ", "").Replace(" ", "");
 
+    public static bool Found(string text, string phrase) => Bare(Normalize(text)).Contains(Bare(Normalize(phrase)));
+
+    static string Bare(string text) => string.Concat(text.Where(c => !char.IsWhiteSpace(c) && c is not (' ' or ' ' or ' ')));
+
     public static List<string> Numbers(string text) => [.. Number().Matches(text).Select(m => Squeeze(m.Value))];
 
-    [GeneratedRegex(@"\d[\d   ]*\d|\d")]
+    [GeneratedRegex(@"(?<!\p{L})(?:\d[\d   ]*\d|\d)(?!\p{L})")]
     private static partial Regex Number();
 
     [GeneratedRegex("[«»“”„\"]")]
@@ -424,7 +434,7 @@ public sealed class ConceptsStage(StageRunner runner, PromptRegistry prompts)
         {
             if (!t.Fits15)
             {
-                text.AppendLine($"{t.Format}: не подходит — {t.Unfit ?? $"нет доводов для {string.Join(", ", t.Missing15.Select(m => $"«{m}»"))}"}");
+                text.AppendLine($"{t.Format}: не подходит — {t.Unfit ?? (t.Missing15.Count > 0 ? $"нет доводов для {string.Join(", ", t.Missing15.Select(m => $"«{m}»"))}" : t.Slow)}");
                 continue;
             }
             text.AppendLine($"### {t.Format} — {(t.Fits30 ? "15 и 30 с" : $"только 15 с: нет доводов для {string.Join(", ", t.Missing30.Select(m => $"«{m}»"))}")}");
@@ -534,7 +544,7 @@ public sealed partial class ScriptStage(StageRunner runner, PromptRegistry promp
             return new ScriptStep($"step-{n}", goal, text, visual, [], null, seconds, "");
         }).ToList();
         var lines = steps.Select((s, i) => new ConceptLine(s.ScreenText, !slots[i].Slot.Only30)).ToList();
-        var script = new VideoScript(concept.Id, steps, concept.Approach, concept.Title, null, new ScriptOffer(brief.MainOffer?.Line ?? brief.MainOffer?.Text ?? "", brief.MainOffer?.Price), concept.WhyItWorks);
+        var script = new VideoScript(concept.Id, steps, concept.Approach, concept.Title, null, new ScriptOffer(brief.MainOffer?.Line ?? brief.MainOffer?.Text ?? "", brief.OfferPrice), concept.WhyItWorks);
         return (script, concept with { Lines = lines, HookText = chosen?.Text });
     }
 

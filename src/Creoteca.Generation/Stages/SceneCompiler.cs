@@ -50,7 +50,7 @@ public static partial class SceneCompiler
 
         """;
 
-    public static async Task<CompiledScenes> CompileAsync(SceneDirection plan, RenderTarget target, string assetRoot, IReadOnlyDictionary<string, string> assets, Vocabularies? vocabularies = null)
+    public static async Task<CompiledScenes> CompileAsync(SceneDirection plan, RenderTarget target, string assetRoot, IReadOnlyDictionary<string, string> assets, Vocabularies? vocabularies = null, bool plating = true)
     {
         vocabularies ??= Vocabularies.Default;
         if (plan.Only15 == true && target.Duration > SceneChecks.ShortSeconds)
@@ -67,7 +67,7 @@ public static partial class SceneCompiler
         var laidOut = new List<PlanElement>();
         var starts = new List<double>();
         var start = 0.0;
-        var overs = new List<(string Path, string Text, bool Above, string Message)>();
+        var overs = new List<(string Path, string Scene, string Text, string Graphic, bool Above, string Message)>();
         var windows = Windows(scenes, vocabularies);
         var camera = vocabularies.Axes["camera"].Find(plan.Camera) ?? vocabularies.Axes["camera"].Find(Camera.Default)!;
         foreach (var (scene, i) in scenes.Select((s, i) => (s, i)))
@@ -79,7 +79,7 @@ public static partial class SceneCompiler
             var (placed, layoutErrors, _) = await AdaptivePlan.PlaceAsync(session, direction, sceneTarget, Canvas(plan, scene, target));
             var elements = PlanGeometry.Repair(placed.Elements!, sceneTarget, notes);
             errors.AddRange(layoutErrors.Concat(PlanGeometry.Check(elements, sceneTarget, sceneTarget.Duration)).Select(e => $"{path}: {e}"));
-            overs.AddRange(OnGraphics(scene, elements, sceneTarget).Select(o => (path, o.Text, o.Above, o.Message)));
+            overs.AddRange(OnGraphics(scene, elements, sceneTarget).Select(o => (path, scene.Id, o.Text, o.Graphic, o.Above, o.Message)));
             laidOut.AddRange(elements);
             var final = direction with { Elements = elements };
 
@@ -95,7 +95,13 @@ public static partial class SceneCompiler
         js.Append("});\n");
         var composition = await Legibility.RepairAsync(new Composition(target.Format, target.Duration, html.ToString(), css.ToString(), js.ToString()), target, assetRoot, plan.Palette, notes);
         var plated = await PlatedAsync(composition, target, assetRoot, [.. overs.Where(o => o.Above).Select(o => o.Text).Distinct()]);
-        errors.AddRange(overs.Where(o => !(o.Above && plated.Contains(o.Text))).Select(o => $"{o.Path}: {o.Message}"));
+        var bare = overs.Where(o => !(o.Above && plated.Contains(o.Text))).ToList();
+        if (bare.Count > 0 && plating)
+        {
+            var again = await CompileAsync(Plate(plan, [.. bare.Select(o => (o.Scene, o.Text, o.Graphic))]), target, assetRoot, assets, vocabularies, plating: false);
+            return again with { Notes = [.. again.Notes, .. bare.Select(o => $"#{o.Text} lies on graphic #{o.Graphic}: the code puts it on an opaque plate above the graphic")] };
+        }
+        errors.AddRange(bare.Select(o => $"{o.Path}: {o.Message}"));
         return new(composition, errors, notes, laidOut);
     }
 
@@ -186,13 +192,26 @@ public static partial class SceneCompiler
 
     public const double GraphicShare = 0.1;
 
-    static IEnumerable<(string Text, bool Above, string Message)> OnGraphics(DirectedScene scene, List<PlanElement> elements, RenderTarget target)
+    static SceneDirection Plate(SceneDirection plan, List<(string Scene, string Text, string Graphic)> overs) => plan with
+    {
+        Scenes = [.. plan.Scenes.Select(scene => overs.Where(o => o.Scene == scene.Id).ToList() is { Count: > 0 } here
+            ? scene with
+            {
+                Layout = scene.Layout + string.Concat(here.Select(o => $" [data-slot=\"{o.Text}\"] {{ background: {plan.Palette.Background}; padding: 0.15em 0.4em; width: fit-content; }}")),
+                Elements = [.. scene.Elements.Select(e => here.FirstOrDefault(o => o.Text == e.Id) is { Text: not null } o
+                    ? e with { Layer = Math.Max(e.Layer ?? 0, (scene.Elements.First(g => g.Id == o.Graphic).Layer ?? 0) + 1) }
+                    : e)],
+            }
+            : scene)],
+    };
+
+    static IEnumerable<(string Text, string Graphic, bool Above, string Message)> OnGraphics(DirectedScene scene, List<PlanElement> elements, RenderTarget target)
     {
         foreach (var text in scene.Elements.Where(e => e.Text is not null))
             foreach (var graphic in scene.Elements.Where(g => g.Graphic is not null && g.Bleed != true && g.AttachTo != text.Id && text.AttachTo != g.Id))
                 if (PlanGeometry.Covered(elements.First(p => p.Id == text.Id), elements.First(p => p.Id == graphic.Id), target.Duration, GraphicShare) is { } at)
                 {
-                    yield return (text.Id, text.Layer > graphic.Layer, $"#{text.Id} lies on graphic #{graphic.Id} from {N(at)} s; the illustrator draws the graphic after the plan, so text on it may be unreadable: move them apart in the layout, put the text on an opaque plate in a layer above the graphic, or make it a label with attachTo #{graphic.Id}");
+                    yield return (text.Id, graphic.Id, text.Layer > graphic.Layer, $"#{text.Id} lies on graphic #{graphic.Id} from {N(at)} s; the illustrator draws the graphic after the plan, so text on it may be unreadable: move them apart in the layout, put the text on an opaque plate in a layer above the graphic, or make it a label with attachTo #{graphic.Id}");
                     break;
                 }
     }

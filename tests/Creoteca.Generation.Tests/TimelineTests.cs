@@ -68,6 +68,77 @@ public class TimelineTests
         Assert.Contains("цены", timeline.Unfit);
     }
 
+    [Theory]
+    [InlineData("Создайте песню бесплатно", false)]
+    [InlineData("Песня от 3 ₽", true)]
+    public void PriceCountsOnlyWhenTheOfferLineShowsIt(string line, bool fits)
+    {
+        var brief = Brief(A("Свой проект к концу курса", "result", 1)) with { MainOffer = new("Песни по вашему тексту", 3, "RUB", "От 3 ₽ за песню", line) };
+
+        var timeline = Timeline.Build(brief, Format with { Requires = [Directing.Price] });
+
+        Assert.Equal(fits, timeline.Unfit is null);
+        Assert.Equal(fits ? 3 : null, brief.OfferPrice);
+    }
+
+    [Theory]
+    [InlineData("Скачивайте в MP3 и WAV", "")]
+    [InlineData("Модели в 3D и B2B", "")]
+    [InlineData("От 3 ₽ за песню", "3")]
+    [InlineData("Скидка 60% и 1 500 ₽", "60 1500")]
+    public void DigitsGluedToLettersAreNotNumbers(string text, string numbers)
+    {
+        Assert.Equal(numbers, string.Join(" ", Verbatim.Numbers(text)));
+    }
+
+    [Theory]
+    [InlineData("100 МБхранилища — бесплатно", "100 МБ хранилища", true)]
+    [InlineData("98% выигранных дел", "98 % выигранных дел", true)]
+    [InlineData("Попробовать за 99₽", "Попробовать за 99 ₽", true)]
+    [InlineData("Гарантия 30 дней", "Гарантия 60 дней", false)]
+    public void PhraseOnTheSiteIsFoundWhateverItsSpaces(string site, string phrase, bool found)
+    {
+        Assert.Equal(found, Verbatim.Found(site, phrase));
+    }
+
+    static readonly AdFormat Reasons = new("three-reasons", "Три причины", "что", "когда", "нет", "хук", "предмет", "фото", [],
+    [
+        new("hook"),
+        new("body", "причина 1", ["result", "ease"]),
+        new("body", "пример 1", ["result", "ease"], Only30: true),
+        new("body", "причина 2", ["result", "ease"]),
+        new("body", "пример 2", ["result", "ease"], Only30: true),
+        new("body", "причина 3", ["result", "ease"]),
+        new("body", "пример 3", ["result", "ease"], Only30: true),
+        new("offer"),
+    ]);
+
+    const string Long = "Свой проект в портфолио к концу этого курса";
+
+    [Fact]
+    public void FifteenSecondsTakeShorterArgumentsWhenLongOnesCannotBeRead()
+    {
+        var brief = Brief(A(Long + " 1", "result", 1), A(Long + " 2", "result", 1), A(Long + " 3", "result", 1), A("Каникулы 2 месяца", "ease", 2),
+            A(Long + " 4", "result", 1), A(Long + " 5", "result", 1));
+
+        var timeline = Timeline.Build(brief, Reasons);
+
+        Assert.True(timeline.Fits15);
+        Assert.Contains(timeline.SlotsFor(15), s => s.Line == "Каникулы 2 месяца");
+        Assert.True(timeline.Seconds15 <= 15, $"{timeline.Seconds15}");
+    }
+
+    [Fact]
+    public void FifteenSecondsThatCannotBeReadDoNotFit()
+    {
+        var brief = Brief(Enumerable.Range(1, 6).Select(i => A($"{Long} {i}", "result", 1)).ToArray());
+
+        var timeline = Timeline.Build(brief, Reasons);
+
+        Assert.False(timeline.Fits15);
+        Assert.Contains("15 с не собрать — строки читаются", Timeline.Report(brief, [timeline]));
+    }
+
     [Fact]
     public void ReportSaysWhatGoesInto15And30Seconds()
     {

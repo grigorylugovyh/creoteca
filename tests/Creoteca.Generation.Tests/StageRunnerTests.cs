@@ -53,6 +53,22 @@ public class StageRunnerTests
     }
 
     [Fact]
+    public async Task CallWithoutItsOwnLimitGetsTheDefaultLimitAndAnEmptyCutReplyIsAskedAgain()
+    {
+        var chat = new FakeChatClient("", """{"title":"Бриф","count":3}""");
+        chat.Truncated.Add(0);
+        var runs = new RunStore(RunsRoot());
+
+        var result = await new StageRunner(new LlmClient(chat, Catalog), runs).RunAsync(Call(), Check);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Equal(StageRunner.DefaultMaxOutputTokens, chat.Calls[0].Options!.MaxOutputTokens);
+        Assert.Equal(2, chat.Calls.Count);
+        Assert.Single(chat.Calls[1].Messages);
+        Assert.Equal(2, runs.Load(result.RunId).Attempts.Count);
+    }
+
+    [Fact]
     public async Task CutReplyStopsTheStageWithoutFixAttempts()
     {
         var chat = new FakeChatClient("""{"title":"Бр""", """{"title":"Бриф","count":3}""");

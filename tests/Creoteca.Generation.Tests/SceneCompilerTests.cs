@@ -307,7 +307,7 @@ public class SceneCompilerTests(ITestOutputHelper output)
     [InlineData("background: #F3F0E6;", 2, false)]
     [InlineData("background: rgba(243, 240, 230, 0.5);", 2, true)]
     [InlineData("background: #F3F0E6;", 0, true)]
-    public async Task TextOnAPlateAboveAGraphicStaysReadable(string plate, int layer, bool error)
+    public async Task TextOnAGraphicIsPutOnAPlateByTheCode(string plate, int layer, bool byCode)
     {
         var plan = Plan();
         var hook = plan.Scenes[0];
@@ -316,7 +316,8 @@ public class SceneCompilerTests(ITestOutputHelper output)
 
         var compiled = await SceneCompiler.CompileAsync(plan, Target("1x1", 15), AssetRoot, Assets);
 
-        Assert.Equal(error, compiled.Errors.Any(e => e.Contains("#hook-text lies on graphic #hook-leaf")));
+        Assert.DoesNotContain(compiled.Errors, e => e.Contains("lies on graphic"));
+        Assert.Equal(byCode, compiled.Notes.Any(n => n.Contains("#hook-text") && n.Contains("plate")));
     }
 
     [Fact]

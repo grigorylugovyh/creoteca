@@ -30,6 +30,8 @@ public sealed class StageRunner(LlmClient llm, RunStore runs)
 {
     public RunStore Runs { get; } = runs;
 
+    public const int DefaultMaxOutputTokens = 32_000;
+
     public Task<StageResult<T>> RunAsync<T>(StageCall call, Func<string, StageCheck<T>> check, Action<RunStore.RunWriter, T>? onSuccess = null) =>
         RunAsync(call, (_, reply) => Task.FromResult(check(reply)), onSuccess);
 
@@ -44,10 +46,15 @@ public sealed class StageRunner(LlmClient llm, RunStore runs)
 
         for (var attempt = 0; attempt <= call.MaxFixAttempts; attempt++)
         {
-            var reply = await llm.CompleteAsync(messages, call.Model, call.Schema, call.Temperature, call.JsonMode, call.MaxOutputTokens, call.ReasoningEffort);
+            var reply = await llm.CompleteAsync(messages, call.Model, call.Schema, call.Temperature, call.JsonMode, call.MaxOutputTokens ?? DefaultMaxOutputTokens, call.ReasoningEffort);
             if (reply.Truncated)
             {
-                var cut = $"Ответ обрезан на {reply.OutputTokens} токенах ответа, лимит {call.MaxOutputTokens?.ToString() ?? "провайдера"}: модель не уложилась в лимит";
+                var cut = $"Ответ обрезан на {reply.OutputTokens} токенах ответа, лимит {call.MaxOutputTokens ?? DefaultMaxOutputTokens}: модель не уложилась в лимит";
+                if (string.IsNullOrWhiteSpace(reply.Text) && attempt < call.MaxFixAttempts)
+                {
+                    run.AddAttempt(nextPrompt, reply, false, $"{cut}, ушла в рассуждения без ответа; спрашиваем заново", []);
+                    continue;
+                }
                 run.AddAttempt(nextPrompt, reply, false, cut, []);
                 run.Complete(false, null);
                 return new(default, false, run.Record.RunId, run.Record.TotalCost, [cut]);

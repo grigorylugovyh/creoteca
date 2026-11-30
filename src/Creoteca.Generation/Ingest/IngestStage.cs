@@ -118,7 +118,7 @@ public sealed partial class IngestStage(StageRunner runner, PromptRegistry promp
                 errors.Add($"/segments/{i}/level: {segments[i].Level} is not a level, use 1 (what the viewer gets), 2 (how fast or how little effort) or 3 (how reliable the company is)");
             if (segments[i].EntryPrice is { } entry && FactCheck.MissingNumbers(entry.ToString(System.Globalization.CultureInfo.InvariantCulture), sourceText).Count > 0)
                 errors.Add($"/segments/{i}/entryPrice: {entry} is not on the page; give the price of the first step for this audience from the page or null");
-            if (!haystack.Contains(Verbatim.Normalize(segments[i].Proof ?? "")))
+            if (!Verbatim.Found(haystack, segments[i].Proof ?? ""))
                 errors.Add($"/segments/{i}/proof: \"{segments[i].Proof}\" is not on the page word for word; copy the strongest argument for this audience exactly");
         }
 
@@ -132,7 +132,7 @@ public sealed partial class IngestStage(StageRunner runner, PromptRegistry promp
                 errors.Add($"/figures/{i}/text: \"{figure.Text}\" must show its unit: ₽, %, руб. or another currency; if the page omits it, infer it from the context and set inferredUnit to true");
             if (!(figure.Text ?? "").Any(char.IsDigit) || FactCheck.MissingNumbers(figure.Text ?? "", sourceText).Count > 0)
                 errors.Add($"/figures/{i}: the number of \"{figure.Text}\" is not on the page; list only figures the page shows");
-            if (!haystack.Contains(Verbatim.Normalize(figure.Source ?? "")))
+            if (!Verbatim.Found(haystack, figure.Source ?? ""))
                 errors.Add($"/figures/{i}/source: \"{figure.Source}\" is not on the page word for word; copy the phrase the figure comes from exactly");
         }
 

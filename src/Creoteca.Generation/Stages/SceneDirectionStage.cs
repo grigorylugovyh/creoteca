@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Creoteca.Generation.Ingest;
 using Creoteca.Generation.Llm;
 using Creoteca.Generation.Prompts;
@@ -22,7 +23,7 @@ public sealed class SceneDirectionStage(StageRunner runner, PromptRegistry promp
     [
         .. DirectionStage.Rules(target, (int)SceneChecks.LongSeconds).Where(r => Shared.Contains(r.Code) || r.Code.StartsWith("layout.") || !r.Code.StartsWith("plan.")),
         new("scenes.asset", "asset — id фото или логотипа сайта из списка; финал — сцена poster: логотип и контакты стоят в ней"),
-        new("scenes.over", "надпись не лежит на графике, которую рисует иллюстратор: перекрытие больше 10 % площади надписи, пока обе видны, — ошибка; разводи их вёрсткой или ставь надпись на непрозрачную плашку слоем выше графики; метка с attachTo на своей графике и надпись на фото лежать могут"),
+        new("scenes.over", "надпись не лежит на графике, которую рисует иллюстратор: линии рисунка перечёркивают буквы; разводи их вёрсткой; если надпись всё же легла на графику больше чем на 10 % площади, код сам ставит её слоем выше на непрозрачную плашку цвета фона; метка с attachTo на своей графике и надпись на фото лежать могут"),
         new("scenes.axes", "structure — ровно та структура, что выбрана в решениях режиссуры; акцентный приём из решений есть в devices"),
         .. SceneChecks.Rules,
     ];
@@ -106,6 +107,7 @@ public sealed class SceneDirectionStage(StageRunner runner, PromptRegistry promp
             var steps = script.Steps.Select(s => s.Id).ToList();
             var errors = new List<string>();
             var notes = new List<string>();
+            parsed = parsed with { Value = SplitFigures(parsed.Value!, facts.Figures ?? [], notes) };
             var timed = Tempo.Apply(parsed.Value! with { Tempo = axes?.GetValueOrDefault("tempo") ?? parsed.Value!.Tempo, Camera = axes?.GetValueOrDefault("camera") ?? parsed.Value!.Camera, Only15 = only15 ? true : null }, vocabularies);
             var plan = timed.Plan;
             errors.AddRange(timed.Errors);
@@ -128,7 +130,8 @@ public sealed class SceneDirectionStage(StageRunner runner, PromptRegistry promp
                 errors.Add(Fail("scenes.axes", $"/structure: \"{plan.Structure}\" — the directing decision is \"{structure}\"; build the video that way"));
             if (axes?.GetValueOrDefault(Directing.Accent) is { } accent && !(plan.Devices ?? []).Any(d => d.Id == accent))
                 errors.Add(Fail("scenes.axes", $"/devices: the directing decision gives the accent device \"{accent}\"; add it to devices and show it in a key scene"));
-            DirectionStage.Clickbait(Texts(plan), script, errors, notes);
+            DirectionStage.Clickbait(Drawn(plan), script, errors, notes);
+            DirectionStage.Clickbait(Prose(plan), script, [], notes);
             if (errors.Count > 0)
                 return new(new SceneProject(plan, []), errors, Notes: notes);
 
@@ -211,8 +214,16 @@ public sealed class SceneDirectionStage(StageRunner runner, PromptRegistry promp
         if (brief.MainOffer is not { } offer)
             return "Финал: у ролика нет оффера, главная надпись финала — бренд; в финале нет сумм и процентов.";
         var line = script.Steps.FirstOrDefault(s => s.Goal == "offer")?.ScreenText ?? offer.Text;
-        if (offer.Price is not { } price)
-            return $"Финал: оффер «{line}». У оффера нет цены: в финале нет сумм и процентов, главная надпись финала — оффер.";
+        var split = (facts.Figures ?? []).FirstOrDefault(f => Verbatim.Numbers(f.Text) is { Count: > 0 } own && own.All(Verbatim.Numbers(line).Contains) && Verbatim.Normalize(line) != Verbatim.Normalize(f.Shown)) is { } inLine
+            ? $" В строке оффера фигура «{inLine.Shown}»: поставь её отдельным элементом ровно «{inLine.Shown}», остальные слова — рядом."
+            : "";
+        return FinaleText(offer, line, facts, split.Length > 0) + split;
+    }
+
+    static string FinaleText(BriefOffer offer, string line, SiteFacts facts, bool figureInLine)
+    {
+        if (offer.Price is not { } price || !Brief.Shows(line, price))
+            return $"Финал: оффер «{line}». У оффера нет цены: в финале нет {(figureInLine ? "других " : "")}сумм и процентов, главная надпись финала — оффер.";
         var digits = price.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
         var shown = (facts.Figures ?? []).FirstOrDefault(f => new string([.. f.Shown.Where(char.IsDigit)]) == digits)?.Shown ?? $"{digits} ₽";
         return $"Финал: оффер «{line}», цена «{shown}»{(offer.Terms is { Length: > 0 } terms ? $", условия «{terms}»" : "")}.";
@@ -232,22 +243,58 @@ public sealed class SceneDirectionStage(StageRunner runner, PromptRegistry promp
         e.Exit is { } exit ? new PlanMove(exit.At, exit.Preset, 0) : null,
         Text: e.Text, Role: e.Role);
 
-    static IEnumerable<(string Path, string? Text)> Texts(SceneDirection plan)
+    public static SceneDirection SplitFigures(SceneDirection plan, IReadOnlyList<SiteFigure> figures, List<string> notes)
+    {
+        if (figures.Count == 0)
+            return plan;
+        return plan with
+        {
+            Scenes = [.. (plan.Scenes ?? []).Select(scene => scene with
+            {
+                Elements = [.. (scene.Elements ?? []).SelectMany(e =>
+                {
+                    if (e.Text is not { } text || e.Role == "contact")
+                        return new[] { e };
+                    foreach (var figure in figures)
+                    {
+                        if (Verbatim.Normalize(text) == Verbatim.Normalize(figure.Shown))
+                            break;
+                        var match = Regex.Match(text, string.Join(@"\s*", figure.Shown.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Select(Regex.Escape)), RegexOptions.IgnoreCase);
+                        if (!match.Success)
+                            continue;
+                        var rest = Regex.Replace(text.Remove(match.Index, match.Length), @"\s{2,}", " ").Trim(' ', ',', '—', '–', '-', ':', '·');
+                        notes.Add($"#{e.Id}: «{text}» holds the figure «{figure.Shown}»; the code shows the figure as its own element #{e.Id}-figure");
+                        var own = e with { Id = $"{e.Id}-figure", What = $"{figure.Shown} — {figure.Caption}", Text = figure.Shown, Font = "figure", AttachTo = null };
+                        return rest.Any(char.IsLetterOrDigit) ? new[] { e with { Text = rest }, own } : new[] { own with { Id = e.Id } };
+                    }
+                    return new[] { e };
+                })],
+            })],
+        };
+    }
+
+    static IEnumerable<(string Path, string? Text)> Prose(SceneDirection plan)
     {
         yield return ("/metaphor", plan.Metaphor);
         yield return ("/motif", plan.Motif);
         yield return ("/motion", plan.Motion);
         yield return ("/signature", plan.Signature);
-        foreach (var (name, graphic) in plan.Graphics ?? [])
-            yield return ($"/graphics/{name}/what", graphic.What);
         for (var i = 0; i < (plan.Scenes ?? []).Count; i++)
+            for (var j = 0; j < (plan.Scenes![i].Steps ?? []).Count; j++)
+                yield return ($"/scenes/{i}/steps/{j}/frame", plan.Scenes[i].Steps![j].Frame);
+    }
+
+    static IEnumerable<(string Path, string? Text)> Drawn(SceneDirection plan)
+    {
+        foreach (var (name, graphic) in plan.Graphics ?? [])
         {
-            var scene = plan.Scenes![i];
-            for (var j = 0; j < (scene.Steps ?? []).Count; j++)
-                yield return ($"/scenes/{i}/steps/{j}/frame", scene.Steps![j].Frame);
-            for (var k = 0; k < (scene.Elements ?? []).Count; k++)
-                yield return ($"/scenes/{i}/elements/{k}", $"{scene.Elements![k].What} {scene.Elements[k].Text}");
+            yield return ($"/graphics/{name}/what", graphic.What);
+            foreach (var (state, look) in graphic.States ?? [])
+                yield return ($"/graphics/{name}/states/{state}", look);
         }
+        for (var i = 0; i < (plan.Scenes ?? []).Count; i++)
+            for (var k = 0; k < (plan.Scenes![i].Elements ?? []).Count; k++)
+                yield return ($"/scenes/{i}/elements/{k}", $"{plan.Scenes[i].Elements![k].What} {plan.Scenes[i].Elements[k].Text}");
     }
 
     public static string ShotList(SceneDirection plan, VideoScript script)

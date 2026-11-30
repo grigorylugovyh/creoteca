@@ -17,7 +17,7 @@ public sealed class ClaimCheck(StageRunner runner, PromptRegistry prompts)
     {
         var site = Verbatim.Normalize($"{source}\n{facts}");
         var all = script.Steps ?? [];
-        var steps = all.Where(s => !site.Contains(Verbatim.Normalize(s.ScreenText ?? ""))).ToList();
+        var steps = all.Where(s => !Verbatim.Found(site, s.ScreenText ?? "")).ToList();
         if (steps.Count == 0)
             return [];
         var ids = steps.Select(s => s.Id).ToList();

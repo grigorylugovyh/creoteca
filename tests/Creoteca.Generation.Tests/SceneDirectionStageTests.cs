@@ -162,6 +162,44 @@ public class SceneDirectionStageTests
         Assert.Contains("- 41 543 ₽ — Средний размер компенсации; в сценарии не звучит", prompt);
     }
 
+    [Fact]
+    public async Task PriceThatTheOfferLineDoesNotShowStaysOutOfTheFinale()
+    {
+        var chat = new FakeChatClient(Reply, Reply, Reply);
+        var (stage, _) = Create(chat);
+        var script = Script with { Steps = [.. Script.Steps.Select(s => s.Id == "s7" ? s with { ScreenText = "Онлайн-консультация бесплатно" } : s)] };
+
+        await stage.RunAsync(Facts, Brief, script, Short, Target, "run-script", Model);
+
+        Assert.Contains("Финал: оффер «Онлайн-консультация бесплатно». У оффера нет цены: в финале нет сумм и процентов, главная надпись финала — оффер.", chat.Calls[0].Messages[0].Text);
+    }
+
+    [Theory]
+    [InlineData("8 (800) 500-01-96", false)]
+    [InlineData("+7 (343) 312 38 27", false)]
+    [InlineData("Компенсация 50–500 тыс. ₽", true)]
+    public void PhoneNumberIsNotAFigure(string text, bool holds)
+    {
+        var figures = new List<SiteFigure> { new("50–500 тыс. ₽", "range", "Компенсация", "Компенсация 50–500 тыс. ₽", false), new("312 ₽", "price", "цена", "312 ₽", false) };
+
+        var errors = DirectionStage.FigureErrors([new PlanElement("x", "надпись", "смысл", null, new PlanMove(0, "fade", 0.5), Text: text)], figures);
+
+        Assert.Equal(holds, errors.Any(e => e.Contains("holds the figure")));
+    }
+
+    [Fact]
+    public async Task OfferLineWithAFigureIsSplitByTheDirectorFromTheStart()
+    {
+        var chat = new FakeChatClient(Reply, Reply, Reply);
+        var (stage, _) = Create(chat);
+        var script = Script with { Steps = [.. Script.Steps.Select(s => s.Id == "s7" ? s with { ScreenText = "Консультация со скидкой до 60%" } : s)] };
+        var facts = Facts with { Figures = [.. Facts.Figures!, new SiteFigure("до 60 %", "percent", "скидка", "скидки до 60%", false)] };
+
+        await stage.RunAsync(facts, Brief, script, Short, Target, "run-script", Model);
+
+        Assert.Contains("В строке оффера фигура «до 60 %»: поставь её отдельным элементом ровно «до 60 %», остальные слова — рядом.", chat.Calls[0].Messages[0].Text);
+    }
+
     static readonly Dictionary<string, string> Axes = new()
     {
         ["structure"] = "scenes", ["opening"] = "type-hit", ["finale"] = "hero-rest", ["peak"] = "at-offer", ["background"] = "site-photo",
@@ -268,10 +306,6 @@ public class SceneDirectionStageTests
         }));
 
     [Fact]
-    public async Task FigureWithWordsGoesBack() =>
-        Assert.Contains("/scenes/4/elements/0/text", await FixAfter(p => Element(p, "offer-price")["text"] = "от 1 000 ₽ за консультацию"));
-
-    [Fact]
     public async Task UnknownSiteAssetGoesBack() =>
         Assert.Contains("image-99", await FixAfter(p => Element(p, "team-photo")["asset"] = "image-99"));
 
@@ -317,6 +351,8 @@ public class SceneDirectionStageTests
     [InlineData("призыв читается как следующее действие, а не как кнопка")]
     [InlineData("заявка без кнопки")]
     [InlineData("нет кнопок и курсоров")]
+    [InlineData("Никаких вспышек, пульсаций и интерфейсных курсоров")]
+    [InlineData("никаких кнопок, курсоров, стрелок и надписей")]
     public async Task NegatedButtonInTheFrameIsNotClickbait(string frame)
     {
         var chat = new FakeChatClient(Changed(p => p["scenes"]![4]!["steps"]![0]!["frame"] = frame));
@@ -327,6 +363,43 @@ public class SceneDirectionStageTests
         Assert.True(result.Success, string.Join("; ", result.Errors));
         Assert.Single(chat.Calls);
     }
+
+    [Fact]
+    public async Task CodeSplitsAFigureOutOfItsText()
+    {
+        var chat = new FakeChatClient(Changed(p => Element(p, "team-report")["text"] = "Отчёт и консультация от 1000₽"), """{ "claims": [ { "stepId": "team-report", "supported": true, "reason": "" } ] }""");
+        var (stage, _) = Create(chat);
+
+        var result = await Run(stage);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.DoesNotContain(chat.Calls.Skip(1), c => c.Messages[^1].Text!.Contains("holds the figure"));
+        var team = result.Value!.Plan.Scenes.Single(s => s.Elements.Any(e => e.Id == "team-report"));
+        Assert.Equal("Отчёт и консультация", team.Elements.Single(e => e.Id == "team-report").Text);
+        var figure = team.Elements.Single(e => e.Id == "team-report-figure");
+        Assert.Equal(("от 1 000 ₽", "figure"), (figure.Text, figure.Font));
+        Assert.Contains(result.Warnings!, w => w.Contains("#team-report") && w.Contains("от 1 000 ₽"));
+    }
+
+    [Fact]
+    public async Task ProseOfTheDirectorIsNotCheckedForButtons()
+    {
+        var chat = new FakeChatClient(Changed(p =>
+        {
+            p["motion"] = "взгляд ведёт за собой, как курсор";
+            p["scenes"]![4]!["steps"]![0]!["frame"] = "как стрелка компаса, строка указывает на лист";
+        }));
+        var (stage, _) = Create(chat);
+
+        var result = await Run(stage);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Single(chat.Calls);
+    }
+
+    [Fact]
+    public async Task GraphicThatDrawsAButtonGoesBack() =>
+        Assert.Contains("/graphics/", await FixAfter(p => p["graphics"]!.AsObject().First().Value!["what"] = "лист и кнопка «Заказать» под ним"));
 
     [Fact]
     public async Task ButtonInTheFrameGoesBack() =>

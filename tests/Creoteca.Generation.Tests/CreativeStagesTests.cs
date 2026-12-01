@@ -472,6 +472,29 @@ public class CreativeStagesTests
     }
 
     [Fact]
+    public async Task HookTheSiteDoesNotBackIsDroppedWhenTwoRemain()
+    {
+        var chat = new FakeChatClient(LeadBriefJson, HookReadings, HookVerdicts(), BriefClaims(unsupported: "hook-2"));
+
+        var result = await new BriefStage(Runner(chat), Prompts).RunAsync(Facts, "run-ingest", Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Equal(4, chat.Calls.Count);
+        Assert.Equal(["Опять засохло растение?", "Цветы не живут у вас?"], result.Value!.Avatar!.Hooks);
+    }
+
+    [Fact]
+    public async Task PriceFromThePageMarkupIsASiteFact()
+    {
+        var chat = new FakeChatClient(BriefV2.Replace("\"facts\": [\"Гарантия 30 дней\",", "\"facts\": [\"Стоимость обучения: 49 500 ₽\","));
+
+        var result = await new BriefStage(Runner(chat), Prompts).RunAsync(Facts with { Prices = [new SitePrice("Стоимость обучения", 49500, "RUB", null)] }, "run-ingest", Model, BriefPromptV2);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Single(chat.Calls);
+    }
+
+    [Fact]
     public async Task EndedOfferDoesNotStopTheBrief()
     {
         var chat = new FakeChatClient(LeadBriefJson, HookReadings, HookVerdicts(), BriefClaims());

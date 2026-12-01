@@ -185,6 +185,12 @@ public sealed partial class BriefStage(StageRunner runner, PromptRegistry prompt
             var brief = check.Value with { Avatar = check.Value.Avatar with { Hooks = [.. hooks.Where((_, i) => failures.All(f => f.Index != i))] } };
             var claims = Claims(brief);
             var unsupported = await new ClaimCheck(runner, prompts).FailuresAsync(new VideoScript("brief", [.. claims.Select(c => c.Step)]), factsText, source, judgeModel ?? model);
+            var invented = unsupported.Where(f => claims[f.Index].Path.StartsWith("/avatar/hooks/")).Select(f => claims[f.Index].Step.ScreenText).ToHashSet();
+            if (brief.Avatar!.Hooks.Count - invented.Count >= MinUnderstoodHooks)
+            {
+                brief = brief with { Avatar = brief.Avatar with { Hooks = [.. brief.Avatar.Hooks.Where(h => !invented.Contains(h))] } };
+                unsupported = [.. unsupported.Where(f => !claims[f.Index].Path.StartsWith("/avatar/hooks/"))];
+            }
             errors.AddRange(unsupported.Select(f => $"{claims[f.Index].Path}: \"{f.Step.ScreenText}\" — {f.Claim.Reason}; say only what the site says, in its words if needed"));
             return check with { Value = brief, Errors = errors, Notes = Ended(brief, source, DateTime.Today.Year) };
         });
@@ -254,6 +260,21 @@ public sealed partial class BriefStage(StageRunner runner, PromptRegistry prompt
             .Where(x => !string.IsNullOrWhiteSpace(x.Item3))
             .Select(x => (x.Item1, new ScriptStep(x.Item2, "claim", x.Item3!, "", [], null, 0, "")))];
 
+    public static string Markup(SiteFacts site)
+    {
+        static string Money(decimal value, string? currency) =>
+            value.ToString("#,0.##", new System.Globalization.NumberFormatInfo { NumberGroupSeparator = " ", NumberDecimalSeparator = "," }) + (currency is null or "RUB" ? " ₽" : $" {currency}");
+        var lines = site.Prices.Select(p => $"{p.Label}: {Money(p.Value, p.Currency)}").ToList();
+        if (site.Product is { } product)
+        {
+            if (product.Price is { } price)
+                lines.Add($"{product.Name}: {Money(price, product.Currency)}");
+            if (product.Rating is { } rating)
+                lines.Add($"{rating.ToString(System.Globalization.CultureInfo.GetCultureInfo("ru-RU"))} из 5");
+        }
+        return string.Join("\n", lines);
+    }
+
     static List<string> CheckV2(Brief brief, SiteFacts site, string facts, string source)
     {
         var errors = new List<string>();
@@ -269,7 +290,7 @@ public sealed partial class BriefStage(StageRunner runner, PromptRegistry prompt
         Required(brief.MainOffer?.Text, "/mainOffer/text");
         if (brief.MainOffer?.Price is { } price)
             FactCheck.Check(price.ToString(System.Globalization.CultureInfo.InvariantCulture), "/mainOffer/price", facts, errors);
-        var haystack = Verbatim.Normalize($"{source}\n{facts}");
+        var haystack = Verbatim.Normalize($"{source}\n{facts}\n{Markup(site)}");
         if (brief.MainOffer is { Price: { } offered } offer && string.IsNullOrWhiteSpace(offer.Terms) && PriceConditions(site, offered) is { Count: > 0 } conditions)
             errors.Add($"/mainOffer/terms: the price {offered.ToString(System.Globalization.CultureInfo.InvariantCulture)} comes with conditions on the site: \"{string.Join("\" | \"", conditions)}\"; copy the conditions into terms word for word: a price shown without its conditions misleads the viewer, and the platform rejects the ad");
         if (brief.MainOffer?.Terms is { Length: > 0 } terms && !Verbatim.Found(haystack, terms))

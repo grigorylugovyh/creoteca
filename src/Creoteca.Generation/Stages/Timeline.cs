@@ -12,16 +12,18 @@ public sealed record FormatTimeline(string Format, string? Unfit, bool Fits15, b
 
 public static class Timeline
 {
-    public static FormatTimeline Build(Brief brief, AdFormat format)
+    public static FormatTimeline Build(Brief brief, AdFormat format, string? hook = null)
     {
         if (Unfit(brief, format) is { } reason)
             return new(format.Id, reason, false, false, [], [], []);
 
+        hook ??= brief.Avatar?.Hooks?.FirstOrDefault() ?? "хук";
         var offer = brief.MainOffer?.Line ?? brief.MainOffer?.Text;
         var offerNumbers = Verbatim.Numbers(offer ?? "").ToHashSet();
         var ranked = (brief.Arguments ?? [])
             .Select((a, i) => (Argument: a, Index: i))
             .Where(x => Verbatim.Numbers(x.Argument.Line) is not { Count: > 0 } numbers || !numbers.All(offerNumbers.Contains))
+            .Where(x => !Repeats(hook, x.Argument.Line))
             .OrderBy(x => x.Argument.Level)
             .ThenBy(x => x.Argument.Line.Any(char.IsDigit) ? 0 : 1)
             .ThenBy(x => x.Index)
@@ -67,7 +69,6 @@ public static class Timeline
                     }
         }
 
-        var hook = brief.Avatar?.Hooks?.FirstOrDefault() ?? "хук";
         var shortBodies = bodies.Where(i => !slots[i].Only30).ToList();
         double Seconds() => Math.Max(Tempo.PreferredHook, Read(hook)) + shortBodies.Sum(i => held[i] is { } a ? Read(ranked[a].Line) : 0) + Math.Max(Tempo.FinaleHold, Read(offer));
         while (Seconds() > AdFormats.ShortSeconds + Tolerance && Shorter())
@@ -110,6 +111,19 @@ public static class Timeline
     }
 
     const double Tolerance = 0.05;
+    const double Overlap = 0.6;
+    const int MinShared = 2;
+
+    public static bool Repeats(string hook, string line)
+    {
+        var said = Stems(hook);
+        var own = Stems(line);
+        var shared = own.Count(said.Contains);
+        return shared >= MinShared && shared >= Overlap * own.Count;
+    }
+
+    static List<string> Stems(string text) =>
+        [.. System.Text.RegularExpressions.Regex.Matches(text.ToLowerInvariant().Replace('ё', 'е'), @"\p{L}{4,}").Select(m => m.Value[..4]).Distinct()];
 
     public static double Read(string? line) => line is null ? 0
         : Math.Max(TextGuide.MinSeconds, QualityRules.Words(line) / TextGuide.WordsPerSecond) + Tempo.TextMove / 2 + Tempo.TextFade;

@@ -139,6 +139,30 @@ public class TimelineTests
         Assert.Contains("15 с не собрать — строки читаются", Timeline.Report(brief, [timeline]));
     }
 
+    [Theory]
+    [InlineData("Песня с вокалом за 1 минуту", "Песня за 1 минуту", true)]
+    [InlineData("Digital-рисование у художников-практиков", "Учитесь у художников-практиков", true)]
+    [InlineData("Песня за 1 минуту", "1 363 стиля и звука", false)]
+    [InlineData("Песня с вокалом за 1 минуту", "Песни на 50+ языках", false)]
+    [InlineData("Есть стихи? Услышьте их песней", "Скачивайте в MP3 и WAV", false)]
+    [InlineData("Песня с вокалом за 1 минуту", "От 3 ₽ за песню", false)]
+    public void ArgumentThatSaysWhatTheHookSaysRepeatsIt(string hook, string line, bool repeats)
+    {
+        Assert.Equal(repeats, Timeline.Repeats(hook, line));
+    }
+
+    [Fact]
+    public void BodyDoesNotRepeatTheHook()
+    {
+        var brief = Brief(A("Песня за 1 минуту", "result", 1), A("Свой проект к концу курса", "result", 1), A("Клуб с 6000+ участников", "trust", 3));
+
+        var timeline = Timeline.Build(brief, Format, hook: "Песня с вокалом за 1 минуту");
+
+        Assert.Equal("Песня с вокалом за 1 минуту", timeline.Slots[0].Line);
+        Assert.DoesNotContain(timeline.Slots, s => s.Line == "Песня за 1 минуту");
+        Assert.Contains(timeline.Slots, s => s.Line == "Свой проект к концу курса");
+    }
+
     [Fact]
     public void ReportSaysWhatGoesInto15And30Seconds()
     {

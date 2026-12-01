@@ -526,8 +526,11 @@ public sealed partial class ScriptStage(StageRunner runner, PromptRegistry promp
     public static (VideoScript Script, Concept Concept) FromTimeline(Brief brief, Concept concept, FormatTimeline timeline, int hook = 0)
     {
         var chosen = concept.Hooks is { Count: > 0 } hooks ? hooks[Math.Clamp(hook, 0, hooks.Count - 1)] : null;
-        var visuals = (concept.Visuals ?? []).ToDictionary(v => v.N, v => v.Visual);
+        var seen = Timeline.Numbered(timeline).Select((s, i) => (s.Slot.Role, s.Line, Visual: (concept.Visuals ?? []).FirstOrDefault(v => v.N == i + 1)?.Visual ?? "")).ToList();
+        if (chosen is not null && AdFormats.Default.FirstOrDefault(f => f.Id == timeline.Format) is { } format)
+            timeline = Timeline.Build(brief, format, chosen.Text);
         var slots = Timeline.Numbered(timeline);
+        var visuals = slots.Select((s, i) => (N: i + 1, Visual: seen.FirstOrDefault(o => s.Slot.Role == "body" ? o.Line == s.Line : o.Role == s.Slot.Role).Visual ?? s.Slot.What ?? "")).ToDictionary(x => x.N, x => x.Visual);
         var steps = slots.Select((slot, i) =>
         {
             var n = i + 1;

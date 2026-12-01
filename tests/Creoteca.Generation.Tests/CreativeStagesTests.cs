@@ -666,6 +666,23 @@ public class CreativeStagesTests
     }
 
     [Fact]
+    public void ScriptDropsTheArgumentThatTheChosenHookAlreadySays()
+    {
+        var concept = JsonReply.Parse<ConceptSet>(TimelineConcepts(("three-reasons", 0))).Value!.Concepts[0];
+        concept = concept with { Hooks = [.. concept.Hooks!.Take(2), new HookScene("Доставка растений за 2 часа", "product", "горшок въезжает")] };
+        var timeline = Timeline.Build(TimelineBrief, AdFormats.Default.Single(f => f.Id == "three-reasons"));
+        Assert.Contains(Timeline.Numbered(timeline), s => s.Line == "Доставка за 2 часа");
+
+        var (script, _) = ScriptStage.FromTimeline(TimelineBrief, concept, timeline, hook: 2);
+
+        Assert.Equal("Доставка растений за 2 часа", script.Steps[0].ScreenText);
+        Assert.DoesNotContain(script.Steps.Skip(1), s => s.ScreenText == "Доставка за 2 часа");
+        var kept = Timeline.Numbered(timeline).Select(s => s.Line).ToHashSet();
+        Assert.All(script.Steps.Skip(1).Where(s => kept.Contains(s.ScreenText)), s => Assert.StartsWith("кадр", s.VisualIdea));
+        Assert.Contains(script.Steps.Skip(1), s => !kept.Contains(s.ScreenText) && !s.VisualIdea.StartsWith("кадр"));
+    }
+
+    [Fact]
     public async Task ConceptsBuildIdeasOverTheTimelinesOfFormatsThatFit()
     {
         var chat = new FakeChatClient(

@@ -147,7 +147,7 @@ public class TimelineTests
         var report = Timeline.Report(brief, [Timeline.Build(brief, Format), Timeline.Build(brief, Format with { Id = "price-reveal", Requires = [Directing.Price] })]);
 
         Assert.Contains("Доводов: 3", report);
-        Assert.Contains("before-after 15 с: хук «Рисуйте как художник» → «Свой проект к концу курса» → «Клуб с 6000+ участников» → оффер «Курс со скидкой до 60%»", report);
+        Assert.Contains("before-after 15 с (9.5 с чтения): хук «Рисуйте как художник» → «Свой проект к концу курса» → «Клуб с 6000+ участников» → оффер «Курс со скидкой до 60%»", report);
         Assert.Contains("price-reveal: не подходит", report);
     }
 }

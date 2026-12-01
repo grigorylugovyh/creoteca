@@ -36,7 +36,7 @@ public static partial class GraphicsChecks
         foreach (var name in plan.Graphics.Keys.Where(k => !drawn.ContainsKey(k)))
             errors.Add(Fail("graphics.set", $"/graphics/{name}: the plan has graphic {name}, draw it under this key"));
         foreach (var name in drawn.Keys.Where(k => !plan.Graphics.ContainsKey(k)))
-            errors.Add(Fail("graphics.set", $"/graphics/{name}: the plan has no graphic {name}, draw only {string.Join(", ", plan.Graphics.Keys)}"));
+            notes.Add(Fail("graphics.set", $"/graphics/{name}: the plan has no graphic {name}, draw only {string.Join(", ", plan.Graphics.Keys)}"));
 
         foreach (var (name, spec) in plan.Graphics)
         {
@@ -44,7 +44,7 @@ public static partial class GraphicsChecks
                 continue;
             var path = $"/graphics/{name}";
             var parts = Svg(graphic.Svg, $"{path}/svg", errors, notes, out var svg);
-            States(spec, graphic.Values, parts, $"{path}/values", errors);
+            States(spec, graphic.Values, parts, $"{path}/values", notes);
             if (graphic.Code is { } code && Global().Match(code) is { Success: true } global)
                 errors.Add(Fail("graphics.code", $"{path}/code: it uses {global.Value}; move only the parts of its own svg: svg.querySelector('[data-part=\"…\"]') and tl"));
             if (svg is not null)
@@ -63,13 +63,13 @@ public static partial class GraphicsChecks
     {
         svg = null;
         if (TextElement().Match(source) is { Success: true } text)
-            errors.Add(Fail("graphics.text", $"{path}: it has a {text.Groups[1].Value} element; draw no text in the graphic, captions are separate elements of the plan"));
+            notes.Add(Fail("graphics.text", $"{path}: it has a {text.Groups[1].Value} element; draw no text in the graphic, captions are separate elements of the plan"));
         try
         {
             var result = SvgSanitizer.Sanitize(source);
             var root = XElement.Parse(result.Svg);
             if (root.Attribute("viewBox") is null)
-                errors.Add(Fail("graphics.svg", $"{path}: the root svg has no viewBox; add viewBox=\"0 0 W H\" so the graphic scales to its box"));
+                notes.Add(Fail("graphics.svg", $"{path}: the root svg has no viewBox; add viewBox=\"0 0 W H\" so the graphic scales to its box"));
             foreach (var removed in result.Removed.Distinct().Where(r => !r.StartsWith("element text") && !r.StartsWith("element tspan") && !r.StartsWith("element textPath")))
                 notes.Add($"{path}: removed {removed}");
             svg = result.Svg;

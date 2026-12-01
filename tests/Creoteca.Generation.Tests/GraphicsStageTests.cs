@@ -61,16 +61,29 @@ public class GraphicsStageTests
     }
 
     [Fact]
-    public async Task ACheckErrorGoesBackToTheModel()
+    public async Task AMismatchOfTheValuesIsANote()
     {
-        var chat = new FakeChatClient(Changed(g => g["leaf"]!["values"]!["green"]!.AsObject().Remove("vein")), Reply);
+        var chat = new FakeChatClient(Changed(g => g["leaf"]!["values"]!["green"]!["vein"]!.AsObject().Add("opacity", 2)), Reply);
+        var (stage, _) = Create(chat);
+
+        var result = await Run(stage);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Single(chat.Calls);
+        Assert.Contains(result.Warnings!, w => w.Contains("/graphics/leaf/values/green"));
+    }
+
+    [Fact]
+    public async Task AMissingGraphicGoesBackToTheModel()
+    {
+        var chat = new FakeChatClient(Changed(g => g.AsObject().Remove("leaf")), Reply);
         var (stage, _) = Create(chat);
 
         var result = await Run(stage);
 
         Assert.True(result.Success, string.Join("; ", result.Errors));
         Assert.Equal(2, chat.Calls.Count);
-        Assert.Contains("/graphics/leaf/values/green", chat.Calls[1].Messages[^1].Text);
+        Assert.Contains("/graphics/leaf", chat.Calls[1].Messages[^1].Text);
     }
 
     [Fact]

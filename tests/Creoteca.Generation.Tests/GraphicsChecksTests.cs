@@ -19,7 +19,8 @@ public class GraphicsChecksTests
     {
         var graphics = Valid();
         change(graphics);
-        return GraphicsChecks.Check(Plan(), Drawn(graphics)).Errors;
+        var check = GraphicsChecks.Check(Plan(), Drawn(graphics));
+        return [.. check.Errors, .. check.Notes];
     }
 
     static void Svg(JsonNode graphics, string name, Func<string, string> change) =>

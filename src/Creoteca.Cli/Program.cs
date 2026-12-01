@@ -44,6 +44,16 @@ static string Scores(string name, string runId, ArtReview? review) =>
         ? $"{name} {runId}: failed"
         : $"{name} {runId}: {review.Overall:0.0} (harmony {review.Harmony.Score}, flow {review.Flow.Score}, devices {review.Devices.Score}, composition {review.Composition.Score}, readability {review.Readability.Score}, density {review.Density?.Score}, distinctness {review.Distinctness?.Score}, tone {review.Tone?.Score}, signature {review.Signature?.Status})" + string.Concat(review.Fixes.Select(f => $"\n  {f.Target}: {f.Problem} → {f.Fix}"));
 
+static HashSet<string> Known(Brief brief, SiteFacts facts)
+{
+    var known = new HashSet<string>();
+    if (brief.OfferPrice is not null)
+        known.Add(Directing.Price);
+    if (facts.Prices.Any(p => p.OldValue is not null) || facts.Product?.OldPrice is not null)
+        known.Add(Directing.OldPrice);
+    return known;
+}
+
 static Concept? CodeScript(string conceptsRun, string? conceptArg)
 {
     var runs = new RunStore(Path.Combine(WorkspaceRoot(), "runs"));
@@ -493,7 +503,7 @@ static async Task<int> Scenes(IConfiguration config, string[] args, string scrip
     {
         var like = Option(args, "--like");
         var seed = like is not null ? runs.LoadInput<int>(like, "seed") : int.Parse(Option(args, "--seed") ?? Random.Shared.Next().ToString());
-        var axes = like is not null ? runs.LoadInput<Dictionary<string, string>>(like, "axes") : Directing.Choose(Creoteca.Render.Dictionaries.Vocabularies.Default, seed, Directing.Recent(runs), runs.LoadInput<Brief>(scriptRun, "brief").OfferPrice is null ? null : new HashSet<string> { Directing.Price });
+        var axes = like is not null ? runs.LoadInput<Dictionary<string, string>>(like, "axes") : Directing.Choose(Creoteca.Render.Dictionaries.Vocabularies.Default, seed, Directing.Recent(runs), Known(runs.LoadInput<Brief>(scriptRun, "brief"), facts));
         Console.WriteLine($"seed {seed}: {string.Join(", ", axes.Select(a => $"{a.Key} {a.Value}"))}");
         var direction = await new SceneDirectionStage(runner, prompts).RunAsync(
             facts, runs.LoadInput<Brief>(scriptRun, "brief"), script, SceneDirectionStage.ShortSteps(concept, script), target, scriptRun,

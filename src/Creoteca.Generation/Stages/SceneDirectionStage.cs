@@ -107,44 +107,39 @@ public sealed class SceneDirectionStage(StageRunner runner, PromptRegistry promp
             var steps = script.Steps.Select(s => s.Id).ToList();
             var errors = new List<string>();
             var notes = new List<string>();
-            parsed = parsed with { Value = SplitFigures(parsed.Value!, facts.Figures ?? [], notes) };
+            parsed = parsed with { Value = SplitFigures(Mend(parsed.Value!, vocabularies, notes), facts.Figures ?? [], notes) };
+            var sites = facts.Assets.Where(a => a.Kind is "image" or "svg").Select(a => a.Id).ToHashSet();
+            errors.AddRange(Missing(parsed.Value!, sites));
+            if (errors.Count > 0)
+                return new(new SceneProject(parsed.Value!, []), errors, Notes: notes);
+            var soft = new List<string>();
             var timed = Tempo.Apply(parsed.Value! with { Tempo = axes?.GetValueOrDefault("tempo") ?? parsed.Value!.Tempo, Camera = axes?.GetValueOrDefault("camera") ?? parsed.Value!.Camera, Only15 = only15 ? true : null }, vocabularies);
             var plan = timed.Plan;
-            errors.AddRange(timed.Errors);
+            soft.AddRange(timed.Errors);
             var scenes = plan.Scenes ?? [];
 
-            DirectionStage.Style(plan.Metaphor, plan.Motif, plan.Motion, plan.Signature, plan.Palette, plan.Fonts, errors);
-            DirectionStage.Devices(plan.Devices, steps, devices, errors);
-            var sites = facts.Assets.Where(a => a.Kind is "image" or "svg").Select(a => a.Id).ToHashSet();
+            DirectionStage.Style(plan.Metaphor, plan.Motif, plan.Motion, plan.Signature, plan.Palette, plan.Fonts, soft);
+            DirectionStage.Devices(plan.Devices, steps, devices, soft);
             for (var i = 0; i < scenes.Count; i++)
                 for (var k = 0; k < (scenes[i].Elements ?? []).Count; k++)
-                {
-                    var e = scenes[i].Elements[k];
-                    if (string.IsNullOrWhiteSpace(e.What))
-                        errors.Add(Fail("plan.fields", $"/scenes/{i}/elements/{k}/what: must not be empty"));
-                    if (e.Asset is { } asset && !sites.Contains(asset))
-                        errors.Add(Fail("scenes.asset", $"/scenes/{i}/elements/{k}/asset: \"{asset}\" is not a site photo or logo, use one of: {string.Join(", ", sites)}"));
-                }
-            errors.AddRange(SceneChecks.Check(plan, steps, shortSteps, vocabularies));
+                    if (string.IsNullOrWhiteSpace(scenes[i].Elements[k].What))
+                        soft.Add(Fail("plan.fields", $"/scenes/{i}/elements/{k}/what: must not be empty"));
+            soft.AddRange(SceneChecks.Check(plan, steps, shortSteps, vocabularies));
             if (axes?.GetValueOrDefault("structure") is { } structure && plan.Structure != structure)
-                errors.Add(Fail("scenes.axes", $"/structure: \"{plan.Structure}\" — the directing decision is \"{structure}\"; build the video that way"));
+                soft.Add(Fail("scenes.axes", $"/structure: \"{plan.Structure}\" — the directing decision is \"{structure}\"; build the video that way"));
             if (axes?.GetValueOrDefault(Directing.Accent) is { } accent && !(plan.Devices ?? []).Any(d => d.Id == accent))
-                errors.Add(Fail("scenes.axes", $"/devices: the directing decision gives the accent device \"{accent}\"; add it to devices and show it in a key scene"));
-            DirectionStage.Clickbait(Drawn(plan), script, errors, notes);
+                soft.Add(Fail("scenes.axes", $"/devices: the directing decision gives the accent device \"{accent}\"; add it to devices and show it in a key scene"));
+            DirectionStage.Clickbait(Drawn(plan), script, soft, notes);
             DirectionStage.Clickbait(Prose(plan), script, [], notes);
-            if (errors.Count > 0)
-                return new(new SceneProject(plan, []), errors, Notes: notes);
 
             for (var i = 0; i < scenes.Count; i++)
             {
                 var flat = scenes[i].Elements.Select(Flat).ToList();
                 var prefix = $"/scenes/{i}/elements";
-                var content = DirectionStage.FigureErrors(flat, facts.Figures ?? []).ToList();
+                var content = DirectionStage.FigureErrors(flat, facts.Figures ?? [], script.Steps.Select(s => s.ScreenText ?? "")).ToList();
                 content.AddRange(i == scenes.Count - 1 ? DirectionStage.FinaleErrors(flat, facts, brief, scenes[i].Duration) : DirectionStage.OtherContactErrors(flat, brief));
-                errors.AddRange(content.Select(e => e.Replace("/elements", prefix)));
+                soft.AddRange(content.Select(e => e.Replace("/elements", prefix)));
             }
-            if (errors.Count > 0)
-                return new(new SceneProject(plan, []), errors, Notes: notes);
 
             if (facts.Figures is { Count: > 0 } siteFigures)
             {
@@ -163,14 +158,24 @@ public sealed class SceneDirectionStage(StageRunner runner, PromptRegistry promp
             var assets = CopyAssets(plan, project);
             foreach (var format in DirectionStage.Formats(target).Select(f => f with { Duration = (int)longest }))
             {
-                var compiled = await SceneCompiler.CompileAsync(plan, format, project, assets, vocabularies);
-                errors.AddRange(compiled.Errors.Concat(LogoErrors(plan, compiled.Elements)).Select(e => $"[{format.Format}] {e}"));
+                CompiledScenes compiled;
+                try
+                {
+                    compiled = await SceneCompiler.CompileAsync(plan, format, project, assets, vocabularies);
+                }
+                catch (Exception e) when (e is not OperationCanceledException)
+                {
+                    errors.Add($"[{format.Format}] the plan cannot be built: {e.Message}");
+                    continue;
+                }
+                soft.AddRange(compiled.Errors.Concat(LogoErrors(plan, compiled.Elements)).Select(e => $"[{format.Format}] {e}"));
                 notes.AddRange(compiled.Notes.Select(n => $"[{format.Format}] {n}"));
                 notes.AddRange(TextGuide.Fonts(compiled.Elements, format).Select(n => $"[{format.Format}] {n}"));
             }
             if (errors.Count > 0)
                 return new(new SceneProject(plan, []), errors, Notes: notes);
 
+            notes.AddRange(soft);
             notes.AddRange(TextGuide.Timing(plan));
             if (axes?.GetValueOrDefault("background") != "palette-color")
                 notes.AddRange(TextGuide.Backgrounds(plan));
@@ -242,6 +247,99 @@ public sealed class SceneDirectionStage(StageRunner runner, PromptRegistry promp
         new PlanMove(e.Enter?.At ?? 0, e.Enter?.Preset ?? "stands", 0),
         e.Exit is { } exit ? new PlanMove(exit.At, exit.Preset, 0) : null,
         Text: e.Text, Role: e.Role);
+
+    static IEnumerable<string> Missing(SceneDirection plan, IReadOnlySet<string> sites)
+    {
+        if (plan.Scenes is not { Count: > 0 })
+            yield return "/scenes: the plan has no scenes";
+        var graphics = plan.Graphics ?? [];
+        for (var i = 0; i < (plan.Scenes ?? []).Count; i++)
+            for (var k = 0; k < (plan.Scenes![i].Elements ?? []).Count; k++)
+            {
+                var e = plan.Scenes[i].Elements[k];
+                if (e.Asset is { } asset && !sites.Contains(asset))
+                    yield return $"/scenes/{i}/elements/{k}/asset: \"{asset}\" is not a site photo or logo, use one of: {string.Join(", ", sites)}";
+                if (e.Graphic is { } name && !graphics.ContainsKey(name))
+                    yield return $"/scenes/{i}/elements/{k}/graphic: \"{name}\" is not in graphics, use one of: {string.Join(", ", graphics.Keys)}";
+            }
+    }
+
+    public static SceneDirection Mend(SceneDirection plan, Vocabularies vocabularies, List<string> notes)
+    {
+        var between = vocabularies.Transitions.Entries.Where(e => e.Script is not null).Select(e => e.Id).ToHashSet();
+        var seen = new HashSet<string>();
+        PresetUse? Fixed(PresetUse? use, Vocabulary vocabulary, string where, string fallback)
+        {
+            if (use is null)
+                return null;
+            if (vocabulary.Find(use.Preset) is null)
+            {
+                notes.Add($"{where}: preset \"{use.Preset}\" is not in {vocabulary.Name}; the code uses {fallback}");
+                return use with { Preset = fallback, Params = null };
+            }
+            if (vocabulary.Validate(use.Preset, use.Params, where).Count > 0)
+            {
+                notes.Add($"{where}: params of {use.Preset} are out of the dictionary; the code uses its defaults");
+                return use with { Params = null };
+            }
+            return use;
+        }
+        SceneElement Element(SceneElement e)
+        {
+            if (!seen.Add(e.Id))
+            {
+                var id = Enumerable.Range(2, 100).Select(n => $"{e.Id}-{n}").First(seen.Add);
+                notes.Add($"#{e.Id} repeats an id; the code renames it #{id}");
+                e = e with { Id = id };
+            }
+            if (new[] { e.Text, e.Asset, e.Graphic }.Count(v => !string.IsNullOrWhiteSpace(v)) > 1)
+            {
+                notes.Add($"#{e.Id} sets more than one of text, asset and graphic; the code keeps {(e.Text is not null ? "the text" : "the asset")}");
+                e = e.Text is not null ? e with { Asset = null, Graphic = null } : e with { Graphic = null };
+            }
+            if (e.Graphic is { } name && plan.Graphics?.GetValueOrDefault(name) is { States.Count: > 0 } graphic)
+            {
+                if (e.State is { } state && !graphic.States.ContainsKey(state))
+                {
+                    notes.Add($"#{e.Id}: \"{state}\" is not a state of {name}; the code starts from {graphic.States.Keys.First()}");
+                    e = e with { State = graphic.States.Keys.First() };
+                }
+                if (e.States?.Any(c => !graphic.States.ContainsKey(c.State)) == true)
+                {
+                    notes.Add($"#{e.Id}: changes to states that {name} does not have are dropped");
+                    e = e with { States = [.. e.States.Where(c => graphic.States.ContainsKey(c.State))] };
+                }
+            }
+            var id2 = e.Id;
+            var effects = e.Effects?.Where(f =>
+            {
+                if (vocabularies.Effects.Find(f.Preset) is not null)
+                    return true;
+                notes.Add($"#{id2}/effects: effect \"{f.Preset}\" is not in the dictionary; the code drops it");
+                return false;
+            }).Select(f => Fixed(f, vocabularies.Effects, $"#{id2}/effects", f.Preset)!).ToList();
+            return e with { Enter = Fixed(e.Enter, vocabularies.Enter, $"#{e.Id}/enter", "fade"), Exit = Fixed(e.Exit, vocabularies.Enter, $"#{e.Id}/exit", "fade"), Effects = effects };
+        }
+        PresetUse? Transition(PresetUse? t, int i)
+        {
+            if (i == 0 || t is null)
+                return null;
+            if (!between.Contains(t.Preset))
+            {
+                notes.Add($"/scenes/{i}/transitionIn: \"{t.Preset}\" does not work between scenes; the code uses crossfade");
+                return t with { Preset = "crossfade", Params = null };
+            }
+            return Fixed(t, vocabularies.Transitions, $"/scenes/{i}/transitionIn", "crossfade");
+        }
+        return plan with
+        {
+            Scenes = [.. (plan.Scenes ?? []).Select((scene, i) => scene with
+            {
+                Elements = [.. (scene.Elements ?? []).Select(Element)],
+                TransitionIn = Transition(scene.TransitionIn, i),
+            })],
+        };
+    }
 
     public static SceneDirection SplitFigures(SceneDirection plan, IReadOnlyList<SiteFigure> figures, List<string> notes)
     {

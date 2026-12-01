@@ -10,6 +10,7 @@ public static class Directing
     public const string Accent = "accent";
     public const int RecentVideos = 2;
     public const string Price = "price";
+    public const string OldPrice = "old-price";
 
     public static Dictionary<string, string> Choose(Vocabularies vocabularies, int seed, IReadOnlyList<IReadOnlyDictionary<string, string>> recent, IReadOnlySet<string>? known = null)
     {
@@ -31,7 +32,7 @@ public static class Directing
     }
 
     static bool Fits(Vocabularies vocabularies, string axis, string id, IReadOnlySet<string>? known) =>
-        !vocabularies.Axes.TryGetValue(axis, out var variants) || (variants.Find(id)?.Requires ?? []).All(r => known?.Contains(r) == true);
+        ((axis == Accent ? vocabularies.Devices.Find(id) : vocabularies.Axes.GetValueOrDefault(axis)?.Find(id))?.Requires ?? []).All(r => known?.Contains(r) == true);
 
     static bool Conflicts(Vocabularies vocabularies, string axis, string id, IReadOnlyDictionary<string, string> chosen)
     {

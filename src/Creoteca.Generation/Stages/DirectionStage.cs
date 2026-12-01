@@ -451,7 +451,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
         return errors;
     }
 
-    public static List<string> FigureErrors(IReadOnlyList<PlanElement> elements, IReadOnlyList<SiteFigure> figures)
+    public static List<string> FigureErrors(IReadOnlyList<PlanElement> elements, IReadOnlyList<SiteFigure> figures, IEnumerable<string>? lines = null)
     {
         var errors = new List<string>();
         if (figures.Count == 0)
@@ -464,7 +464,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
             var figure = figures.FirstOrDefault(f => Verbatim.Numbers(f.Text) is { Count: > 0 } own && own.All(numbers.Contains));
             if (figure is not null && Verbatim.Normalize(text) != Verbatim.Normalize(figure.Shown))
                 errors.Add(Fail("plan.figure", $"/elements/{k}/text: \"{text}\" holds the figure \"{figure.Shown}\"; show the figure alone as \"{figure.Shown}\" and put its words in a separate element next to it"));
-            else if (figure is null && numbers.Count > 0 && FigureUnit().IsMatch(text))
+            else if (figure is null && numbers.Count > 0 && FigureUnit().IsMatch(text) && !(lines ?? []).Any(l => Verbatim.Found(l, text)))
                 errors.Add(Fail("plan.figure", $"/elements/{k}/text: \"{text}\" shows a price or percent that is not among the site figures; use one of: {string.Join(", ", figures.Select(f => f.Shown))}"));
         }
         return errors;
@@ -526,7 +526,7 @@ public sealed partial class DirectionStage(StageRunner runner, PromptRegistry pr
 
     static double Needed(int words) => QualityRules.BeatSeconds(words);
 
-    [GeneratedRegex(@"(?i)(?<!\b(?:без|не|нет|ни|никаких|никакой|никакого)(?:\s+как)?\s+(?:\w+,?\s+(?:(?:и|или|ни)\s+)?){0,4})(кнопк\w*|курсор\w*|стрелк\w*|стрелочк\w*)")]
+    [GeneratedRegex(@"(?i)(?<!\b(?:без|не|нет|ни|никаких|никакой|никакого)(?:\s+как)?\s+(?:\w+,?\s+(?:(?:и|или|ни)\s+)?){0,4})(кнопк\w*|курсор\w*|(?<!часов\w*\s+)стрелк\w*(?!\s+час)|стрелочк\w*)")]
     private static partial Regex Interface();
 
     [GeneratedRegex(@"^\s*\+?[\d\s()\-‐‑–]{7,}\s*$")]

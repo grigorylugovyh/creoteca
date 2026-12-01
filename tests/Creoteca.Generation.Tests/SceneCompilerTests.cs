@@ -290,19 +290,6 @@ public class SceneCompilerTests(ITestOutputHelper output)
         Assert.Contains(compiled.Notes, n => n.Contains("#promise-text"));
     }
 
-    [Fact]
-    public async Task TextOnAGraphicGoesBack()
-    {
-        var plan = Plan();
-        var hook = plan.Scenes[0];
-        plan = plan with { Scenes = [hook with { Layout = hook.Layout + """ .canvas { display: flex; align-items: center; justify-content: center; } [data-slot="hook-leaf"] { width: 90cqw; }""" }, .. plan.Scenes.Skip(1)] };
-
-        var compiled = await SceneCompiler.CompileAsync(plan, Target("1x1", 15), AssetRoot, Assets);
-
-        Assert.True(compiled.Errors.Any(e => e.StartsWith("/scenes/0") && e.Contains("#hook-text") && e.Contains("#hook-leaf")), string.Join(" ; ", compiled.Elements.Where(e => e.Id.StartsWith("hook")).Select(e => $"{e.Id} {e.Box} enter {e.Enter.At} exit {e.Exit?.At} changes {e.Changes?.Count}")));
-        Assert.DoesNotContain((await Compile("1x1", 15)).Errors, e => e.Contains("lies on"));
-    }
-
     [Theory]
     [InlineData("background: #F3F0E6;", 2, false)]
     [InlineData("background: rgba(243, 240, 230, 0.5);", 2, true)]

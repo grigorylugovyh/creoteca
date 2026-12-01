@@ -66,6 +66,16 @@ public class SceneDirectionStageTests
     static Task<StageResult<SceneProject>> Run(SceneDirectionStage stage) =>
         stage.RunAsync(Facts, Brief, Script, Short, Target, "run-script", Model);
 
+    static async Task<(string Notes, SceneProject Project)> NoteAfter(Action<JsonObject> breakIt, params string[] judge)
+    {
+        var chat = new FakeChatClient([Changed(breakIt), .. judge]);
+        var (stage, _) = Create(chat);
+        var result = await Run(stage);
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Equal(1 + judge.Length, chat.Calls.Count);
+        return (string.Join("\n", result.Warnings ?? []), result.Value!);
+    }
+
     static async Task<string> FixAfter(Action<JsonObject> breakIt)
     {
         var chat = new FakeChatClient(Changed(breakIt), Reply);
@@ -224,27 +234,29 @@ public class SceneDirectionStageTests
     }
 
     [Fact]
-    public async Task StructureMustFollowTheChosenAxis()
+    public async Task StructureThatIgnoresTheChosenAxisIsANote()
     {
-        var chat = new FakeChatClient(Reply, Changed(p => p["structure"] = "one-scene"));
+        var chat = new FakeChatClient(Reply);
         var (stage, _) = Create(chat);
 
         var result = await stage.RunAsync(Facts, Brief, Script, Short, Target, "run-script", Model, axes: new Dictionary<string, string>(Axes) { ["structure"] = "one-scene" });
 
         Assert.True(result.Success, string.Join("; ", result.Errors));
-        Assert.Contains("/structure", chat.Calls[1].Messages[^1].Text);
+        Assert.Single(chat.Calls);
+        Assert.Contains(result.Warnings!, w => w.Contains("/structure"));
     }
 
     [Fact]
-    public async Task AccentDeviceMustBeAmongTheDevices()
+    public async Task AccentDeviceMissingFromTheDevicesIsANote()
     {
-        var chat = new FakeChatClient(Reply, Changed(p => p["devices"]!.AsArray().Add(System.Text.Json.Nodes.JsonNode.Parse("""{ "id": "stamp", "purpose": "цена", "step": "s7" }"""))));
+        var chat = new FakeChatClient(Reply);
         var (stage, _) = Create(chat);
 
         var result = await stage.RunAsync(Facts, Brief, Script, Short, Target, "run-script", Model, axes: new Dictionary<string, string>(Axes) { [Directing.Accent] = "stamp" });
 
         Assert.True(result.Success, string.Join("; ", result.Errors));
-        Assert.Contains("stamp", chat.Calls[1].Messages[^1].Text);
+        Assert.Single(chat.Calls);
+        Assert.Contains(result.Warnings!, w => w.Contains("stamp"));
     }
 
     [Fact]
@@ -294,24 +306,40 @@ public class SceneDirectionStageTests
         Assert.Equal(Script.Steps.Count, SceneDirectionStage.ShortSteps(new Concept("c1", "", "", "", "", ""), Script).Count);
 
     [Fact]
-    public async Task SceneCheckErrorGoesBackToTheModel() =>
-        Assert.Contains("/scenes/0/steps/0/beat", await FixAfter(p => p["scenes"]![0]!["steps"]![0]!["beat"] = 2));
+    public async Task SceneCheckOfAStochasticPlanIsANote() =>
+        Assert.Contains("/scenes/0/steps/0/beat", (await NoteAfter(p => p["scenes"]![0]!["steps"]![0]!["beat"] = 2)).Notes);
 
     [Fact]
-    public async Task PosterWithoutTheLogoGoesBack() =>
-        Assert.Contains("logo", await FixAfter(p =>
+    public async Task PosterWithoutTheLogoIsANote() =>
+        Assert.Contains("logo", (await NoteAfter(p =>
         {
             var poster = p["scenes"]![5]!["elements"]!.AsArray();
             poster.Remove(poster.Single(e => (string)e!["id"]! == "poster-logo"));
-        }));
+        })).Notes);
 
     [Fact]
     public async Task UnknownSiteAssetGoesBack() =>
         Assert.Contains("image-99", await FixAfter(p => Element(p, "team-photo")["asset"] = "image-99"));
 
     [Fact]
-    public async Task DeviceThatNeedsItsOwnCodeGoesBack() =>
-        Assert.Contains("tape", await FixAfter(p => p["devices"]![0]!["id"] = "tape"));
+    public async Task SmallMechanicsAreMendedByTheCode()
+    {
+        var (notes, project) = await NoteAfter(p =>
+        {
+            Element(p, "team-report")["enter"] = JsonNode.Parse("""{ "preset": "warpDrive", "beat": 1 }""");
+            Element(p, "team-text")["id"] = "team-report";
+        });
+
+        var elements = project.Plan.Scenes.SelectMany(s => s.Elements).ToList();
+        Assert.Equal(elements.Count, elements.Select(e => e.Id).Distinct().Count());
+        Assert.DoesNotContain(elements, e => e.Enter?.Preset == "warpDrive");
+        Assert.Contains("warpDrive", notes);
+        Assert.Contains("team-report-2", notes);
+    }
+
+    [Fact]
+    public async Task DeviceThatNeedsItsOwnCodeIsANote() =>
+        Assert.Contains("tape", (await NoteAfter(p => p["devices"]![0]!["id"] = "tape")).Notes);
 
     [Fact]
     public async Task OversizedTextIsFittedByCodeWithoutTheModel()
@@ -326,9 +354,9 @@ public class SceneDirectionStageTests
     }
 
     [Fact]
-    public async Task LayoutThatCodeCannotFixGoesBackWithSceneAndFormat()
+    public async Task LayoutThatCodeCannotFixIsANoteWithSceneAndFormat()
     {
-        var message = await FixAfter(p => p["scenes"]![0]!["layout"] = p["scenes"]![0]!["layout"]!.GetValue<string>().Replace("width: 40cqw; aspect-ratio: 4 / 5;", ""));
+        var message = (await NoteAfter(p => p["scenes"]![0]!["layout"] = p["scenes"]![0]!["layout"]!.GetValue<string>().Replace("width: 40cqw; aspect-ratio: 4 / 5;", ""))).Notes;
 
         Assert.Contains("/scenes/0", message);
         Assert.Contains("[1x1]", message);
@@ -382,6 +410,31 @@ public class SceneDirectionStageTests
     }
 
     [Fact]
+    public async Task ClockwiseIsNotAnArrow()
+    {
+        var chat = new FakeChatClient(Changed(p => p["graphics"]!.AsObject().First().Value!["what"] = "лист, слегка наклонённый против часовой стрелки"));
+        var (stage, _) = Create(chat);
+
+        var result = await Run(stage);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Single(chat.Calls);
+    }
+
+    [Fact]
+    public async Task PriceFromAScriptLineIsBackedByTheSite()
+    {
+        var chat = new FakeChatClient(Changed(p => Element(p, "team-report")["text"] = "Отчёт за 99 ₽"));
+        var (stage, _) = Create(chat);
+        var script = Script with { Steps = [.. Script.Steps.Select(s => s.Id == "s6" ? s with { ScreenText = "Отчёт за 99 ₽" } : s)] };
+
+        var result = await stage.RunAsync(Facts, Brief, script, Short, Target, "run-script", Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Single(chat.Calls);
+    }
+
+    [Fact]
     public async Task ProseOfTheDirectorIsNotCheckedForButtons()
     {
         var chat = new FakeChatClient(Changed(p =>
@@ -398,12 +451,12 @@ public class SceneDirectionStageTests
     }
 
     [Fact]
-    public async Task GraphicThatDrawsAButtonGoesBack() =>
-        Assert.Contains("/graphics/", await FixAfter(p => p["graphics"]!.AsObject().First().Value!["what"] = "лист и кнопка «Заказать» под ним"));
+    public async Task GraphicThatDrawsAButtonIsANote() =>
+        Assert.Contains("/graphics/", (await NoteAfter(p => p["graphics"]!.AsObject().First().Value!["what"] = "лист и кнопка «Заказать» под ним")).Notes);
 
     [Fact]
-    public async Task ButtonInTheFrameGoesBack() =>
-        Assert.Contains("кнопк", await FixAfter(p => Element(p, "offer-label")["what"] = "кнопка заявки"));
+    public async Task ButtonInTheFrameIsANote() =>
+        Assert.Contains("кнопк", (await NoteAfter(p => Element(p, "offer-label")["what"] = "кнопка заявки")).Notes);
 
     [Fact]
     public async Task DirectionRunsWithLowReasoning()
@@ -420,18 +473,18 @@ public class SceneDirectionStageTests
     [Fact]
     public async Task EveryErrorIsRecordedInTheRun()
     {
-        var chat = new FakeChatClient(Changed(p => { p["devices"]![0]!["id"] = "tape"; Element(p, "team-photo")["asset"] = "image-99"; }), Reply);
+        var chat = new FakeChatClient(Changed(p => { Element(p, "team-photo")["asset"] = "image-99"; Element(p, "team-text")["graphic"] = "nowhere"; Element(p, "team-text").AsObject().Remove("text"); }), Reply);
         var (stage, runs) = Create(chat);
 
         var result = await Run(stage);
 
         var errors = runs.Load(result.RunId).Attempts[0].Errors;
-        Assert.Contains(errors, e => e.Contains("tape"));
         Assert.Contains(errors, e => e.Contains("image-99"));
+        Assert.Contains(errors, e => e.Contains("nowhere"));
     }
 
     [Fact]
-    public async Task OtherContactsGoBack() =>
-        Assert.Contains("hello@3-day.ru", await FixAfter(p => Element(p, "team-report")["text"] = "Пишите hello@3-day.ru"),
-            StringComparison.Ordinal);
+    public async Task OtherContactsAreANote() =>
+        Assert.Contains("hello@3-day.ru", (await NoteAfter(p => Element(p, "team-report")["text"] = "Пишите hello@3-day.ru",
+            """{ "claims": [ { "stepId": "team-report", "supported": true, "reason": "" } ] }""")).Notes, StringComparison.Ordinal);
 }

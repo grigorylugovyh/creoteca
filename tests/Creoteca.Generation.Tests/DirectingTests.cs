@@ -48,6 +48,16 @@ public class DirectingTests
     }
 
     [Fact]
+    public void StruckPriceNeedsAnOldPrice()
+    {
+        var without = Enumerable.Range(0, 200).Select(seed => Directing.Choose(All, seed, [], new HashSet<string> { Directing.Price })[Directing.Accent]).ToHashSet();
+        var with = Enumerable.Range(0, 200).Select(seed => Directing.Choose(All, seed, [], new HashSet<string> { Directing.Price, Directing.OldPrice })[Directing.Accent]).ToHashSet();
+
+        Assert.DoesNotContain("price-strike", without);
+        Assert.Contains("price-strike", with);
+    }
+
+    [Fact]
     public void VariantsOfTheLastVideosAreLeftOut()
     {
         var recent = new List<IReadOnlyDictionary<string, string>> { Directing.Choose(All, 1, []), Directing.Choose(All, 2, []) };

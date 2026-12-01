@@ -200,6 +200,8 @@ static async Task<int> Creative(IConfiguration config, string[] args, string sta
         case "brief":
         {
             var r = await new BriefStage(runner, prompts).RunAsync(runs.LoadOutput<SiteFacts>(sourceRun), sourceRun, model ?? stageModels[BriefStage.StageName], segment: Option(args, "--segment"), judgeModel: stageModels.GetValueOrDefault(ClaimCheck.StageName));
+            foreach (var note in r.Warnings ?? [])
+                Console.WriteLine($"note: {note}");
             result = (r.Success, r.RunId, r.Cost, r.Errors, r.Value);
             break;
         }
@@ -362,9 +364,18 @@ static async Task<int> Ingest(IConfiguration config, string source, string? mode
 {
     var root = WorkspaceRoot();
     var (_, stageModels, llm) = await Connect(config);
-    var snapshot = Directory.Exists(source)
-        ? SiteSnapshot.Load(source)
-        : await SiteCapture.CaptureAsync(new Uri(source), Path.Combine(root, "fixtures", "sites"), UrlGuard.Default);
+    SiteSnapshot snapshot;
+    try
+    {
+        snapshot = Directory.Exists(source)
+            ? SiteSnapshot.Load(source)
+            : await SiteCapture.CaptureAsync(new Uri(source), Path.Combine(root, "fixtures", "sites"), UrlGuard.Default);
+    }
+    catch (UnusablePageException e)
+    {
+        Console.Error.WriteLine(e.Message);
+        return 4;
+    }
     Console.WriteLine($"snapshot {snapshot.Directory}: {snapshot.Assets.Count} assets, {snapshot.Warnings.Count} warnings");
     foreach (var warning in snapshot.Warnings)
         Console.WriteLine($"  {warning}");

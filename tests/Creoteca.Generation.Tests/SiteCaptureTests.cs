@@ -11,6 +11,33 @@ public class SiteCaptureTests
     public void OnlyImagesTooSmallToEmbedAreRejected(int width, int height, string? reason) =>
         Assert.Equal(reason, SiteCapture.Rejection("content", width, height, 0, new CaptureOptions()));
 
+    const string Forbidden = """
+        <html><body><h1>Forbidden</h1><p>Datetime: 2026-12-01 07:53:53 +0000</p><p>IP: 183.80.142.128</p>
+        <p>If you are not a bot, please copy the report and send it to our support team.</p><button>Copy</button></body></html>
+        """;
+
+    static readonly string Landing = $"""
+        <html><body><h1>Спа в центре города</h1><p>{string.Join(" ", Enumerable.Repeat("Массаж лица и тела, спа-программы для двоих.", 12))}</p>
+        <img src="/spa.jpg" width="800"></body></html>
+        """;
+
+    [Theory]
+    [InlineData(403, false, "403")]
+    [InlineData(404, true, "404")]
+    [InlineData(200, false, "almost no text")]
+    [InlineData(200, true, null)]
+    public void BlockedOrEmptyPageIsNotASite(int status, bool landing, string? reason)
+    {
+        var page = PageExtractor.Extract(landing ? Landing : Forbidden, new Uri("https://example.ru/"));
+
+        var unusable = SiteCapture.Unusable(status, page);
+
+        if (reason is null)
+            Assert.Null(unusable);
+        else
+            Assert.Contains(reason, unusable);
+    }
+
     [Fact]
     public void LogosAreKeptWhateverTheirSize() =>
         Assert.Null(SiteCapture.Rejection("logo", 176, 40, 0, new CaptureOptions()));

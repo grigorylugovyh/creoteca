@@ -13,6 +13,8 @@ public sealed record CaptureOptions(
     long MaxVideoBytes = 100 * 1024 * 1024,
     int MinImageSide = 150);
 
+public sealed class UnusablePageException(string message) : Exception(message);
+
 public static class SiteCapture
 {
     const string ColorsScript = """
@@ -132,7 +134,7 @@ public static class SiteCapture
         });
 
         var page = await context.NewPageAsync();
-        await page.GotoAsync(url.ToString(), new() { WaitUntil = WaitUntilState.DOMContentLoaded, Timeout = options.TimeoutMs });
+        var answer = await page.GotoAsync(url.ToString(), new() { WaitUntil = WaitUntilState.DOMContentLoaded, Timeout = options.TimeoutMs });
         try
         {
             await page.WaitForLoadStateAsync(LoadState.Load, new() { Timeout = options.TimeoutMs });
@@ -154,6 +156,11 @@ public static class SiteCapture
             .Select(g => g.MaxBy(i => i.Area))
             .ToList();
         var facts = PageExtractor.Extract(html, finalUrl);
+        if (Unusable(answer?.Status, facts) is { } reason)
+        {
+            Directory.Delete(directory, true);
+            throw new UnusablePageException($"{url}: {reason}");
+        }
 
         var warnings = new List<string>();
         using var http = new GuardedHttp(guard);
@@ -178,6 +185,18 @@ public static class SiteCapture
         };
         snapshot.Save();
         return snapshot;
+    }
+
+    public const int MinWords = 50;
+
+    public static string? Unusable(int? status, PageFacts page)
+    {
+        if (status >= 400)
+            return $"the site answered {status}: the page is missing or closed to the robot, there is nothing to build a video from";
+        var words = page.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
+        if (words < MinWords && page.Images.Count == 0)
+            return $"the page has almost no text ({words} words) and no images: it is empty or a bot check, there is nothing to build a video from";
+        return null;
     }
 
     static async Task<bool> IsAllowedAsync(Uri url, UrlGuard guard, Dictionary<string, bool> cache)

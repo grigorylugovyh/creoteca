@@ -330,12 +330,12 @@ public class CreativeStagesTests
     public async Task RankedFactsAreVerbatimAndLevelled()
     {
         var broken = RankedBrief("Растения, которые не нужно спасать", "Растения живут вечно").Replace("\"level\": 3", "\"level\": 5");
-        var chat = new FakeChatClient(broken, RankedBrief("Растения, которые не нужно спасать"), HookReadings, HookVerdicts(), BriefClaims());
+        var chat = new FakeChatClient(broken, HookReadings, HookVerdicts(), BriefClaims(), RankedBrief("Растения, которые не нужно спасать"), HookReadings, HookVerdicts(), BriefClaims());
 
         var result = await new BriefStage(Runner(chat), Prompts).RunAsync(Facts, "run-ingest", Model);
 
         Assert.True(result.Success, string.Join("; ", result.Errors));
-        var fix = chat.Calls[1].Messages[2].Text!;
+        var fix = chat.Calls[4].Messages[2].Text!;
         Assert.Contains("/strengths/0/level", fix);
         Assert.Contains("/strengths/1/fact", fix);
     }
@@ -452,6 +452,52 @@ public class CreativeStagesTests
         Assert.Contains("на сайте не сказано, что подбирают под подоконник", fix);
     }
 
+    [Theory]
+    [InlineData("АКЦИЯ!!! Скидка 10% действует в филиале по ул. Армавирская, 20 с 1 июля и до конца 2024 года на шиномонтаж", "до конца 2024")]
+    [InlineData("Скидка 10% на шиномонтаж до 31.12.2025", "до 31.12.2025")]
+    [InlineData("Скидка 10% на шиномонтаж по 30 июня 2025 года", "по 30 июня 2025")]
+    [InlineData("Скидка 10% на шиномонтаж до конца 2026 года", null)]
+    [InlineData("Скидка 10% на шиномонтаж. Филиал работает с декабря 2024 года", null)]
+    [InlineData("Скидка 15% до конца 2024 года. Скидка 10% на шиномонтаж всегда", null)]
+    public void OfferThatTheSiteSaysHasEndedIsANote(string site, string? ended)
+    {
+        var brief = ParsedBriefV2 with { MainOffer = new("Скидка 10% на услуги шиномонтажа", null, null, null, "Скидка 10% на шиномонтаж") };
+
+        var notes = BriefStage.Ended(brief, site, 2026);
+
+        if (ended is null)
+            Assert.Empty(notes);
+        else
+            Assert.Contains(ended, Assert.Single(notes));
+    }
+
+    [Fact]
+    public async Task EndedOfferDoesNotStopTheBrief()
+    {
+        var chat = new FakeChatClient(LeadBriefJson, HookReadings, HookVerdicts(), BriefClaims());
+
+        var result = await new BriefStage(Runner(chat), Prompts).RunAsync(Facts with { SourceText = "Гарантия 30 дней действует до конца 2024 года." }, "run-ingest", Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Equal(4, chat.Calls.Count);
+        Assert.Contains(result.Warnings ?? [], w => w.Contains("до конца 2024"));
+    }
+
+    [Fact]
+    public async Task EveryBriefCheckSpeaksInTheSameAttempt()
+    {
+        var broken = LeadBriefJson.Replace("\"facts\": [\"Гарантия 30 дней\",", "\"facts\": [\"Работаем без выходных\",");
+        var chat = new FakeChatClient(broken, HookReadings, HookVerdicts(false, false, true), BriefClaims(1, "offer"), LeadBriefJson, HookReadings, HookVerdicts(), BriefClaims());
+
+        var result = await new BriefStage(Runner(chat), Prompts).RunAsync(Facts, "run-ingest", Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        var fix = chat.Calls[4].Messages[2].Text!;
+        Assert.Contains("/facts/0", fix);
+        Assert.Contains("/avatar/hooks/0", fix);
+        Assert.Contains("/mainOffer/text", fix);
+    }
+
     [Fact]
     public async Task ClaimJudgeRunsOnItsOwnModel()
     {
@@ -512,13 +558,13 @@ public class CreativeStagesTests
     [Fact]
     public async Task BriefIsSentBackWhenFewerThanTwoHooksAreUnderstood()
     {
-        var chat = new FakeChatClient(LeadBriefJson, HookReadings, HookVerdicts(true, false, false), LeadBriefJson, HookReadings, HookVerdicts(), BriefClaims());
+        var chat = new FakeChatClient(LeadBriefJson, HookReadings, HookVerdicts(true, false, false), BriefClaims(1), LeadBriefJson, HookReadings, HookVerdicts(), BriefClaims());
 
         var result = await new BriefStage(Runner(chat), Prompts).RunAsync(Facts, "run-ingest", Model);
 
         Assert.True(result.Success, string.Join("; ", result.Errors));
-        Assert.Equal(7, chat.Calls.Count);
-        var fix = chat.Calls[3].Messages[2].Text!;
+        Assert.Equal(8, chat.Calls.Count);
+        var fix = chat.Calls[4].Messages[2].Text!;
         Assert.Contains("/avatar/hooks/1", fix);
         Assert.Contains("непонятно, что предлагают", fix);
     }
@@ -528,13 +574,13 @@ public class CreativeStagesTests
     {
         var good = BriefV2.Replace("\"tone\":", "\"lead\": { \"benefit\": \"Растение приживётся, или заменим\", \"proof\": \"Гарантия 30 дней\", \"awareness\": \"aware\" }, \"tone\":");
         var broken = good.Replace("\"proof\": \"Гарантия 30 дней\"", "\"proof\": \"Живут вечно\"").Replace("\"awareness\": \"aware\"", "\"awareness\": \"maybe\"");
-        var chat = new FakeChatClient(broken, good, HookReadings, HookVerdicts(), BriefClaims());
+        var chat = new FakeChatClient(broken, HookReadings, HookVerdicts(), BriefClaims(), good, HookReadings, HookVerdicts(), BriefClaims());
 
         var result = await new BriefStage(Runner(chat), Prompts).RunAsync(Facts, "run-ingest", Model);
 
         Assert.True(result.Success, string.Join("; ", result.Errors));
         Assert.Equal("Гарантия 30 дней", result.Value!.Lead!.Proof);
-        var fix = chat.Calls[1].Messages[2].Text!;
+        var fix = chat.Calls[4].Messages[2].Text!;
         Assert.Contains("/lead/proof", fix);
         Assert.Contains("/lead/awareness", fix);
     }

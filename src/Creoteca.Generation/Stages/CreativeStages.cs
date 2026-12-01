@@ -175,23 +175,42 @@ public sealed partial class BriefStage(StageRunner runner, PromptRegistry prompt
             var check = Check(reply, facts, factsText, source);
             if (check.Value is not null)
                 check = check with { Value = check.Value with { Contacts = BriefContacts.From(facts), Arguments = check.Value.Arguments?.Select((a, i) => a with { Id = $"arg-{i + 1}" }).ToList() } };
-            if (check.Errors.Count > 0 || check.Value?.Lead is null)
+            if (check.Value?.Lead is null || check.Value.Avatar is null)
                 return check;
+            var errors = check.Errors.ToList();
             var failures = await new HookTest(runner, prompts).FailuresAsync(check.Value, model);
-            var hooks = check.Value.Avatar!.Hooks;
-            if (hooks.Count - failures.Count >= MinUnderstoodHooks)
-            {
-                var brief = check.Value with { Avatar = check.Value.Avatar with { Hooks = [.. hooks.Where((_, i) => failures.All(f => f.Index != i))] } };
-                var claims = Claims(brief);
-                var unsupported = await new ClaimCheck(runner, prompts).FailuresAsync(new VideoScript("brief", [.. claims.Select(c => c.Step)]), factsText, source, judgeModel ?? model);
-                return check with { Value = brief, Errors = [.. unsupported.Select(f => $"{claims[f.Index].Path}: \"{f.Step.ScreenText}\" — {f.Claim.Reason}; say only what the site says, in its words if needed")] };
-            }
-            return check with
-            {
-                Errors = [.. failures.Select(f => $"/avatar/hooks/{f.Index}: a viewer who knows nothing about the site reads \"{f.Reading.Hook}\" as \"{f.Reading.About}\", offer: \"{f.Reading.Offer}\" — {f.Verdict.Reason}; {(check.Value.Avatar.HookStyle == "product" ? "rewrite it as what is offered plus its strongest fact" : "rewrite it as a situation the viewer recognizes plus a promise that solves this very situation")}")],
-            };
+            var hooks = check.Value.Avatar.Hooks;
+            if (hooks.Count - failures.Count < MinUnderstoodHooks)
+                errors.AddRange(failures.Select(f => $"/avatar/hooks/{f.Index}: a viewer who knows nothing about the site reads \"{f.Reading.Hook}\" as \"{f.Reading.About}\", offer: \"{f.Reading.Offer}\" — {f.Verdict.Reason}; {(check.Value.Avatar.HookStyle == "product" ? "rewrite it as what is offered plus its strongest fact" : "rewrite it as a situation the viewer recognizes plus a promise that solves this very situation")}"));
+            var brief = check.Value with { Avatar = check.Value.Avatar with { Hooks = [.. hooks.Where((_, i) => failures.All(f => f.Index != i))] } };
+            var claims = Claims(brief);
+            var unsupported = await new ClaimCheck(runner, prompts).FailuresAsync(new VideoScript("brief", [.. claims.Select(c => c.Step)]), factsText, source, judgeModel ?? model);
+            errors.AddRange(unsupported.Select(f => $"{claims[f.Index].Path}: \"{f.Step.ScreenText}\" — {f.Claim.Reason}; say only what the site says, in its words if needed"));
+            return check with { Value = brief, Errors = errors, Notes = Ended(brief, source, DateTime.Today.Year) };
         });
     }
+
+    public static IReadOnlyList<string> Ended(Brief brief, string site, int year)
+    {
+        var offer = brief.MainOffer;
+        if (offer is null)
+            return [];
+        var numbers = Verbatim.Numbers(string.Join(" ", offer.Text, offer.Line, offer.Terms)).Distinct().ToList();
+        var sentences = SentenceEnd().Split(site).Append(string.Join(" ", offer.Text, offer.Line, offer.Terms));
+        return [.. sentences
+            .Where(s => numbers.Any(n => Verbatim.Numbers(s).Contains(n)))
+            .SelectMany(s => Until().Matches(s))
+            .Where(m => int.Parse(m.Groups["year"].Value) < year)
+            .Select(m => m.Value)
+            .Distinct()
+            .Select(m => $"/mainOffer: the site says the offer runs «{m}», it may be over; check it with the business before running the video")];
+    }
+
+    [GeneratedRegex(@"(?<=(?:^|[\s(«])\p{L}{4,}[.!?]+|[!?]+)\s+(?=\p{Lu})|\n+")]
+    private static partial Regex SentenceEnd();
+
+    [GeneratedRegex(@"\b(?:до|по)\s+(?:конца\s+)?(?:\d{1,2}(?:\.\d{1,2}\.|\s+\p{L}+\s+))?(?<year>(?:19|20)\d{2})\b", RegexOptions.IgnoreCase)]
+    private static partial Regex Until();
 
     public static AudienceSegment? Segment(SiteFacts facts, string? id) =>
         facts.Segments?.FirstOrDefault(s => s.Id == id)

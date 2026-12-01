@@ -415,7 +415,7 @@ static int Usage()
     Console.Error.WriteLine("  creoteca render <document.json> <output-dir> [music-dir]");
     Console.Error.WriteLine("  creoteca render <composition.json> <output-dir> [platform]");
     Console.Error.WriteLine("  creoteca render <scenes.json> <output-dir> [platform] [--format 1x1] [--duration 15]");
-    Console.Error.WriteLine("  creoteca scenes <script-run> [--platform vk] [--wishes text] [--model id] [--reasoning none|low|high|default] [--plan scene-direction-run] [--seed n] [--like scene-direction-run] [--review] [--render]");
+    Console.Error.WriteLine("  creoteca scenes <script-run> [--platform vk] [--wishes text] [--model id] [--reasoning none|low|high|default] [--plan scene-direction-run] [--seed n] [--like scene-direction-run] [--review] [--render] [--duration 15,30]");
     Console.Error.WriteLine("  creoteca blind <out-dir> <sheet.png>... [--seed n]");
     Console.Error.WriteLine("  creoteca graphics <scenes.json> [--model id] [--reasoning none|low|high|default] [--platform vk]");
     Console.Error.WriteLine("  creoteca sheet <composition.json> [--platform vk] [--format 9x16] [--strip 2:3] [--crop x,y,w,h]");
@@ -563,11 +563,12 @@ static async Task<int> Scenes(IConfiguration config, string[] args, string scrip
     }
 
     var scenesPath = Path.Combine(project, SceneProject.FileName);
-    if (args.Contains("--render") && scenes.Plan.Only15 == true)
+    var durations = (Option(args, "--duration") ?? ((int)SceneChecks.ShortSeconds).ToString()).Split(',').Select(int.Parse).ToList();
+    if (args.Contains("--render") && scenes.Plan.Only15 == true && durations.Contains((int)SceneChecks.LongSeconds))
         Console.WriteLine($"{SceneChecks.LongSeconds} с: не собран, на сайте нет доводов сверх {SceneChecks.ShortSeconds} с");
     if (args.Contains("--render"))
         foreach (var format in DirectionStage.Formats(target))
-            foreach (var duration in SceneChecks.Durations(scenes.Plan))
+            foreach (var duration in SceneChecks.Durations(scenes.Plan).Where(durations.Contains))
                 if (await RenderScenes(scenesPath, Path.Combine(project, "out"), platform, format.Format, duration) != 0)
                     return 3;
     Console.WriteLine($"saved {scenesPath}, cost {cost}");

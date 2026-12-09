@@ -11,7 +11,13 @@ public sealed record BriefProduct(string Name, string Description);
 
 public sealed record BriefOffer(string Text, decimal? Price, string? Currency, string? Terms = null, string? Line = null);
 
-public sealed record Avatar(string Who, string Situation, string MainPain, List<string> Hooks, string? HookStyle = null);
+public sealed record HookFact(string Fact, string Meaning);
+
+public sealed record HookDraft(string Angle, string Text, string Stranger);
+
+public sealed record HookWork(string Sells, string Moment, string Result, string Barrier, List<HookFact> Facts, List<HookDraft> Drafts, string Choice);
+
+public sealed record Avatar(string Who, string Situation, string MainPain, List<string> Hooks, string? HookStyle = null, HookWork? HookWork = null);
 
 public sealed record CallToAction(string Action, string ButtonText, bool Required = false);
 
@@ -175,13 +181,13 @@ public sealed partial class BriefStage(StageRunner runner, PromptRegistry prompt
             var check = Check(reply, facts, factsText, source);
             if (check.Value is not null)
                 check = check with { Value = check.Value with { Contacts = BriefContacts.From(facts), Arguments = check.Value.Arguments?.Select((a, i) => a with { Id = $"arg-{i + 1}" }).ToList() } };
-            if (check.Value?.Lead is null || check.Value.Avatar is null)
+            if (check.Value?.Lead is null || check.Value.Avatar?.Hooks is null)
                 return check;
             var errors = check.Errors.ToList();
             var failures = await new HookTest(runner, prompts).FailuresAsync(check.Value, model);
             var hooks = check.Value.Avatar.Hooks;
             if (hooks.Count - failures.Count < MinUnderstoodHooks)
-                errors.AddRange(failures.Select(f => $"/avatar/hooks/{f.Index}: a viewer who knows nothing about the site reads \"{f.Reading.Hook}\" as \"{f.Reading.About}\", offer: \"{f.Reading.Offer}\" — {f.Verdict.Reason}; {(check.Value.Avatar.HookStyle == "product" ? "rewrite it as what is offered plus its strongest fact" : "rewrite it as a situation the viewer recognizes plus a promise that solves this very situation")}"));
+                errors.AddRange(failures.Select(f => $"/avatar/hooks/{f.Index}: a viewer who knows nothing about the site reads \"{f.Reading.Hook}\" as \"{f.Reading.About}\", offer: \"{f.Reading.Offer}\" — {f.Verdict.Reason}; take another draft that passes the stranger test or write a new one: name what is sold in the buyer's words with one strong fact, or a moment the site names with a promise that solves it"));
             var brief = check.Value with { Avatar = check.Value.Avatar with { Hooks = [.. hooks.Where((_, i) => failures.All(f => f.Index != i))] } };
             var claims = Claims(brief);
             var unsupported = await new ClaimCheck(runner, prompts).FailuresAsync(new VideoScript("brief", [.. claims.Select(c => c.Step)]), factsText, source, judgeModel ?? model);
@@ -451,7 +457,7 @@ public sealed class ConceptsStage(StageRunner runner, PromptRegistry prompts)
                 check = check with { Errors = [.. check.Errors, .. TimelineErrors(check.Value.Concepts ?? [], fitting)] };
             if (check.Errors.Count > 0)
                 return check;
-            var claims = Claims(check.Value!.Concepts);
+            var claims = Claims(check.Value!.Concepts, brief.Avatar?.Hooks ?? []);
             if (claims.Count == 0)
                 return check;
             var failures = await new ClaimCheck(runner, prompts).FailuresAsync(new VideoScript("concepts", [.. claims.Select(c => c.Step)]), factsText, BriefStage.SourceText(facts), judgeModel ?? model);
@@ -459,10 +465,12 @@ public sealed class ConceptsStage(StageRunner runner, PromptRegistry prompts)
         });
     }
 
-    static List<(string Path, ScriptStep Step)> Claims(List<Concept> concepts) =>
+    static bool BriefHook(IReadOnlyList<string> briefHooks, string text) => briefHooks.Any(h => Verbatim.Normalize(h) == Verbatim.Normalize(text));
+
+    static List<(string Path, ScriptStep Step)> Claims(List<Concept> concepts, IReadOnlyList<string> briefHooks) =>
         [.. concepts.SelectMany((c, i) =>
             (c.Lines ?? []).Select((l, k) => ($"/concepts/{i}/lines/{k}", $"{c.Id}/line-{k + 1}", l.Text))
-            .Concat((c.Hooks ?? []).Select((h, k) => ($"/concepts/{i}/hooks/{k}/text", $"{c.Id}/hook-{k + 1}", h.Text))))
+            .Concat((c.Hooks ?? []).Select((h, k) => ($"/concepts/{i}/hooks/{k}/text", $"{c.Id}/hook-{k + 1}", h.Text)).Where(h => !BriefHook(briefHooks, h.Item3))))
             .Select(x => (x.Item1, new ScriptStep(x.Item2, "claim", x.Item3, "", [], null, 0, "")))];
 
     public const int ShortSeconds = 15;
@@ -530,8 +538,8 @@ public sealed class ConceptsStage(StageRunner runner, PromptRegistry prompts)
                 errors.Add($"/concepts/{i}/hook: must not be empty");
             if (concepts[i].Format is { } format && !formats.ContainsKey(format))
                 errors.Add($"/concepts/{i}/format: \"{format}\" is not in the format library, use one of: {string.Join(", ", formats.Keys)}");
-            if (concepts[i].Hooks is { } hooks && hooks.Count != HookCount)
-                errors.Add($"/concepts/{i}/hooks: give {HookCount} hook scenes, got {hooks.Count}");
+            if (concepts[i].Hooks is { } hooks)
+                CheckHooks(hooks, $"/concepts/{i}/hooks", brief.Avatar?.Hooks ?? [], errors);
             if (concepts[i].Visuals is null && concepts[i].Lines is { Count: < 4 or > 9 } few)
                 errors.Add($"/concepts/{i}/lines: give 4–9 screen lines, got {few.Count}");
             else if (concepts[i].Lines is { } lines)
@@ -540,6 +548,24 @@ public sealed class ConceptsStage(StageRunner runner, PromptRegistry prompts)
                 errors.Add($"/concepts/{i}/hero: name the main object and give 2–4 of its states");
         }
         return new(parsed.Value, errors);
+    }
+
+    static void CheckHooks(List<HookScene> hooks, string path, List<string> briefHooks, List<string> errors)
+    {
+        if (briefHooks.Count == 0)
+        {
+            if (hooks.Count != HookCount)
+                errors.Add($"{path}: give {HookCount} hook scenes, got {hooks.Count}");
+            return;
+        }
+        var expected = Math.Min(HookCount, briefHooks.Count);
+        if (hooks.Count != expected)
+            errors.Add($"{path}: give {expected} hook scenes with different hooks of the brief, got {hooks.Count}");
+        for (var k = 0; k < hooks.Count; k++)
+            if (!BriefHook(briefHooks, hooks[k].Text))
+                errors.Add($"{path}/{k}/text: \"{hooks[k].Text}\" is not a hook of the brief; the hooks are written and checked in the brief, take one of them word for word: {string.Join(" | ", briefHooks)}");
+            else if (hooks.Take(k).Any(h => Verbatim.Normalize(h.Text) == Verbatim.Normalize(hooks[k].Text)))
+                errors.Add($"{path}/{k}/text: \"{hooks[k].Text}\" repeats another hook of this idea; take different hooks of the brief");
     }
 
     static void CheckLines(List<ConceptLine> lines, string path, string facts, Brief brief, List<string> errors)

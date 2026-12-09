@@ -593,6 +593,18 @@ public class CreativeStagesTests
     }
 
     [Fact]
+    public async Task BriefWithoutHooksIsSentBack()
+    {
+        var hookless = System.Text.RegularExpressions.Regex.Replace(LeadBriefJson, @",\s*""hooks"": \[[^\]]*\]", "");
+        var chat = new FakeChatClient(hookless, LeadBriefJson, HookReadings, HookVerdicts(), BriefClaims());
+
+        var result = await new BriefStage(Runner(chat), Prompts).RunAsync(Facts, "run-ingest", Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Contains("/avatar/hooks: give 2..5 hooks, got 0", chat.Calls[1].Messages[2].Text);
+    }
+
+    [Fact]
     public async Task BriefLeadNeedsVerbatimProofAndKnownAwareness()
     {
         var good = BriefV2.Replace("\"tone\":", "\"lead\": { \"benefit\": \"Растение приживётся, или заменим\", \"proof\": \"Гарантия 30 дней\", \"awareness\": \"aware\" }, \"tone\":");
@@ -751,6 +763,68 @@ public class CreativeStagesTests
         Assert.Contains(script.Steps.Skip(1), s => !kept.Contains(s.ScreenText) && !s.VisualIdea.StartsWith("кадр"));
     }
 
+    static Brief HookedTimelineBrief => TimelineBrief with { Avatar = TimelineBrief.Avatar! with { Hooks = ["Подбор растения под подоконник", "Гарантия 30 дней", "Доставка за 2 часа"] } };
+
+    [Fact]
+    public async Task ConceptHooksAreTheBriefHooksAndAreNotJudgedAgain()
+    {
+        var wrong = TimelineConcepts(("before-after", 0), ("three-reasons", 0), ("demo", 0));
+        var first = wrong.IndexOf("\"Доставка за 2 часа\"");
+        wrong = wrong[..first] + "\"Растения за 2 часа\"" + wrong[(first + "\"Доставка за 2 часа\"".Length)..];
+        var second = wrong.IndexOf("\"Подбор растения под подоконник\"", wrong.IndexOf("concept-2"));
+        wrong = wrong[..second] + "\"Гарантия 30 дней\"" + wrong[(second + "\"Подбор растения под подоконник\"".Length)..];
+        var chat = new FakeChatClient(wrong, TimelineConcepts(("before-after", 0), ("three-reasons", 0), ("demo", 0)));
+
+        var result = await new ConceptsStage(Runner(chat), Prompts).RunAsync(Facts, HookedTimelineBrief, "run-brief", Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Equal(2, chat.Calls.Count);
+        var fix = chat.Calls[1].Messages[2].Text!;
+        Assert.Contains("/concepts/0/hooks/1/text: \"Растения за 2 часа\"", fix);
+        Assert.Contains("/concepts/1/hooks/2/text: \"Гарантия 30 дней\"", fix);
+        Assert.DoesNotContain("/concepts/2", fix);
+    }
+
+    [Fact]
+    public async Task ConceptTakesAsManyHooksAsTheBriefKept()
+    {
+        var two = HookedTimelineBrief with { Avatar = HookedTimelineBrief.Avatar! with { Hooks = ["Подбор растения под подоконник", "Гарантия 30 дней"] } };
+        var three = TimelineConcepts(("before-after", 0), ("three-reasons", 0), ("demo", 0)).Replace(",{\"text\":\"Доставка за 2 часа\",\"style\":\"product\",\"scene\":\"горшок въезжает\"}", ",{\"text\":\"Гарантия 30 дней\",\"style\":\"product\",\"scene\":\"горшок въезжает\"}");
+        var chat = new FakeChatClient(three, TimelineConcepts(("before-after", 0), ("three-reasons", 0), ("demo", 0)).Replace(",{\"text\":\"Доставка за 2 часа\",\"style\":\"product\",\"scene\":\"горшок въезжает\"}", ""));
+
+        var result = await new ConceptsStage(Runner(chat), Prompts).RunAsync(Facts, two, "run-brief", Model);
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Contains("/concepts/0/hooks: give 2 hook scenes with different hooks of the brief, got 3", chat.Calls[1].Messages[2].Text);
+        Assert.Equal(2, result.Value!.Concepts[0].Hooks!.Count);
+    }
+
+    [Fact]
+    public void BriefKeepsTheWorkBehindItsHooks()
+    {
+        var json = BriefV2.Replace("\"hooks\": [", """
+            "hookWork": {
+              "sells": "Мы продаём комнатные растения для занятых горожан, чтобы дома было зелено без ухода",
+              "moment": "растение опять засохло",
+              "result": "живое растение без хлопот",
+              "barrier": "боится, что снова погибнет",
+              "facts": [{ "fact": "Гарантия 30 дней", "meaning": "если погибнет, заменят" }],
+              "drafts": [{ "angle": "barrier", "text": "Комнатные растения с гарантией 30 дней", "stranger": "растения; мне, если цветы гибнут; гарантия" }],
+              "choice": "гарантия снимает главный страх"
+            },
+            "hooks": [
+            """);
+
+        var brief = JsonReply.Parse<Brief>(json).Value!;
+
+        Assert.StartsWith("Мы продаём комнатные растения", brief.Avatar!.HookWork!.Sells);
+        Assert.Equal("barrier", brief.Avatar.HookWork.Drafts[0].Angle);
+        Assert.Equal("если погибнет, заменят", brief.Avatar.HookWork.Facts[0].Meaning);
+        var avatar = Schemas.Load("brief-v10").GetProperty("properties").GetProperty("avatar");
+        Assert.Contains("hookWork", avatar.GetProperty("required").EnumerateArray().Select(e => e.GetString()));
+        Assert.Equal("brief-v10", Prompts.Latest("brief", "default").SchemaOr("brief"));
+    }
+
     [Fact]
     public async Task ConceptsBuildIdeasOverTheTimelinesOfFormatsThatFit()
     {
@@ -758,7 +832,7 @@ public class CreativeStagesTests
             TimelineConcepts(("price-reveal", 0), ("three-reasons", 1), ("demo", 0)),
             TimelineConcepts(("before-after", 0), ("three-reasons", 0), ("demo", 0)));
 
-        var result = await new ConceptsStage(Runner(chat), Prompts).RunAsync(Facts, TimelineBrief, "run-brief", Model);
+        var result = await new ConceptsStage(Runner(chat), Prompts).RunAsync(Facts, HookedTimelineBrief, "run-brief", Model);
 
         Assert.True(result.Success, string.Join("; ", result.Errors));
         var prompt = chat.Calls[0].Messages[0].Text!;

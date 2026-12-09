@@ -104,6 +104,24 @@ public class SceneCompilerTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task SiteSvgIsNeverCroppedAndItsBoxHasItsProportions()
+    {
+        var plan = Plan();
+        var poster = plan.Scenes.Single(s => s.Role == "poster");
+        var logo = new SceneElement("poster-wide-logo", "логотип", "бренд", Asset: "image-7", Layer: 2);
+        plan = plan with { Scenes = [.. plan.Scenes.Select(s => s != poster ? s : s with { Elements = [.. s.Elements, logo], Layout = s.Layout + """ [data-slot="poster-wide-logo"] { width: 40cqw; aspect-ratio: 4 / 1; }""" })] };
+        var assets = new Dictionary<string, string>(Assets) { ["image-7"] = "assets/wide-logo.svg" };
+
+        var compiled = await SceneCompiler.CompileAsync(plan, Target("1x1", 15), AssetRoot, assets);
+
+        var box = compiled.Elements.Single(e => e.Id == "poster-wide-logo").Box!;
+        Assert.Equal(6, box.W / box.H, 1);
+        await using var session = await Open(compiled, "1x1", 15);
+        var fits = await session.EvaluateAsync<string>("() => ['poster-wide-logo', 'hook-bg'].map(id => getComputedStyle(document.querySelector(`[data-id=\"${id}\"] img`)).objectFit).join('|')");
+        Assert.Equal("contain|cover", fits);
+    }
+
+    [Fact]
     public async Task CompiledScenesExposeLaidOutElements()
     {
         var compiled = await Compile("1x1", 30);

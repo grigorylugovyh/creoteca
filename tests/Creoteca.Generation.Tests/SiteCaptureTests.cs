@@ -5,6 +5,15 @@ namespace Creoteca.Generation.Tests;
 public class SiteCaptureTests
 {
     [Theory]
+    [InlineData("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"642\" height=\"97\" viewBox=\"0 0 321 48.5\">", 642, 97)]
+    [InlineData("<?xml version=\"1.0\"?><svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 600 100\">", 600, 100)]
+    [InlineData("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"100%\" viewBox=\"10 10 300,150\">", 300, 150)]
+    [InlineData("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120px\" height=\"40px\">", 120, 40)]
+    [InlineData("<svg xmlns=\"http://www.w3.org/2000/svg\">", null, null)]
+    public void SvgSizeComesFromItsSizeOrItsViewBox(string svg, int? width, int? height) =>
+        Assert.Equal(width is null ? null : (width.Value, height!.Value), SiteCapture.SvgSize(svg + "<rect/></svg>"));
+
+    [Theory]
     [InlineData(336, 200, null)]
     [InlineData(1646, 633, null)]
     [InlineData(120, 80, "too small: 120×80, the short side must be at least 150 px to fit a card or a thumbnail")]

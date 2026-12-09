@@ -46,6 +46,7 @@ public sealed class SceneDirectionStage(StageRunner runner, PromptRegistry promp
         var devices = Devices(vocabularies);
         var between = vocabularies.Transitions.Entries.Where(e => e.Script is not null).Select(e => e.Id).ToList();
         var logo = facts.Assets.FirstOrDefault(a => a.Id == facts.LogoAssetId);
+        var blurs = logo is { Kind: "image", Width: > 0 };
         var only15 = script.Steps.All(s => shortSteps.Contains(s.Id));
         var longest = only15 ? SceneChecks.ShortSeconds : SceneChecks.LongSeconds;
         var call = new StageCall(
@@ -70,7 +71,8 @@ public sealed class SceneDirectionStage(StageRunner runner, PromptRegistry promp
                 ["transitions"] = vocabularies.Transitions.Catalog(between),
                 ["wishes"] = string.IsNullOrWhiteSpace(wishes) ? "нет" : wishes,
                 ["assets"] = JsonSerializer.Serialize(facts.Assets.Where(x => x.Role != "logo" && x.Kind == "image").Select(x => new { x.Id, x.Description, x.Alt, x.Width, x.Height, x.Risk }), PromptJson.Options),
-                ["logo"] = logo is null ? "нет" : $"{logo.Id}, {logo.Width}×{logo.Height} px{(logo.Description is { } d ? $": {d}" : "")}; рамка не шире {DirectionStage.MaxLogoScale * (logo.Width ?? 0)} px, иначе логотип будет мыльным",
+                ["logo"] = logo is null ? "нет" : blurs ? $"{logo.Id}, {logo.Width}×{logo.Height} px{(logo.Description is { } d ? $": {d}" : "")}; рамка не шире {DirectionStage.MaxLogoScale * (logo.Width ?? 0)} px, иначе логотип будет мыльным; рамка в пропорциях логотипа, код всё равно поставит их сам"
+                    : $"{logo.Id}, векторный{(logo is { Width: > 0, Height: > 0 } ? $", пропорции {logo.Width}×{logo.Height}" : "")}{(logo.Description is { } v ? $": {v}" : "")}; рамка в пропорциях логотипа, код всё равно поставит их сам",
                 ["contacts"] = DirectionStage.Contacts(brief) is { Count: > 0 } contacts ? string.Join("\n", contacts.Select(c => $"- {c}")) : "нет",
                 ["figures"] = facts.Figures is { Count: > 0 } figures ? string.Join("\n", figures.Select(f => $"- {f.Shown} — {f.Caption}{(f.InferredUnit ? " (единица выведена из контекста страницы)" : "")}; {Heard(f, script)}")) : "нет",
                 ["finale"] = Finale(brief, script, facts),
@@ -152,8 +154,8 @@ public sealed class SceneDirectionStage(StageRunner runner, PromptRegistry promp
             }
             plan = plan with { Scenes = [.. plan.Scenes.Select(s => s with { Elements = [.. s.Elements.Select(e => Uncounted(e, notes))] })] };
 
-            if (logo is { Width: > 0 })
-                plan = plan with { Scenes = [.. plan.Scenes.Select(s => s with { Elements = [.. s.Elements.Select(e => e.Asset == logo.Id ? e with { MaxWidth = DirectionStage.MaxLogoScale * logo.Width } : e)] })] };
+            if (logo is { Width: > 0, Height: > 0 })
+                plan = plan with { Scenes = [.. plan.Scenes.Select(s => s with { Elements = [.. s.Elements.Select(e => e.Asset == logo.Id ? e with { MaxWidth = blurs ? DirectionStage.MaxLogoScale * logo.Width : null, Ratio = (double)logo.Width!.Value / logo.Height!.Value } : e)] })] };
             var project = Path.Combine(directory, Project);
             var assets = CopyAssets(plan, project);
             foreach (var format in DirectionStage.Formats(target).Select(f => f with { Duration = (int)longest }))
@@ -201,7 +203,7 @@ public sealed class SceneDirectionStage(StageRunner runner, PromptRegistry promp
 
         IEnumerable<string> LogoErrors(SceneDirection plan, List<PlanElement> placed)
         {
-            if (logo is not { Width: > 0 })
+            if (!blurs)
                 yield break;
             var ids = plan.Scenes.SelectMany(s => s.Elements).Where(e => e.Asset == logo.Id).Select(e => e.Id).ToHashSet();
             foreach (var e in placed.Where(p => ids.Contains(p.Id) && p.Box is { } box && box.W > DirectionStage.MaxLogoScale * logo.Width + 1))

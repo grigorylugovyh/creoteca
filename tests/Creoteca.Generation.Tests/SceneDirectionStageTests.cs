@@ -101,6 +101,9 @@ public class SceneDirectionStageTests
         Assert.Equal("assets/photo-greenhouse.jpg", saved.Assets["image-19"]);
         Assert.True(File.Exists(Path.Combine(project, "assets", "photo-greenhouse.jpg")));
         Assert.True(File.Exists(Path.Combine(project, "assets", "leaf-logo.svg")));
+        var logo = saved.Plan.Scenes.SelectMany(s => s.Elements).Single(e => e.Id == "poster-logo");
+        Assert.Equal(1, logo.Ratio);
+        Assert.Null(logo.MaxWidth);
         Assert.Equal("figure", saved.Plan.Scenes.SelectMany(s => s.Elements).Single(e => e.Id == "offer-price").Font);
         Assert.Equal(DirectionStage.DefaultFigureFont, saved.Plan.Fonts.Figure);
         var prompt = chat.Calls[0].Messages[0].Text!;

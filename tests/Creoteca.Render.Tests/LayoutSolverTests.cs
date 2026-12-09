@@ -132,6 +132,16 @@ public class LayoutSolverTests
     }
 
     [Fact]
+    public async Task PictureThatIsNeverCroppedKeepsItsProportionsWhateverTheLayoutSays()
+    {
+        var boxes = await One([new("logo", ["step-1"], Ratio: 6), new("t", ["step-1"], "Бюро", MinFont: 40, MaxLines: 1)],
+            """.safe { display: flex; flex-direction: column; justify-content: center; align-items: center; } [data-slot="logo"] { width: 60cqw; aspect-ratio: 4 / 1; } [data-slot="t"] { font: 400 6cqw/1.15 "Inter"; }""");
+
+        var logo = boxes.Single(b => b.Id == "logo");
+        Assert.Equal(6, logo.Width / logo.Height, 1);
+    }
+
+    [Fact]
     public async Task StepThatFillsTheZoneKeepsItsSize()
     {
         var boxes = await One([new("card", ["step-1"])],

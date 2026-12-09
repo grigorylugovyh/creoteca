@@ -55,6 +55,7 @@ public static partial class SceneCompiler
         vocabularies ??= Vocabularies.Default;
         if (plan.Only15 == true && target.Duration > SceneChecks.ShortSeconds)
             throw new InvalidOperationException($"the video is made for {SceneChecks.ShortSeconds} s only: the site gives nothing for a {target.Duration} s version");
+        plan = Whole(plan, assetRoot, assets);
         var timed = Tempo.Apply(plan, vocabularies);
         plan = timed.Plan;
         var notes = timed.Notes.ToList();
@@ -152,7 +153,7 @@ public static partial class SceneCompiler
             e.Id, e.What, e.Purpose, null,
             e.Enter is { } enter ? new PlanMove(enter.At, enter.Preset, Duration(enter, vocabularies.Enter)) : new PlanMove(0, "stands", 0),
             e.Exit is { } exit ? new PlanMove(exit.At, exit.Preset, Duration(exit, vocabularies.Enter)) : null,
-            Text: e.Text is { } said ? Unbroken(said) : null, Role: e.Role, Font: e.Font, MaxLines: e.MaxLines, Layer: e.Layer, Bleed: e.Bleed, AttachTo: e.AttachTo, MaxWidth: e.MaxWidth))],
+            Text: e.Text is { } said ? Unbroken(said) : null, Role: e.Role, Font: e.Font, MaxLines: e.MaxLines, Layer: e.Layer, Bleed: e.Bleed, AttachTo: e.AttachTo, MaxWidth: e.MaxWidth, Ratio: e.Ratio))],
         Layout: scene.Layout);
 
     public const double HeroSide = 0.45;
@@ -172,11 +173,17 @@ public static partial class SceneCompiler
     {
         var role = e.Role is { } r ? $" data-role=\"{Encode(r)}\"" : "";
         var content = e.Text is { } text ? Encode(Unbroken(text))
-            : e.Asset is { } asset ? $"<img src=\"{Encode(assets.TryGetValue(asset, out var file) ? file : $"assets/{asset}")}\" alt=\"\">"
+            : e.Asset is { } asset ? $"<img src=\"{Encode(assets.TryGetValue(asset, out var file) ? file : $"assets/{asset}")}\" alt=\"\"{(e.Ratio is null ? "" : " style=\"object-fit: contain\"")}>"
             : e.Graphic is { } name && plan.Graphics.TryGetValue(name, out var graphic) ? Covering(Scoped(graphic.Svg ?? "", e.Id), e.Bleed == true)
             : "";
         return $"<div data-id=\"{Encode(e.Id)}\"{role}><div class=\"el\">{content}</div></div>";
     }
+
+    static SceneDirection Whole(SceneDirection plan, string assetRoot, IReadOnlyDictionary<string, string> assets) => plan with
+    {
+        Scenes = [.. plan.Scenes.Select(s => s with { Elements = [.. s.Elements.Select(e => e is { Ratio: null, Asset: { } asset, Bleed: not true } && assets.TryGetValue(asset, out var file) && file.EndsWith(".svg", StringComparison.OrdinalIgnoreCase)
+            && File.Exists(Path.Combine(assetRoot, file)) && Ingest.SiteCapture.SvgSize(File.ReadAllText(Path.Combine(assetRoot, file))) is { } size ? e with { Ratio = (double)size.Width / size.Height } : e)] })],
+    };
 
     static string Covering(string svg, bool bleed)
     {

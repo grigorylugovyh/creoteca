@@ -267,7 +267,7 @@ public static class SiteCapture
                 var path = Path.Combine(directory, file);
                 await File.WriteAllBytesAsync(path, bytes);
 
-                var size = extension == ".svg" ? null : await MediaProbe.ImageSizeAsync(path);
+                var size = extension == ".svg" ? SvgSize(System.Text.Encoding.UTF8.GetString(bytes)) : await MediaProbe.ImageSizeAsync(path);
                 if (Rejection(candidate.Role, size?.Width, size?.Height, areas.GetValueOrDefault(candidate.Url), options) is { } reason)
                 {
                     File.Delete(path);
@@ -310,6 +310,23 @@ public static class SiteCapture
                 File.Delete(source);
             }
         }
+    }
+
+    public static (int Width, int Height)? SvgSize(string svg)
+    {
+        if (System.Text.RegularExpressions.Regex.Match(svg, @"<svg\b[^>]*>") is not { Success: true } root)
+            return null;
+        double? Length(string name) =>
+            System.Text.RegularExpressions.Regex.Match(root.Value, $@"\s{name}\s*=\s*[""']\s*([\d.]+)\s*(?:px)?\s*[""']") is { Success: true } m
+            && double.TryParse(m.Groups[1].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) && v > 0 ? v : null;
+        if (Length("width") is { } width && Length("height") is { } height)
+            return ((int)Math.Round(width), (int)Math.Round(height));
+        var box = System.Text.RegularExpressions.Regex.Match(root.Value, @"\sviewBox\s*=\s*[""']([^""']*)[""']");
+        var numbers = box.Success ? box.Groups[1].Value.Split([' ', ',', '\t', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries) : [];
+        return numbers.Length == 4
+            && double.TryParse(numbers[2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var w)
+            && double.TryParse(numbers[3], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var h) && w > 0 && h > 0
+            ? ((int)Math.Round(w), (int)Math.Round(h)) : null;
     }
 
     static string? ImageExtension(byte[] bytes)

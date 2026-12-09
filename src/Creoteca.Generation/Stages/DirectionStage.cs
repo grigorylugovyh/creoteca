@@ -26,7 +26,7 @@ public sealed record PlanChange(double At, string What, PlanBox? Box = null, dou
 public sealed record PlanGap(double From, double To);
 
 public sealed record PlanElement(string Id, string What, string Purpose, string? Place, PlanMove Enter, PlanMove? Exit = null, List<PlanChange>? Changes = null, string? Text = null, string? Highlights = null,
-    PlanBox? Box = null, string? Role = null, string? Font = null, double? FontSize = null, int? MaxLines = null, int? Layer = null, List<PlanGap>? Gaps = null, bool? Bleed = null, string? AttachTo = null, double? MaxWidth = null);
+    PlanBox? Box = null, string? Role = null, string? Font = null, double? FontSize = null, int? MaxLines = null, int? Layer = null, List<PlanGap>? Gaps = null, bool? Bleed = null, string? AttachTo = null, double? MaxWidth = null, double? Ratio = null);
 
 public sealed record StoryboardFrame(
     string StepId,

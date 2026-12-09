@@ -122,6 +122,26 @@ public class SceneCompilerTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task SmallPictureOfThePictureLayerOverATextGoesIntoTheTextFlow()
+    {
+        var plan = Plan();
+        var poster = plan.Scenes.Single(s => s.Role == "poster");
+        var logo = new SceneElement("poster-wide-logo", "логотип", "бренд", Asset: "image-7", Layer: 2);
+        var layout = """.canvas { display: flex; align-items: center; justify-content: center; } .safe { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 2cqh; } [data-slot] { color: #F3F0E6; font-size: 5cqw; } [data-slot="poster-leaf"] { width: 30cqw; aspect-ratio: 1; } [data-slot="poster-price"] { font-size: 9cqw; } [data-slot="poster-wide-logo"] { width: 30cqw; }""";
+        plan = plan with { Scenes = [.. plan.Scenes.Select(s => s != poster ? s : s with { Elements = [.. s.Elements, logo], Layout = layout })] };
+        var assets = new Dictionary<string, string>(Assets) { ["image-7"] = "assets/wide-logo.svg" };
+
+        var compiled = await SceneCompiler.CompileAsync(plan, Target("1x1", 15), AssetRoot, assets);
+
+        output.WriteLine(string.Join("\n", compiled.Errors));
+        Assert.DoesNotContain(compiled.Errors, e => e.Contains("small picture"));
+        var placed = compiled.Elements.Single(e => e.Id == "poster-wide-logo").Box!;
+        foreach (var text in compiled.Elements.Where(e => e.Text is not null && poster.Elements.Any(p => p.Id == e.Id)))
+            Assert.False(placed.X < text.Box!.X + text.Box.W && text.Box.X < placed.X + placed.W && placed.Y < text.Box.Y + text.Box.H && text.Box.Y < placed.Y + placed.H, $"#{text.Id} {text.Box} under the logo {placed}");
+        Assert.Contains(compiled.Notes, n => n.Contains("#poster-wide-logo") && n.Contains("text flow"));
+    }
+
+    [Fact]
     public async Task CompiledScenesExposeLaidOutElements()
     {
         var compiled = await Compile("1x1", 30);

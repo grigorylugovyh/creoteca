@@ -77,8 +77,22 @@ public static partial class SceneCompiler
             var path = $"/scenes/{plan.Scenes.FindIndex(s => s.Id == scene.Id)}";
             var sceneTarget = target with { Duration = (int)Math.Ceiling(scene.Duration) };
             var direction = AsDirection(plan, scene, vocabularies);
-            var (placed, layoutErrors, _) = await AdaptivePlan.PlaceAsync(session, direction, sceneTarget, Canvas(plan, scene, target));
-            var elements = PlanGeometry.Repair(placed.Elements!, sceneTarget, notes);
+            var canvas = Canvas(plan, scene, target);
+            var (placed, layoutErrors, _) = await AdaptivePlan.PlaceAsync(session, direction, sceneTarget, canvas);
+            var repairs = new List<string>();
+            var elements = PlanGeometry.Repair(placed.Elements!, sceneTarget, repairs);
+            if (canvas is not null && PlanGeometry.SmallOverText(elements, sceneTarget, sceneTarget.Duration).Where(canvas.ContainsKey).ToList() is { Count: > 0 } small)
+            {
+                foreach (var id in small)
+                {
+                    canvas.Remove(id);
+                    notes.Add($"{path}: #{id} is a small picture of the picture layer over a text, the code puts it in the text flow");
+                }
+                (placed, layoutErrors, _) = await AdaptivePlan.PlaceAsync(session, direction, sceneTarget, canvas);
+                repairs.Clear();
+                elements = PlanGeometry.Repair(placed.Elements!, sceneTarget, repairs);
+            }
+            notes.AddRange(repairs);
             errors.AddRange(layoutErrors.Concat(PlanGeometry.Check(elements, sceneTarget, sceneTarget.Duration)).Select(e => $"{path}: {e}"));
             overs.AddRange(OnGraphics(scene, elements, sceneTarget).Select(o => (path, scene.Id, o.Text, o.Graphic, o.Above, o.Message)));
             laidOut.AddRange(elements);

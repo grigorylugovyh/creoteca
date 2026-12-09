@@ -157,6 +157,9 @@ public static class PlanGeometry
         return true;
     }
 
+    public static HashSet<string> SmallOverText(IReadOnlyList<PlanElement> elements, RenderTarget target, double duration) =>
+        [.. Clashes(elements, target, duration).Select(c => elements[c.B]).Where(b => b.Text is null && Small(b, target)).Select(b => b.Id)];
+
     static bool Small(PlanElement e, RenderTarget target) =>
         e.Text is null && e.Bleed != true && (e.MaxWidth is not null || e.Box is { } b && b.W * b.H < Creoteca.Render.Validation.HardRules.SmallPicture * target.Width * target.Height);
 

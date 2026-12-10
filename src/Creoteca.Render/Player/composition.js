@@ -754,7 +754,13 @@
       for (const el of canvas.querySelectorAll('[data-min-side]')) {
         const r = el.getBoundingClientRect();
         const side = Math.min(r.width, r.height);
-        if (side > 0 && side < parseFloat(el.dataset.minSide)) el.style.zoom = String(parseFloat(el.dataset.minSide) / side);
+        if (side > 0 && side < parseFloat(el.dataset.minSide)) {
+          const zoom = parseFloat(el.dataset.minSide) / side;
+          const style = getComputedStyle(el);
+          const margins = ['Top', 'Right', 'Bottom', 'Left'].map(edge => parseFloat(style['margin' + edge]) || 0);
+          el.style.zoom = String(zoom);
+          el.style.margin = margins.map(m => (m / zoom) + 'px').join(' ');
+        }
       }
       void root.offsetHeight;
       const zone = canvas.parentElement.querySelector(':scope > .safe').getBoundingClientRect();

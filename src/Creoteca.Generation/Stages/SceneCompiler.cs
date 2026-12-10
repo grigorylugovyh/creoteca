@@ -81,12 +81,14 @@ public static partial class SceneCompiler
             var (placed, layoutErrors, _) = await AdaptivePlan.PlaceAsync(session, direction, sceneTarget, canvas);
             var repairs = new List<string>();
             var elements = PlanGeometry.Repair(placed.Elements!, sceneTarget, repairs);
-            if (canvas is not null && PlanGeometry.SmallOverText(elements, sceneTarget, sceneTarget.Duration).Where(canvas.ContainsKey).ToList() is { Count: > 0 } small)
+            if (canvas is not null && PlanGeometry.OutsideFrame(elements, sceneTarget).Select(id => (Id: id, Why: "is a picture of the picture layer the layout puts outside the frame"))
+                .Concat(PlanGeometry.SmallOverText(elements, sceneTarget, sceneTarget.Duration).Select(id => (Id: id, Why: "is a small picture of the picture layer over a text")))
+                .Where(m => canvas.ContainsKey(m.Id)).DistinctBy(m => m.Id).ToList() is { Count: > 0 } moved)
             {
-                foreach (var id in small)
+                foreach (var (id, why) in moved)
                 {
                     canvas.Remove(id);
-                    notes.Add($"{path}: #{id} is a small picture of the picture layer over a text, the code puts it in the text flow");
+                    notes.Add($"{path}: #{id} {why}, the code puts it in the text flow");
                 }
                 (placed, layoutErrors, _) = await AdaptivePlan.PlaceAsync(session, direction, sceneTarget, canvas);
                 repairs.Clear();
@@ -337,7 +339,7 @@ public static partial class SceneCompiler
     [GeneratedRegex("""\[data-slot(?:\s*=\s*["']?([^"'\]]+)["']?)?\]""")]
     private static partial Regex Slot();
 
-    [GeneratedRegex("""(?:[\p{L}\d-]+\.)+\p{L}{2,}|\+?\d[\d ()-]{5,}\d|\d(?:[\d ]*\d)?(?: (?:тыс\.|млн|млрд))?(?: ?₽|%)|\d+ (?:дн(?:ей|я|ь)|минут[аы]?|мин\.|час(?:а|ов)?|лет|года?|месяц(?:а|ев)?|недел[ьию]|раз|шт\.)|\p{L}{1,3}/\p{L}{1,3}""")]
+    [GeneratedRegex("""(?:[\p{L}\d-]+\.)+\p{L}{2,}|\d(?:[\d ]*\d)?(?: (?:тыс\.|млн|млрд))?(?: ?₽|%)|\+?\d[\d ()-]{5,}\d|\d+ (?:дн(?:ей|я|ь)|минут[аы]?|мин\.|час(?:а|ов)?|лет|года?|месяц(?:а|ев)?|недел[ьию]|раз|шт\.)|\p{L}{1,3}/\p{L}{1,3}""")]
     private static partial Regex Whole();
 
     [GeneratedRegex("""([^{}]+)(\{[^{}]*\})""")]

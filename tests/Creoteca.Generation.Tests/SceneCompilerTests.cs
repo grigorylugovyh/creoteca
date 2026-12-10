@@ -43,6 +43,8 @@ public class SceneCompilerTests(ITestOutputHelper output)
     [InlineData("Восьмая заповедь · vosmaya-zapoved.ru", "Восьмая заповедь · vosmaya-⁠zapoved.ru")]
     [InlineData("8 (800) 500-01-96", "8 (800) 500-⁠01-⁠96")]
     [InlineData("Средняя компенсация 41 543 ₽", "Средняя компенсация 41 543 ₽")]
+    [InlineData("520 000 ₽", "520 000 ₽")]
+    [InlineData("до 1 200 000 ₽ за фото", "до 1 200 000 ₽ за фото")]
     [InlineData("50–500 тыс. ₽ и 98%", "50–500 тыс. ₽ и 98%")]
     [InlineData("Работаем по всей стране", "Работаем по всей стране")]
     [InlineData("Покупаете б/у авто?", "Покупаете б/⁠у авто?")]
@@ -99,7 +101,8 @@ public class SceneCompilerTests(ITestOutputHelper output)
         var text = compiled.Elements.Single(e => e.Id == "hook-text").Box!;
         var target = Target(format, 15);
         Assert.InRange(Math.Min(leaf.W, leaf.H), side - 0.5, side + 3);
-        Assert.True(leaf.X + leaf.W > target.Width, $"{leaf.X + leaf.W}");
+        Assert.InRange(leaf.X + leaf.W, target.Width * 1.1 - 2, target.Width * 1.1 + 2);
+        Assert.InRange(leaf.Y + leaf.H, target.Height + target.Height * 0.1 - 2, target.Height + target.Height * 0.1 + 2);
         Assert.True(text.Y < target.Height * 0.5, $"{text.Y}");
     }
 
@@ -139,6 +142,28 @@ public class SceneCompilerTests(ITestOutputHelper output)
         foreach (var text in compiled.Elements.Where(e => e.Text is not null && poster.Elements.Any(p => p.Id == e.Id)))
             Assert.False(placed.X < text.Box!.X + text.Box.W && text.Box.X < placed.X + placed.W && placed.Y < text.Box.Y + text.Box.H && text.Box.Y < placed.Y + placed.H, $"#{text.Id} {text.Box} under the logo {placed}");
         Assert.Contains(compiled.Notes, n => n.Contains("#poster-wide-logo") && n.Contains("text flow"));
+    }
+
+    [Theory]
+    [InlineData("1x1")]
+    [InlineData("9x16")]
+    public async Task PictureThatTheLayoutPutsOutsideTheFrameGoesIntoTheTextFlow(string format)
+    {
+        var plan = Plan();
+        var poster = plan.Scenes.Single(s => s.Role == "poster");
+        var logo = new SceneElement("poster-wide-logo", "логотип", "бренд", Asset: "image-7", Layer: 2);
+        var layout = """.canvas { display: grid; grid-template-columns: 100%; grid-template-rows: 100%; align-items: end; justify-items: start; } .safe { display: flex; flex-direction: column; justify-content: flex-start; align-items: flex-start; gap: 2cqh; } [data-slot] { color: #F3F0E6; font-size: 5cqw; } [data-slot="poster-leaf"] { grid-area: 1 / 1; width: 30cqw; aspect-ratio: 1; } [data-slot="poster-price"] { font-size: 9cqw; } [data-slot="poster-wide-logo"] { width: 30cqw; }""";
+        plan = plan with { Scenes = [.. plan.Scenes.Select(s => s != poster ? s : s with { Elements = [.. s.Elements, logo], Layout = layout })] };
+        var assets = new Dictionary<string, string>(Assets) { ["image-7"] = "assets/wide-logo.svg" };
+        var target = Target(format, 15);
+
+        var compiled = await SceneCompiler.CompileAsync(plan, target, AssetRoot, assets);
+
+        output.WriteLine(string.Join("\n", compiled.Errors.Concat(compiled.Notes)));
+        var box = compiled.Elements.Single(e => e.Id == "poster-wide-logo").Box!;
+        var seen = Math.Max(0, Math.Min(box.X + box.W, target.Width) - Math.Max(box.X, 0)) * Math.Max(0, Math.Min(box.Y + box.H, target.Height) - Math.Max(box.Y, 0));
+        Assert.True(seen >= box.W * box.H * 0.99, $"logo {box} is not in the frame {target.Width}x{target.Height}");
+        Assert.Contains(compiled.Notes, n => n.Contains("#poster-wide-logo") && n.Contains("outside the frame"));
     }
 
     [Fact]

@@ -160,6 +160,12 @@ public static class PlanGeometry
     public static HashSet<string> SmallOverText(IReadOnlyList<PlanElement> elements, RenderTarget target, double duration) =>
         [.. Clashes(elements, target, duration).Select(c => elements[c.B]).Where(b => b.Text is null && Small(b, target)).Select(b => b.Id)];
 
+    public const double LeastInFrame = 0.25;
+
+    public static HashSet<string> OutsideFrame(IReadOnlyList<PlanElement> elements, RenderTarget target) =>
+        [.. elements.Where(e => e.Text is null && e.Bleed != true && new[] { e.Box }.Concat((e.Changes ?? []).Select(c => c.Box)).OfType<PlanBox>()
+            .Any(b => b.W * b.H > 0 && Math.Max(0, Math.Min(b.X + b.W, target.Width) - Math.Max(b.X, 0)) * Math.Max(0, Math.Min(b.Y + b.H, target.Height) - Math.Max(b.Y, 0)) < LeastInFrame * b.W * b.H)).Select(e => e.Id)];
+
     static bool Small(PlanElement e, RenderTarget target) =>
         e.Text is null && e.Bleed != true && (e.MaxWidth is not null || e.Box is { } b && b.W * b.H < Creoteca.Render.Validation.HardRules.SmallPicture * target.Width * target.Height);
 

@@ -70,9 +70,9 @@ public sealed partial class PlayerSession : IAsyncDisposable
 
     public Task<T> EvaluateAsync<T>(string expression, object? arg = null) => page.EvaluateAsync<T>(expression, arg);
 
-    public async Task<IReadOnlyList<FrameText>> InspectAsync(double seconds)
+    public async Task<IReadOnlyList<FrameText>> InspectAsync(double seconds, bool touches = false)
     {
-        var texts = await page.EvaluateAsync<JsonElement>("s => window.__creoteca.inspect(s)", seconds);
+        var texts = await page.EvaluateAsync<JsonElement>("([s, d]) => window.__creoteca.inspect(s, d)", new object[] { seconds, touches });
         return texts.Deserialize<List<FrameText>>(JsonSerializerOptions.Web)!;
     }
 
@@ -224,7 +224,7 @@ public sealed partial class PlayerSession : IAsyncDisposable
 
 }
 
-public sealed record FrameText(string? Id, string? Role, string Text, double X, double Y, double Width, double Height, double FontSize, double Opacity, double? Luminance = null, string[]? Ancestors = null, string[]? Wrapped = null, string? Position = null, string? CoveredBy = null, bool Partial = false, IReadOnlyList<TextPart>? Parts = null, bool Clipped = false);
+public sealed record FrameText(string? Id, string? Role, string Text, double X, double Y, double Width, double Height, double FontSize, double Opacity, double? Luminance = null, string[]? Ancestors = null, string[]? Wrapped = null, string? Position = null, string? CoveredBy = null, bool Partial = false, IReadOnlyList<TextPart>? Parts = null, bool Clipped = false, string[]? Touches = null, IReadOnlyList<Rect>? Inks = null);
 
 public sealed record TextPart(string Text, double X, double Y, double Width, double Height, double? Luminance, double FontSize = 0);
 

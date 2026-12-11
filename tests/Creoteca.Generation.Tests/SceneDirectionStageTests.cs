@@ -341,6 +341,24 @@ public class SceneDirectionStageTests
     }
 
     [Fact]
+    public async Task TextOnAnElementOfAnotherSceneLosesIt()
+    {
+        var (notes, project) = await NoteAfter(p => Element(p, "team-text")["on"] = "hook-leaf");
+
+        Assert.Null(project.Plan.Scenes.SelectMany(s => s.Elements).Single(e => e.Id == "team-text").On);
+        Assert.Contains("#team-text", notes);
+    }
+
+    [Fact]
+    public async Task TextsThatTheCodeCannotMoveApartGoBack()
+    {
+        var message = await FixAfter(p => p["scenes"]![5]!["layout"] = p["scenes"]![5]!["layout"]!.GetValue<string>() + """ .safe { display: grid; place-items: center; } [data-slot="poster-brand"], [data-slot="poster-price"] { grid-area: 1 / 1; }""");
+
+        Assert.Contains("#poster-brand overlaps #poster-price", message);
+        Assert.Contains("[1x1]", message);
+    }
+
+    [Fact]
     public async Task DeviceThatNeedsItsOwnCodeIsANote() =>
         Assert.Contains("tape", (await NoteAfter(p => p["devices"]![0]!["id"] = "tape")).Notes);
 

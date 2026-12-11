@@ -332,6 +332,27 @@
     return false;
   }
 
+  function inks(el, stage, fontSize) {
+    const size = parseFloat(getComputedStyle(el).fontSize);
+    const scale = size ? fontSize / size : 1;
+    const origin = stage.getBoundingClientRect();
+    const list = [];
+    for (const node of [...el.childNodes].filter(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim())) {
+      const style = getComputedStyle(el);
+      inkCanvas.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      const ink = inkCanvas.measureText(node.textContent);
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      for (const line of range.getClientRects()) {
+        if (line.width < 1 || line.height < 1) continue;
+        const baseline = line.top + ink.fontBoundingBoxAscent * scale;
+        const top = baseline - ink.actualBoundingBoxAscent * scale;
+        list.push({ x: line.left - origin.left, y: top - origin.top, width: line.width, height: (ink.actualBoundingBoxAscent + ink.actualBoundingBoxDescent) * scale });
+      }
+    }
+    return list;
+  }
+
   function luminanceOf(color) {
     const parts = color.match(/[\d.]+/g)?.map(Number) ?? [];
     if (parts.length < 3 || (parts.length > 3 && parts[3] === 0)) return null;
@@ -477,6 +498,43 @@
     return null;
   }
 
+  function touching(el, stage) {
+    const clip = clipBounds(el, stage);
+    const owner = el.closest('[data-id]');
+    const found = new Set();
+    for (const text of [...el.childNodes].filter(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim())) {
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      for (const r of range.getClientRects()) {
+        if (r.width < 1 || r.height < 1) continue;
+        const step = Math.max(4, r.height / 2);
+        for (let x = r.left + step / 2; x < r.right; x += step) {
+          for (const y of [r.top + r.height * 0.3, r.top + r.height * 0.55, r.top + r.height * 0.8]) {
+            if (x < clip.left || x > clip.right || y < clip.top || y > clip.bottom) continue;
+            for (const node of document.elementsFromPoint(x, y)) {
+              if (!stage.contains(node) || node === stage) break;
+              const other = node.closest('[data-id]');
+              if (owner && other && (other === owner || owner.contains(other) || other.contains(owner))) {
+                if (node === el && opaque(node)) break;
+                continue;
+              }
+              if (!other || el.contains(node)) continue;
+              const drawn = ['IMG', 'CANVAS', 'VIDEO'].includes(node.tagName) || node instanceof SVGGeometryElement || node instanceof SVGImageElement
+                || !(node instanceof SVGElement) && painted(node);
+              if (drawn && opacityOf(node, stage) >= 0.3) found.add(other.dataset.id);
+            }
+          }
+        }
+      }
+    }
+    return [...found];
+  }
+
+  function opaque(el) {
+    const c = getComputedStyle(el).backgroundColor.match(/[\d.]+/g);
+    return !!c && (c.length < 4 ? 1 : +c[3]) >= 0.9;
+  }
+
   function painted(el) {
     if (['IMG', 'CANVAS', 'VIDEO'].includes(el.tagName) || el instanceof SVGSVGElement) return true;
     const style = getComputedStyle(el);
@@ -570,7 +628,7 @@
     return list;
   }
 
-  async function inspect(seconds) {
+  async function inspect(seconds, deep) {
     await seek(seconds);
     const stage = document.getElementById('stage');
     const origin = stage.getBoundingClientRect();
@@ -596,13 +654,15 @@
       const id = owner.dataset.id;
       const shown = opacity >= 0.3 ? text.replace(/\s+/g, '').length : 0;
       const covered = opacity >= 0.3 ? coveredBy(el, stage) : null;
+      const touches = deep && opacity >= 0.3 ? touching(el, stage) : [];
+      const glyphs = deep ? inks(el, stage, fontSize) : [];
       const part = { text, x: entry.left, y: entry.top, width: entry.right - entry.left, height: entry.bottom - entry.top, luminance: luminanceOf(getComputedStyle(el).color), fontSize };
       const group = groups.get(id);
       if (!group) {
         groups.set(id, {
           id, role: owner.dataset.role ?? null, text: (owner.innerText ?? owner.textContent).replace(/\s+/g, ' ').trim(), ...entry,
           luminance: luminanceOf(getComputedStyle(el).color), ancestors: ancestorsOf(owner, stage), wrapped: wrappedNumbers(owner),
-          position: getComputedStyle(owner).position, coveredBy: covered, clipped, shown, total: (owner.innerText ?? owner.textContent).replace(/\s+/g, '').length, parts: [part],
+          position: getComputedStyle(owner).position, coveredBy: covered, touches, inks: glyphs, clipped, shown, total: (owner.innerText ?? owner.textContent).replace(/\s+/g, '').length, parts: [part],
         });
         continue;
       }
@@ -611,6 +671,8 @@
       group.fontSize = Math.max(group.fontSize, fontSize);
       group.opacity = Math.max(group.opacity, opacity);
       group.coveredBy ??= covered;
+      group.touches = [...new Set([...group.touches, ...touches])];
+      group.inks.push(...glyphs);
       group.clipped ||= clipped;
       group.shown += shown;
       group.parts.push(part);

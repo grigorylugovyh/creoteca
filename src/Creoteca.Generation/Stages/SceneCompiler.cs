@@ -9,7 +9,7 @@ using Creoteca.Render.Model;
 
 namespace Creoteca.Generation.Stages;
 
-public sealed record CompiledScenes(Composition Composition, List<string> Errors, List<string> Notes, List<PlanElement> Elements);
+public sealed record CompiledScenes(Composition Composition, List<string> Errors, List<string> Notes, List<PlanElement> Elements, List<string> Collisions);
 
 public sealed record SceneProject(SceneDirection Plan, Dictionary<string, string> Assets)
 {
@@ -50,11 +50,52 @@ public static partial class SceneCompiler
 
         """;
 
-    public static async Task<CompiledScenes> CompileAsync(SceneDirection plan, RenderTarget target, string assetRoot, IReadOnlyDictionary<string, string> assets, Vocabularies? vocabularies = null, bool plating = true)
+    public const int RepairPasses = 2;
+
+    public static async Task<CompiledScenes> CompileAsync(SceneDirection plan, RenderTarget target, string assetRoot, IReadOnlyDictionary<string, string> assets, Vocabularies? vocabularies = null)
     {
         vocabularies ??= Vocabularies.Default;
         if (plan.Only15 == true && target.Duration > SceneChecks.ShortSeconds)
             throw new InvalidOperationException($"the video is made for {SceneChecks.ShortSeconds} s only: the site gives nothing for a {target.Duration} s version");
+        var flow = new HashSet<string>();
+        var plated = new HashSet<string>();
+        var fixes = new List<string>();
+        var paths = plan.Scenes.SelectMany((s, i) => s.Elements.Select(e => (e.Id, Path: $"/scenes/{i}", Scene: s.Id, Element: e))).ToDictionary(e => e.Id);
+        for (var pass = 0; ; pass++)
+        {
+            var built = await BuildAsync(plan, target, assetRoot, assets, vocabularies, flow);
+            List<Collision> collisions;
+            await using (var session = await PlayerSession.OpenCompositionAsync(built.Compiled.Composition, assetRoot, target))
+                collisions = await SceneCollisions.FindAsync(session, plan, target);
+            var same = collisions.Where(c => c.Picture && paths.TryGetValue(c.Text, out var t) && paths.TryGetValue(c.Other, out var o) && t.Scene == o.Scene).ToList();
+            var plates = same.Where(c => paths[c.Other].Element.Graphic is not null && !plated.Contains(c.Text)).DistinctBy(c => c.Text).ToList();
+            var moves = same.Where(c => paths[c.Other].Element.Asset is not null && built.Canvas.Contains(c.Other)).DistinctBy(c => c.Other).ToList();
+            if (pass == RepairPasses || plates.Count + moves.Count == 0)
+            {
+                var notes = built.Compiled.Notes.Concat(fixes).ToList();
+                var composition = await Legibility.RepairAsync(built.Compiled.Composition, target, assetRoot, plan.Palette, notes);
+                return built.Compiled with { Composition = composition, Notes = notes, Collisions = [.. collisions.Select(c => Describe(c, paths.TryGetValue(c.Text, out var t) ? t.Path : ""))] };
+            }
+            foreach (var move in moves)
+            {
+                flow.Add(move.Other);
+                fixes.Add($"{paths[move.Other].Path}: #{move.Other} is a picture of the picture layer over #{move.Text}, the code puts it in the text flow");
+            }
+            foreach (var plate in plates)
+            {
+                plated.Add(plate.Text);
+                fixes.Add($"{paths[plate.Text].Path}: #{plate.Text} lies on graphic #{plate.Other}: the code puts it on an opaque plate above the graphic");
+            }
+            plan = Plate(plan, [.. plates.Select(c => (paths[c.Text].Scene, c.Text, c.Other))]);
+        }
+    }
+
+    static string Describe(Collision c, string path) => c.Picture
+        ? $"{path}: #{c.Text} lies on #{c.Other} from {N(c.From)} s; move them apart in the layout, or, if the text reads well there, put it on the picture on purpose with on: \"{c.Other}\""
+        : $"{path}: #{c.Text} overlaps #{c.Other} from {N(c.From)} s; move one of them or let the first one leave before the second one enters";
+
+    static async Task<(CompiledScenes Compiled, HashSet<string> Canvas)> BuildAsync(SceneDirection plan, RenderTarget target, string assetRoot, IReadOnlyDictionary<string, string> assets, Vocabularies vocabularies, HashSet<string> flow)
+    {
         plan = Whole(plan, assetRoot, assets);
         var timed = Tempo.Apply(plan, vocabularies);
         plan = timed.Plan;
@@ -68,7 +109,7 @@ public static partial class SceneCompiler
         var laidOut = new List<PlanElement>();
         var starts = new List<double>();
         var start = 0.0;
-        var overs = new List<(string Path, string Scene, string Text, string Graphic, bool Above, string Message)>();
+        var pictures = new HashSet<string>();
         var windows = Windows(scenes, vocabularies);
         var camera = vocabularies.Axes["camera"].Find(plan.Camera) ?? vocabularies.Axes["camera"].Find(Camera.Default)!;
         foreach (var (scene, i) in scenes.Select((s, i) => (s, i)))
@@ -78,17 +119,17 @@ public static partial class SceneCompiler
             var sceneTarget = target with { Duration = (int)Math.Ceiling(scene.Duration) };
             var direction = AsDirection(plan, scene, vocabularies);
             var canvas = Canvas(plan, scene, target);
+            foreach (var id in flow)
+                canvas?.Remove(id);
             var (placed, layoutErrors, _) = await AdaptivePlan.PlaceAsync(session, direction, sceneTarget, canvas);
             var repairs = new List<string>();
             var elements = PlanGeometry.Repair(placed.Elements!, sceneTarget, repairs);
-            if (canvas is not null && PlanGeometry.OutsideFrame(elements, sceneTarget).Select(id => (Id: id, Why: "is a picture of the picture layer the layout puts outside the frame"))
-                .Concat(PlanGeometry.SmallOverText(elements, sceneTarget, sceneTarget.Duration).Select(id => (Id: id, Why: "is a small picture of the picture layer over a text")))
-                .Where(m => canvas.ContainsKey(m.Id)).DistinctBy(m => m.Id).ToList() is { Count: > 0 } moved)
+            if (canvas is not null && PlanGeometry.OutsideFrame(elements, sceneTarget).Where(canvas.ContainsKey).ToList() is { Count: > 0 } moved)
             {
-                foreach (var (id, why) in moved)
+                foreach (var id in moved)
                 {
                     canvas.Remove(id);
-                    notes.Add($"{path}: #{id} {why}, the code puts it in the text flow");
+                    notes.Add($"{path}: #{id} is a picture of the picture layer the layout puts outside the frame, the code puts it in the text flow");
                 }
                 (placed, layoutErrors, _) = await AdaptivePlan.PlaceAsync(session, direction, sceneTarget, canvas);
                 repairs.Clear();
@@ -96,7 +137,8 @@ public static partial class SceneCompiler
             }
             notes.AddRange(repairs);
             errors.AddRange(layoutErrors.Concat(PlanGeometry.Check(elements, sceneTarget, sceneTarget.Duration)).Select(e => $"{path}: {e}"));
-            overs.AddRange(OnGraphics(scene, elements, sceneTarget).Select(o => (path, scene.Id, o.Text, o.Graphic, o.Above, o.Message)));
+            if (canvas is not null)
+                pictures.UnionWith(canvas.Keys);
             laidOut.AddRange(elements);
             var final = direction with { Elements = elements };
 
@@ -110,27 +152,7 @@ public static partial class SceneCompiler
         }
         Visibility(js, scenes, starts, vocabularies);
         js.Append("});\n");
-        var composition = await Legibility.RepairAsync(new Composition(target.Format, target.Duration, html.ToString(), css.ToString(), js.ToString()), target, assetRoot, plan.Palette, notes);
-        var plated = await PlatedAsync(composition, target, assetRoot, [.. overs.Where(o => o.Above).Select(o => o.Text).Distinct()]);
-        var bare = overs.Where(o => !(o.Above && plated.Contains(o.Text))).ToList();
-        if (bare.Count > 0 && plating)
-        {
-            var again = await CompileAsync(Plate(plan, [.. bare.Select(o => (o.Scene, o.Text, o.Graphic))]), target, assetRoot, assets, vocabularies, plating: false);
-            return again with { Notes = [.. again.Notes, .. bare.Select(o => $"#{o.Text} lies on graphic #{o.Graphic}: the code puts it on an opaque plate above the graphic")] };
-        }
-        errors.AddRange(bare.Select(o => $"{o.Path}: {o.Message}"));
-        return new(composition, errors, notes, laidOut);
-    }
-
-    public const double OpaquePlate = 0.9;
-
-    static async Task<HashSet<string>> PlatedAsync(Composition composition, RenderTarget target, string assetRoot, string[] texts)
-    {
-        if (texts.Length == 0)
-            return [];
-        await using var session = await PlayerSession.OpenCompositionAsync(composition, assetRoot, target);
-        var alphas = await session.EvaluateAsync<double[]>("ids => ids.map(id => { const c = getComputedStyle(document.querySelector(`[data-id=\"${id}\"] > .el`)).backgroundColor.match(/[0-9.]+/g); return c ? (c.length < 4 ? 1 : +c[3]) : 0; })", texts);
-        return [.. texts.Where((t, k) => alphas[k] >= OpaquePlate)];
+        return (new(new Composition(target.Format, target.Duration, html.ToString(), css.ToString(), js.ToString()), errors, notes, laidOut, []), pictures);
     }
 
     public static double[] Times(SceneDirection plan, RenderTarget target, Vocabularies? vocabularies = null)
@@ -213,8 +235,6 @@ public static partial class SceneCompiler
         return ids.Count == 0 ? svg : SvgReference().Replace(svg, m => ids.Contains(m.Groups[2].Value) ? $"{m.Groups[1].Value}{prefix}-{m.Groups[2].Value}" : m.Value);
     }
 
-    public const double GraphicShare = 0.1;
-
     static SceneDirection Plate(SceneDirection plan, List<(string Scene, string Text, string Graphic)> overs) => plan with
     {
         Scenes = [.. plan.Scenes.Select(scene => overs.Where(o => o.Scene == scene.Id).ToList() is { Count: > 0 } here
@@ -227,17 +247,6 @@ public static partial class SceneCompiler
             }
             : scene)],
     };
-
-    static IEnumerable<(string Text, string Graphic, bool Above, string Message)> OnGraphics(DirectedScene scene, List<PlanElement> elements, RenderTarget target)
-    {
-        foreach (var text in scene.Elements.Where(e => e.Text is not null))
-            foreach (var graphic in scene.Elements.Where(g => g.Graphic is not null && g.Bleed != true && g.AttachTo != text.Id && text.AttachTo != g.Id))
-                if (PlanGeometry.Covered(elements.First(p => p.Id == text.Id), elements.First(p => p.Id == graphic.Id), target.Duration, GraphicShare) is { } at)
-                {
-                    yield return (text.Id, graphic.Id, text.Layer > graphic.Layer, $"#{text.Id} lies on graphic #{graphic.Id} from {N(at)} s; the illustrator draws the graphic after the plan, so text on it may be unreadable: move them apart in the layout, put the text on an opaque plate in a layer above the graphic, or make it a label with attachTo #{graphic.Id}");
-                    break;
-                }
-    }
 
     public static string Unbroken(string text) =>
         Whole().Replace(text, m => m.Value.Replace(" ", " ").Replace("-", "-⁠").Replace("/", "/⁠"));

@@ -611,7 +611,7 @@ static async Task<int> RenderScenes(string projectArg, string outputArg, string 
     }
     var target = RenderTargets.Resolve(new Creoteca.Render.Model.Targets([platform], [format], [duration]), PlatformProfiles.Default).Targets.Single();
     var compiled = await SceneCompiler.CompileAsync(scenes.Plan, target, project, scenes.Assets);
-    foreach (var error in compiled.Errors)
+    foreach (var error in compiled.Errors.Concat(compiled.Collisions))
         Console.WriteLine($"warning: {error}");
     foreach (var note in compiled.Notes)
         Console.WriteLine($"note: {note}");

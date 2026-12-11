@@ -21,9 +21,9 @@ public sealed class SceneDirectionStage(StageRunner runner, PromptRegistry promp
 
     public static IReadOnlyList<HardRule> Rules(RenderTarget target) =>
     [
-        .. DirectionStage.Rules(target, (int)SceneChecks.LongSeconds).Where(r => Shared.Contains(r.Code) || r.Code.StartsWith("layout.") || !r.Code.StartsWith("plan.")),
+        .. DirectionStage.Rules(target, (int)SceneChecks.LongSeconds).Where(r => r.Code is not ("text.overlap" or "text.covered") && (Shared.Contains(r.Code) || r.Code.StartsWith("layout.") || !r.Code.StartsWith("plan."))),
         new("scenes.asset", "asset — id фото или логотипа сайта из списка; финал — сцена poster: логотип и контакты стоят в ней"),
-        new("scenes.over", "надпись не лежит на графике, которую рисует иллюстратор: линии рисунка перечёркивают буквы; разводи их вёрсткой; если надпись всё же легла на графику больше чем на 10 % площади, код сам ставит её слоем выше на непрозрачную плашку цвета фона; метка с attachTo на своей графике и надпись на фото лежать могут"),
+        new("scenes.over", "видимая надпись не пересекается ни с другой надписью, ни с фото, графикой или блоком с фоном — на любом слое, выше или ниже; можно только с фоном bleed, со своей меткой или своим предметом через attachTo и с картинкой, на которую надпись поставлена намеренно полем on, и на собственной непрозрачной плашке; надпись на графике код сам ставит на плашку, а фото слоя .canvas — уводит в поток надписей"),
         new("scenes.axes", "structure — ровно та структура, что выбрана в решениях режиссуры; акцентный приём из решений есть в devices"),
         .. SceneChecks.Rules,
     ];
@@ -171,6 +171,7 @@ public sealed class SceneDirectionStage(StageRunner runner, PromptRegistry promp
                     continue;
                 }
                 soft.AddRange(compiled.Errors.Concat(LogoErrors(plan, compiled.Elements)).Select(e => $"[{format.Format}] {e}"));
+                errors.AddRange(compiled.Collisions.Select(e => Fail("scenes.over", $"[{format.Format}] {e}")));
                 notes.AddRange(compiled.Notes.Select(n => $"[{format.Format}] {n}"));
                 notes.AddRange(TextGuide.Fonts(compiled.Elements, format).Select(n => $"[{format.Format}] {n}"));
             }
@@ -333,11 +334,18 @@ public sealed class SceneDirectionStage(StageRunner runner, PromptRegistry promp
             }
             return Fixed(t, vocabularies.Transitions, $"/scenes/{i}/transitionIn", "crossfade");
         }
+        SceneElement On(SceneElement e, DirectedScene scene)
+        {
+            if (e.On is not { } on || scene.Elements.Any(o => o.Id == on && o.Id != e.Id && (o.Asset is not null || o.Graphic is not null)))
+                return e;
+            notes.Add($"#{e.Id}: on \"{on}\" is not a photo or a graphic of its scene; the code drops it");
+            return e with { On = null };
+        }
         return plan with
         {
             Scenes = [.. (plan.Scenes ?? []).Select((scene, i) => scene with
             {
-                Elements = [.. (scene.Elements ?? []).Select(Element)],
+                Elements = [.. (scene.Elements ?? []).Select(Element).Select(e => On(e, scene))],
                 TransitionIn = Transition(scene.TransitionIn, i),
             })],
         };

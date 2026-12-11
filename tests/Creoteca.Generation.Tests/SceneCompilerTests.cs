@@ -144,6 +144,66 @@ public class SceneCompilerTests(ITestOutputHelper output)
         Assert.Contains(compiled.Notes, n => n.Contains("#poster-wide-logo") && n.Contains("text flow"));
     }
 
+    static SceneDirection WithPoster(SceneDirection plan, Func<DirectedScene, DirectedScene> change) =>
+        plan with { Scenes = [.. plan.Scenes.Select(s => s.Role == "poster" ? change(s) : s)] };
+
+    [Theory]
+    [InlineData("1x1")]
+    [InlineData("9x16")]
+    public async Task TheLeafPlanHasNoCollisions(string format)
+    {
+        var compiled = await Compile(format, 15);
+
+        Assert.Empty(compiled.Collisions);
+    }
+
+    [Fact]
+    public async Task TextThatRunsOntoAnotherTextIsACollision()
+    {
+        var plan = WithPoster(Plan(), s => s with { Layout = s.Layout + """ .safe { display: grid; place-items: center; } [data-slot="poster-brand"], [data-slot="poster-price"] { grid-area: 2 / 1; }""" });
+
+        var compiled = await SceneCompiler.CompileAsync(plan, Target("1x1", 15), AssetRoot, Assets);
+
+        Assert.Contains(compiled.Collisions, c => c.Contains("#poster-price") && c.Contains("#poster-brand"));
+    }
+
+    [Fact]
+    public async Task PictureUnderATextIsACollisionAtAnyLayer()
+    {
+        var logo = new SceneElement("poster-wide-logo", "логотип", "бренд", Asset: "image-7", Layer: 0);
+        var plan = WithPoster(Plan(), s => s with { Elements = [.. s.Elements, logo], Layout = s.Layout + """ .safe { display: grid; place-items: center; } [data-slot="poster-wide-logo"] { width: 40cqw; } [data-slot="poster-site"], [data-slot="poster-wide-logo"] { grid-area: 4 / 1; }""" });
+        var assets = new Dictionary<string, string>(Assets) { ["image-7"] = "assets/wide-logo.svg" };
+
+        var compiled = await SceneCompiler.CompileAsync(plan, Target("1x1", 15), AssetRoot, assets);
+
+        Assert.Contains(compiled.Collisions, c => c.Contains("#poster-site") && c.Contains("#poster-wide-logo"));
+    }
+
+    static SceneDirection PhotoOverPosterTexts(string? on) => WithPoster(Plan(), s => s with
+    {
+        Elements = [.. s.Elements.Where(e => e.Graphic is null).Select(e => e with { On = on }), new SceneElement("poster-photo", "фото", "живые люди", Asset: "image-16", Layer: 1)],
+        Layout = s.Layout + """ .canvas { display: flex; align-items: center; justify-content: center; } [data-slot="poster-photo"] { width: 80cqw; aspect-ratio: 1; }""",
+    });
+
+    [Fact]
+    public async Task PhotoOfThePictureLayerOverATextGoesIntoTheTextFlow()
+    {
+        var compiled = await SceneCompiler.CompileAsync(PhotoOverPosterTexts(null), Target("1x1", 15), AssetRoot, Assets);
+
+        Assert.Empty(compiled.Collisions);
+        Assert.Contains(compiled.Notes, n => n.Contains("#poster-photo") && n.Contains("text flow"));
+    }
+
+    [Fact]
+    public async Task TextPutOnAPhotoOnPurposeStaysOnIt()
+    {
+        var compiled = await SceneCompiler.CompileAsync(PhotoOverPosterTexts("poster-photo"), Target("1x1", 15), AssetRoot, Assets);
+
+        Assert.Empty(compiled.Collisions);
+        Assert.DoesNotContain(compiled.Notes, n => n.Contains("#poster-photo"));
+        Assert.Equal(Target("1x1", 15).Width * 0.8, compiled.Elements.Single(e => e.Id == "poster-photo").Box!.W, 0);
+    }
+
     [Theory]
     [InlineData("1x1")]
     [InlineData("9x16")]
@@ -356,7 +416,7 @@ public class SceneCompilerTests(ITestOutputHelper output)
     [Theory]
     [InlineData("background: #F3F0E6;", 2, false)]
     [InlineData("background: rgba(243, 240, 230, 0.5);", 2, true)]
-    [InlineData("background: #F3F0E6;", 0, true)]
+    [InlineData("background: #F3F0E6;", 0, false)]
     public async Task TextOnAGraphicIsPutOnAPlateByTheCode(string plate, int layer, bool byCode)
     {
         var plan = Plan();

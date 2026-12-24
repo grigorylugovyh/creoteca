@@ -126,8 +126,6 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .found .ok::before { content: "✓ "; color: var(--green); font-weight: 700; }
 .swatches { display: flex; gap: 6px; margin-top: 8px; }
 .swatches i { width: 22px; height: 22px; border-radius: 6px; display: inline-block; }
-.photos { display: flex; gap: 6px; margin-top: 8px; }
-.photos img { width: 48px; height: 48px; object-fit: cover; border-radius: 8px; }
 .kv { display: grid; grid-template-columns: 170px 1fr; border-top: 1px solid var(--line); }
 .kv > div { padding: 13px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
 .kv > div:nth-child(odd) { color: var(--muted); padding-right: 16px; }
@@ -176,7 +174,7 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 
 /* examples */
 .examples .head { display: flex; justify-content: space-between; align-items: end; gap: 32px; margin-bottom: 40px; flex-wrap: wrap; }
-.gallery { display: grid; grid-template-columns: repeat(6, 1fr); gap: 16px; align-items: start; }
+.gallery { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; align-items: start; }
 .ex { display: flex; flex-direction: column; gap: 12px; }
 .ex .v { border-radius: var(--r-md); overflow: hidden; background: var(--soft); position: relative; }
 .ex video { width: 100%; aspect-ratio: 9/16; object-fit: cover; }
@@ -266,7 +264,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
   .hero .wrap, .pains .grid, .recap, .pricing-head, .final { grid-template-columns: 1fr; }
   .hero-reels { height: 480px; max-width: 560px; }
   .stats, .feat-grid { grid-template-columns: repeat(2, 1fr); }
-  .gallery { grid-template-columns: repeat(3, 1fr); }
+  .gallery { grid-template-columns: repeat(2, 1fr); }
 }
 @media (max-width: 760px) {
   body { font-size: 16px; }
@@ -372,7 +370,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
           <div class="ok"><b>Гарантия</b>Не понравится — переделаем бесплатно в течение 24 часов</div>
           <div class="ok"><b>Скорость</b>Приберём за 3 часа</div>
           <div class="ok"><b>Фирменные цвета</b><span class="swatches"><i style="background:#14382b"></i><i style="background:#dff3e8"></i><i style="background:#e8d9c4"></i></span></div>
-          <div class="ok"><b>Фото и видео</b><span class="photos"><img src="media/site-2.jpg" alt=""><img src="media/site-3.jpg" alt=""><img src="media/site-4.jpg" alt=""></span></div>
+          <div class="ok"><b>Фото и видео</b>3 фото: гостиная, кухня, инвентарь</div>
           <div class="ok"><b>Логотип</b>Ясно</div>
         </div>
         <p class="foot" style="margin-top:20px;font-size:14px;color:var(--muted)">Подходит лендинг или страница товара: с карточки сервис берёт название, цену, старую цену, рейтинг и галерею.</p>
@@ -491,11 +489,9 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
       <figure class="ex"><div class="v"><span class="fmt">9:16 · 15 с</span><video muted loop playsinline preload="none" poster="media/beauty.jpg" data-src="media/beauty.mp4" aria-label="Ролик салона красоты"></video></div><figcaption class="meta"><b>Салон красоты</b>«Мало времени? Укладка за час!»</figcaption></figure>
       <figure class="ex"><div class="v"><span class="fmt">9:16 · 15 с</span><video muted loop playsinline preload="none" poster="media/delivery.jpg" data-src="media/delivery.mp4" aria-label="Ролик доставки еды"></video></div><figcaption class="meta"><b>Доставка роллов</b>«Хочется роллов? Привезём за 45 минут»</figcaption></figure>
       <figure class="ex sq"><div class="v"><span class="fmt">1:1 · 15 с</span><video muted loop playsinline preload="none" poster="media/cleaning.jpg" data-src="media/cleaning.mp4" aria-label="Ролик клининга"></video></div><figcaption class="meta"><b>Клининг</b>«В квартире бардак? Приберём за 3 часа»</figcaption></figure>
-      <figure class="ex"><div class="v"><span class="fmt">9:16 · 15 с</span><video muted loop playsinline preload="none" poster="media/check.jpg" data-src="media/check.mp4" aria-label="Ролик сервиса проверки автомобиля"></video></div><figcaption class="meta"><b>Проверка авто</b>«Авто с пробегом? Проверьте до оплаты»</figcaption></figure>
-      <figure class="ex"><div class="v"><span class="fmt">9:16 · 15 с</span><video muted loop playsinline preload="none" poster="media/hds.jpg" data-src="media/hds.mp4" aria-label="Ролик онлайн-школы рисования"></video></div><figcaption class="meta"><b>Онлайн-школа рисования</b>«С чего начать рисовать? Покажем путь»</figcaption></figure>
       <figure class="ex"><div class="v"><span class="fmt">9:16 · 15 с</span><video muted loop playsinline preload="none" poster="media/language.jpg" data-src="media/language.mp4" aria-label="Ролик языковой школы"></video></div><figcaption class="meta"><b>Языковая школа</b>«Путаете слова в поездке? Урок бесплатно»</figcaption></figure>
     </div>
-    <p class="disclaimer">Часть примеров собрана по демо-сайтам. Ваш ролик соберётся из фактов вашего сайта.</p>
+    <p class="disclaimer">Примеры собраны по демо-сайтам. Ваш ролик соберётся из фактов вашего сайта.</p>
   </div>
 </section>
 

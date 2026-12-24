@@ -136,3 +136,16 @@ dotnet test --solution Creoteca.slnx
 ## Запуск
 
 Нужны .NET 10, FFmpeg в `PATH` или в папке из `CREOTECA_FFMPEG_DIR` и браузеры Playwright. Ключ LLM — в переменной окружения `POLZA_AI_API_KEY` или в user secrets, не в репозитории. Модели этапов задаются в `appsettings.json` (`StageModels`).
+
+## Лицензия
+
+Код проекта — под лицензией [MIT](LICENSE). Она не распространяется на чужие компоненты, у них свои лицензии:
+
+| Компонент | Где лежит | Лицензия |
+|---|---|---|
+| GSAP, SplitText, MorphSVGPlugin | `src/Creoteca.Render/Player/vendor/gsap/` | [Standard "No Charge"](https://gsap.com/standard-license) — не открытая, с ограничениями |
+| Шрифты | `assets/fonts/` | SIL Open Font License, `OFL.txt` в папке каждого шрифта |
+| Иконки Lucide | `assets/icons/lucide/` | ISC, часть иконок (из Feather) — MIT; `LICENSE` в той же папке |
+| Пресеты входов и уходов из VideoFlow | `dictionaries/enter/` | Apache-2.0, `LICENSE-VideoFlow.txt` и `NOTICE.txt` |
+
+Названия, логотипы и материалы чужих компаний в примерах принадлежат их владельцам.
